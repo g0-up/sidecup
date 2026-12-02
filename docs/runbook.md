@@ -40,6 +40,7 @@ Chuẩn bị ngoài repo này (repo không tạo các thứ sau):
 - Mạng docker ngoài tên `homelab`, dùng chung với Traefik.
 - Traefik v3, provider docker `exposedByDefault=false`, `network: homelab`, entrypoint `web` (`:80`).
 - Cloudflare Tunnel: cả hai hostname → `http://traefik:80`. TLS kết thúc ở Cloudflare; không cần bản ghi `A` hay mở cổng 80/443.
+- Overlay homelab chạy `postgres` bằng `user: "70:70"` (user postgres của image alpine), không qua gosu. Trên host này (AppArmor stacking, `kernel.apparmor_restrict_unprivileged_unconfined=1`), bước gosu đổi uid từ root treo ở 100% CPU, không in log và container không bao giờ healthy. Volume `pgdata` cũ đã thuộc uid 70.
 - Nên đặt `entryPoints.web.forwardedHeaders.trustedIPs` của Traefik là subnet mạng `homelab` (`docker network inspect homelab`). Thiếu nó, Traefik thay `X-Forwarded-For` bằng IP của cloudflared nên giới hạn đăng nhập 5 lần/phút/IP bị dùng chung cho mọi khách.
 
 Các bước:
@@ -73,7 +74,7 @@ Thêm khách mới `<khách>` (chữ thường, số, gạch ngang):
 1. `mkdir -p infra/customers/<khách> && cp infra/.env.example infra/customers/<khách>/.env && chmod 600 infra/customers/<khách>/.env`. Điền `CUSTOMER=<khách>`, `DOMAIN`, `API_DOMAIN` (cùng site), bí mật **mới** như [Triển khai lần đầu](#triển-khai-lần-đầu) và mục [Mật khẩu người bán](#mật-khẩu-người-bán). Không copy bí mật từ khách khác.
 2. Cloudflare Zero Trust: thêm hai public hostname vào tunnel, cả hai → `http://traefik:80`.
 3. `make homelab-config CUSTOMER=<khách>` rồi `make homelab-up CUSTOMER=<khách>`. API tự chạy migration trên DB trống.
-4. Kiểm tra như [Triển khai homelab](#triển-khai-homelab-traefik) bước 3 với hostname của khách. Trước khi DNS/tunnel sẵn sàng, kiểm qua Traefik trên máy: `curl -H 'Host: <API_DOMAIN>' http://127.0.0.1/api/healthz`.
+4. Kiểm tra như [Triển khai homelab](#triển-khai-homelab-traefik) bước 3 với hostname của khách. Trước khi DNS/tunnel sẵn sàng, kiểm qua Traefik trên máy: `curl -H 'Host: <API_DOMAIN>' http://127.0.0.1/api/healthz`. Hostname `*.sidecup.app` còn có router wildcard của stack khác (`tally`, priority thấp) trên cùng Traefik, nên path không khớp router sidecup (ví dụ `/internal/*`) trả `200` kèm trang HTML của stack đó thay vì `404`. Đó không phải API nội bộ bị lộ: kiểm `content-type` là `text/html`, không phải JSON.
 
 Vận hành từng khách: thêm `CUSTOMER=<khách>` vào mọi lệnh `make prod-*`/`homelab-*`, và dùng `--env-file infra/customers/<khách>/.env` thay `infra/.env` trong lệnh `docker compose` ở các mục dưới (cập nhật, sao lưu, xem log). Sao lưu từng khách ra file riêng, ví dụ `sidecup-<khách>-$(date +%F).dump`.
 

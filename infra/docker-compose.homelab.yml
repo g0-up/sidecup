@@ -18,6 +18,10 @@ services:
     profiles: ["caddy"]
 
   postgres:
+    # Chạy thẳng bằng user postgres (uid/gid 70 của image alpine) thay vì để entrypoint dùng gosu đổi từ root:
+    # trên host homelab (AppArmor stacking, kernel.apparmor_restrict_unprivileged_unconfined=1) bước đổi uid
+    # của gosu/su-exec treo ở 100% CPU. Volume pgdata thuộc uid 70 nên không cần root.
+    user: "70:70"
     # Database chỉ nằm trong mạng default riêng của stack: không bao giờ map cổng ra host.
     ports: !reset []
     networks:
