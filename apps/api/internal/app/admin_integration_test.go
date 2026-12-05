@@ -13,10 +13,12 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"sidecup/api/internal/app"
+	"sidecup/api/internal/platform/db/testdb"
 	"sidecup/api/internal/platform/realtime"
 )
 
@@ -69,34 +71,46 @@ func TestProductsAndPartnersCRUD(t *testing.T) {
 	require.Equal(t, http.StatusOK, r.Code)
 	assert.Equal(t, false, r.Map(t)["available"])
 
+	menuA := testdb.SeedMenu(t, h.DB, "Menu trưa")
+	menuB := testdb.SeedMenu(t, h.DB, "Menu tối")
 	body := map[string]any{
 		"name": "Quán Cơm Ngon", "commission_rate": 0.15, "payout_period": "week",
-		"open_hours":         []map[string]any{{"days": []int{1, 2, 3, 4, 5}, "from": "11:00", "to": "13:30"}},
-		"hidden_product_ids": []string{tea.ID},
+		"open_hours": []map[string]any{{"days": []int{1, 2, 3, 4, 5}, "from": "11:00", "to": "13:30"}},
 	}
+	r = s.post("/api/seller/partners", body)
+	assert.Equal(t, http.StatusUnprocessableEntity, r.Code, "quán phải có menu")
+	assert.Contains(t, string(r.Body), `"menu_id"`)
+
+	body["menu_id"] = "00000000-0000-4000-8000-00000000dead"
+	r = s.post("/api/seller/partners", body)
+	assert.Equal(t, http.StatusUnprocessableEntity, r.Code)
+	assert.Contains(t, string(r.Body), "Menu không tồn tại")
+
+	body["menu_id"] = menuA
 	r = s.post("/api/seller/partners", body)
 	require.Equal(t, http.StatusCreated, r.Code, string(r.Body))
 	var p struct {
-		ID               string   `json:"id"`
-		CommissionRate   float64  `json:"commission_rate"`
-		Active           bool     `json:"active"`
-		HiddenProductIDs []string `json:"hidden_product_ids"`
+		ID             string  `json:"id"`
+		CommissionRate float64 `json:"commission_rate"`
+		Active         bool    `json:"active"`
+		MenuID         string  `json:"menu_id"`
 	}
 	r.JSON(t, &p)
 	assert.Equal(t, 0.15, p.CommissionRate)
 	assert.True(t, p.Active)
+	assert.NotContains(t, string(r.Body), "hidden_product_ids")
 
 	r = s.get("/api/seller/partners/" + p.ID)
 	require.Equal(t, http.StatusOK, r.Code)
 	r.JSON(t, &p)
-	assert.Equal(t, []string{tea.ID}, p.HiddenProductIDs)
+	assert.Equal(t, menuA.String(), p.MenuID)
 
-	body["hidden_product_ids"] = []string{}
+	body["menu_id"] = menuB
 	body["active"] = false
 	r = s.do(http.MethodPut, "/api/seller/partners/"+p.ID, body, nil)
 	require.Equal(t, http.StatusOK, r.Code, string(r.Body))
 	r.JSON(t, &p)
-	assert.Empty(t, p.HiddenProductIDs)
+	assert.Equal(t, menuB.String(), p.MenuID)
 	assert.False(t, p.Active)
 
 	body["open_hours"] = []map[string]any{{"days": []int{}, "from": "11:00", "to": "13:30"}}
@@ -105,9 +119,10 @@ func TestProductsAndPartnersCRUD(t *testing.T) {
 	assert.Contains(t, string(r.Body), "open_hours")
 
 	body["open_hours"] = []map[string]any{{"days": []int{1}, "from": "11:00", "to": "13:30"}}
-	body["hidden_product_ids"] = []string{"00000000-0000-4000-8000-00000000dead"}
+	body["menu_id"] = "00000000-0000-4000-8000-00000000dead"
 	r = s.do(http.MethodPut, "/api/seller/partners/"+p.ID, body, nil)
 	assert.Equal(t, http.StatusUnprocessableEntity, r.Code)
+	assert.Equal(t, menuB.String(), testdb.PartnerMenu(t, h.DB, uuid.MustParse(p.ID)).String(), "lỗi thì không đổi menu")
 
 	r = s.get("/api/seller/partners/00000000-0000-4000-8000-00000000dead")
 	assert.Equal(t, http.StatusNotFound, r.Code)
@@ -178,7 +193,7 @@ func TestSettingsUpdatePublishesToSellerAndMenu(t *testing.T) {
 	require.NoError(t, json.Unmarshal(m.Data, &mu))
 	assert.False(t, mu.Ordering.Enabled)
 	assert.Equal(t, "paused", *mu.Ordering.Reason)
-	assert.Len(t, mu.Products, 2, "món ẩn không có trong menu.updated")
+	assert.Len(t, mu.Products, 2, "món ngoài menu của quán không có trong menu.updated")
 
 	r = s.do(http.MethodPut, "/api/seller/settings", map[string]any{"bank_bin": "12345", "bank_account": "abc"}, nil)
 	assert.Equal(t, http.StatusUnprocessableEntity, r.Code)

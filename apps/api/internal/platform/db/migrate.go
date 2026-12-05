@@ -43,6 +43,19 @@ func Migrate(databaseURL string, dir Direction) error {
 	return err
 }
 
+// MigrateTo đưa schema về đúng phiên bản (lên hoặc xuống). Dùng cho test chuyển dữ liệu giữa các phiên bản.
+func MigrateTo(databaseURL string, version uint) error {
+	m, closeFn, err := newMigrator(databaseURL)
+	if err != nil {
+		return err
+	}
+	defer closeFn()
+	if err := m.Migrate(version); err != nil && !errors.Is(err, migrate.ErrNoChange) {
+		return err
+	}
+	return nil
+}
+
 func Version(databaseURL string) (version uint, dirty bool, err error) {
 	m, closeFn, err := newMigrator(databaseURL)
 	if err != nil {

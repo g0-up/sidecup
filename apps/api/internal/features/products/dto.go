@@ -15,11 +15,21 @@ type View struct {
 	HasIce    bool      `json:"has_ice"`
 	Available bool      `json:"available"`
 	Sort      int       `json:"sort"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	// Các menu có món này; luôn là mảng.
+	MenuIDs   []uuid.UUID `json:"menu_ids"`
+	CreatedAt time.Time   `json:"created_at"`
+	UpdatedAt time.Time   `json:"updated_at"`
 }
 
-func ToView(p Product) View { return View(p) }
+func ToView(p Product, menuIDs []uuid.UUID) View {
+	if menuIDs == nil {
+		menuIDs = []uuid.UUID{}
+	}
+	return View{
+		ID: p.ID, Name: p.Name, Price: p.Price, ImageURL: p.ImageURL, HasSweet: p.HasSweet, HasIce: p.HasIce,
+		Available: p.Available, Sort: p.Sort, MenuIDs: menuIDs, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
+	}
+}
 
 type UpsertReq struct {
 	Name      string  `json:"name" validate:"required,max=100"`
@@ -29,6 +39,8 @@ type UpsertReq struct {
 	HasIce    bool    `json:"has_ice"`
 	Available *bool   `json:"available"`
 	Sort      int     `json:"sort" validate:"gte=-10000,lte=10000"`
+	// nil = giữ nguyên các menu đang có món; có giá trị = đúng tập menu này (menu giữ lại giữ giá riêng).
+	MenuIDs *[]uuid.UUID `json:"menu_ids"`
 }
 
 type AvailabilityReq struct {

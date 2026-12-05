@@ -59,8 +59,14 @@ func seedCmd() error {
 			  ) AS v(id, name, price, sort)
 			  WHERE NOT EXISTS (SELECT 1 FROM products p WHERE p.name = v.name)
 			  ON CONFLICT (id) DO NOTHING`, nil},
-			{`INSERT INTO partners (id, name, commission_rate, payout_period, open_hours)
-			  VALUES (?, 'Quán test', 0.1500, 'week', '[{"days":[1,2,3,4,5,6,7],"from":"11:00","to":"13:30"}]')
+			{`INSERT INTO menus (name) VALUES ('Menu chung') ON CONFLICT (lower(name)) DO NOTHING`, nil},
+			{`INSERT INTO menu_items (menu_id, product_id)
+			  SELECT m.id, p.id FROM menus m CROSS JOIN products p
+			  WHERE lower(m.name) = 'menu chung' AND p.id::text LIKE '00000000-0000-4000-a000-%'
+			  ON CONFLICT DO NOTHING`, nil},
+			{`INSERT INTO partners (id, name, commission_rate, payout_period, open_hours, menu_id)
+			  SELECT ?, 'Quán test', 0.1500, 'week', '[{"days":[1,2,3,4,5,6,7],"from":"11:00","to":"13:30"}]', m.id
+			  FROM menus m WHERE lower(m.name) = 'menu chung'
 			  ON CONFLICT (id) DO NOTHING`, []any{seedPartnerID}},
 			{`INSERT INTO qr_codes (token, partner_id, table_label) VALUES
 			  ('DEVTEST001', ?, 'Bàn 1'), ('DEVTEST002', ?, 'Bàn 2'), ('DEVTEST003', ?, 'Bàn 3')
@@ -73,7 +79,7 @@ func seedCmd() error {
 				return err
 			}
 		}
-		fmt.Println("seed xong: menu mẫu, Quán test, bàn DEVTEST001..003")
+		fmt.Println("seed xong: món mẫu trong Menu chung, Quán test, bàn DEVTEST001..003")
 		return nil
 	})
 }

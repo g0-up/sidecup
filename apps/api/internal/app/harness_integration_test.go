@@ -202,12 +202,13 @@ func (h *harness) waitSubscribed(topic string, n int) {
 	require.Eventually(h.t, func() bool { return h.Hub.Count(topic) >= n }, 2*time.Second, 10*time.Millisecond)
 }
 
-// fixture: một quán mở cả ngày, ba món, một bàn.
+// fixture: một quán mở cả ngày, ba món trong danh mục (hai món trong menu của quán), một bàn.
 type fixture struct {
 	PartnerID uuid.UUID
+	MenuID    uuid.UUID
 	Tea       uuid.UUID // 15.000đ, có ngọt/đá
 	Water     uuid.UUID // 10.000đ, không tuỳ chọn
-	Hidden    uuid.UUID // bị ẩn ở quán này
+	OffMenu   uuid.UUID // có trong danh mục, không có trong menu của quán này
 	Token     string
 }
 
@@ -215,8 +216,10 @@ func (h *harness) fixture() fixture {
 	f := fixture{PartnerID: testdb.SeedPartner(h.t, h.DB, testdb.PartnerOpts{})}
 	f.Tea = testdb.SeedProduct(h.t, h.DB, testdb.ProductOpts{Name: "Trà đá", Price: 15000, Sort: 1})
 	f.Water = testdb.SeedProduct(h.t, h.DB, testdb.ProductOpts{Name: "Nước suối", Price: 10000, NoSweet: true, NoIce: true, Sort: 2})
-	f.Hidden = testdb.SeedProduct(h.t, h.DB, testdb.ProductOpts{Name: "Bia", Price: 20000, Sort: 3})
-	testdb.HideProduct(h.t, h.DB, f.PartnerID, f.Hidden)
+	f.OffMenu = testdb.SeedProduct(h.t, h.DB, testdb.ProductOpts{Name: "Bia", Price: 20000, Sort: 3})
+	testdb.ShowProduct(h.t, h.DB, f.PartnerID, f.Tea)
+	testdb.ShowProduct(h.t, h.DB, f.PartnerID, f.Water)
+	f.MenuID = testdb.PartnerMenu(h.t, h.DB, f.PartnerID)
 	f.Token = testdb.SeedQR(h.t, h.DB, f.PartnerID, "TABLE00001", "Bàn 1")
 	return f
 }

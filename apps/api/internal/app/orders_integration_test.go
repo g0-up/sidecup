@@ -42,10 +42,11 @@ type orderView struct {
 	ServerTime       time.Time `json:"server_time"`
 }
 
-func TestMenuFiltersHiddenAndRecordsPageViews(t *testing.T) {
+func TestMenuShowsOnlyPartnerMenuAndRecordsPageViews(t *testing.T) {
 	h := newHarness(t)
 	f := h.fixture()
-	testdb.SeedProduct(t, h.DB, testdb.ProductOpts{Name: "Sinh tố", Price: 30000, Unavailable: true, Sort: 4})
+	smoothie := testdb.SeedProduct(t, h.DB, testdb.ProductOpts{Name: "Sinh tố", Price: 30000, Unavailable: true, Sort: 4})
+	testdb.ShowProduct(t, h.DB, f.PartnerID, smoothie)
 	cust, cid := h.customer()
 
 	r := cust.get("/api/t/" + f.Token)
@@ -72,7 +73,7 @@ func TestMenuFiltersHiddenAndRecordsPageViews(t *testing.T) {
 	names := map[string]bool{}
 	for _, p := range m.Products {
 		names[p.Name] = p.Available
-		assert.NotEqual(t, f.Hidden.String(), p.ID, "món ẩn không được hiện")
+		assert.NotEqual(t, f.OffMenu.String(), p.ID, "món ngoài menu của quán không được hiện")
 	}
 	assert.Equal(t, map[string]bool{"Trà đá": true, "Nước suối": true, "Sinh tố": false}, names)
 	assert.Empty(t, m.MyOrders)
@@ -193,10 +194,10 @@ func TestCreateOrderRejections(t *testing.T) {
 	r, _ = cust.placeOrder(f.Token, orderBody(map[string]any{"product_id": f.Water, "qty": 1, "ice": "none"}))
 	assert.Equal(t, http.StatusUnprocessableEntity, r.Code, "món không có tuỳ chọn đá")
 
-	r, _ = cust.placeOrder(f.Token, orderBody(line(f.Hidden, 1), line(f.Tea, 1)))
+	r, _ = cust.placeOrder(f.Token, orderBody(line(f.OffMenu, 1), line(f.Tea, 1)))
 	assert.Equal(t, http.StatusConflict, r.Code)
 	assert.Equal(t, "PRODUCT_UNAVAILABLE", r.ErrCode(t))
-	assert.Contains(t, string(r.Body), f.Hidden.String())
+	assert.Contains(t, string(r.Body), f.OffMenu.String())
 
 	require.Equal(t, http.StatusOK, s.do(http.MethodPatch, "/api/seller/products/"+f.Tea.String()+"/availability", map[string]bool{"available": false}, nil).Code)
 	r, _ = cust.placeOrder(f.Token, orderBody(line(f.Tea, 1)))
@@ -209,7 +210,7 @@ func TestCreateOrderRejections(t *testing.T) {
 	s.do(http.MethodPut, "/api/seller/settings", map[string]bool{"accepting_orders": true}, nil)
 
 	// Quán chỉ mở Thứ Hai: đặt đồng hồ sang Chủ Nhật.
-	closed := testdb.SeedPartner(t, h.DB, testdb.PartnerOpts{Name: "Quán Thứ Hai", OpenHours: `[{"days":[1],"from":"11:00","to":"13:30"}]`})
+	closed := testdb.SeedPartner(t, h.DB, testdb.PartnerOpts{Name: "Quán Thứ Hai", OpenHours: `[{"days":[1],"from":"11:00","to":"13:30"}]`, MenuID: &f.MenuID})
 	tok := testdb.SeedQR(t, h.DB, closed, "TABLE00002", "Bàn 2")
 	h.Clock.Set(time.Date(2026, 10, 4, 12, 0, 0, 0, h.Loc))
 	r, _ = cust.placeOrder(tok, orderBody(line(f.Tea, 1)))
@@ -424,7 +425,7 @@ func getHistory(t *testing.T, s *client, query string) historyPage {
 func TestSellerOrderHistory(t *testing.T) {
 	h := newHarness(t)
 	f := h.fixture()
-	other := testdb.SeedPartner(t, h.DB, testdb.PartnerOpts{Name: "Quán B"})
+	other := testdb.SeedPartner(t, h.DB, testdb.PartnerOpts{Name: "Quán B", MenuID: &f.MenuID})
 	otherToken := testdb.SeedQR(t, h.DB, other, "TABLE00002", "Bàn 2")
 	cust, _ := h.customer()
 	s := h.seller()

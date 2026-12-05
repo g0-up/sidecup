@@ -4,6 +4,7 @@ package db_test
 
 import (
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"gorm.io/gorm/schema"
 
 	"sidecup/api/internal/features/menu"
+	"sidecup/api/internal/features/menus"
 	"sidecup/api/internal/features/notifications"
 	"sidecup/api/internal/features/orders"
 	"sidecup/api/internal/features/partners"
@@ -36,7 +38,104 @@ func TestMigrateRoundTrip(t *testing.T) {
 	require.NoError(t, db.Migrate(url, db.Up))
 	v, _, err = db.Version(url)
 	require.NoError(t, err)
-	assert.Equal(t, uint(6), v)
+	assert.Equal(t, uint(7), v)
+}
+
+// Chuyển món ẩn theo quán sang menu: mỗi quán vẫn hiện đúng các món như trước, tên menu không trùng.
+func TestMenusMigrationKeepsVisibleProducts(t *testing.T) {
+	gdb := testdb.Open(t)
+	url := testdb.URL()
+	t.Cleanup(func() { require.NoError(t, db.Migrate(url, db.Up)) })
+	require.NoError(t, db.MigrateTo(url, 6))
+
+	product := func(name string) string {
+		var id string
+		require.NoError(t, gdb.Raw(`INSERT INTO products (name, price) VALUES (?, 10000) RETURNING id`, name).Row().Scan(&id))
+		return id
+	}
+	partner := func(name string, hidden ...string) string {
+		var id string
+		require.NoError(t, gdb.Raw(`INSERT INTO partners (name) VALUES (?) RETURNING id`, name).Row().Scan(&id))
+		for _, p := range hidden {
+			require.NoError(t, gdb.Exec(`INSERT INTO partner_hidden_products (partner_id, product_id) VALUES (?, ?)`, id, p).Error)
+		}
+		return id
+	}
+	a, b, c, d := product("A"), product("B"), product("C"), product("D")
+	p1 := partner("Quán 1")
+	p2 := partner("Quán 2", c)
+	p3 := partner("Quán 3", c)
+	p4 := partner("Quán 2", d)
+	p5 := partner("chung", a, b)
+	// Hậu tố số sẽ đụng tên quán thật "Cơm tấm (2)"; tên quán 100 ký tự vẫn ra tên menu ≤ 100.
+	p6 := partner("Cơm tấm", a)
+	p7 := partner("Cơm tấm", b)
+	p8 := partner("Cơm tấm (2)", a, c)
+	long := strings.Repeat("x", 100)
+	p9 := partner(long, a, d)
+
+	require.NoError(t, db.MigrateTo(url, 7))
+
+	type menuOf struct {
+		ID, Name string
+		Items    []string
+	}
+	menuFor := func(partnerID string) menuOf {
+		var m menuOf
+		require.NoError(t, gdb.Raw(`SELECT m.id, m.name FROM partners p JOIN menus m ON m.id = p.menu_id WHERE p.id = ?`, partnerID).
+			Row().Scan(&m.ID, &m.Name))
+		require.NoError(t, gdb.Raw(`SELECT product_id FROM menu_items WHERE menu_id = ? ORDER BY product_id`, m.ID).Scan(&m.Items).Error)
+		return m
+	}
+	ids := func(xs ...string) []string { sort.Strings(xs); return xs }
+
+	m1, m2, m3, m4, m5 := menuFor(p1), menuFor(p2), menuFor(p3), menuFor(p4), menuFor(p5)
+	assert.Equal(t, "Menu chung", m1.Name)
+	assert.Equal(t, ids(a, b, c, d), m1.Items)
+	assert.Equal(t, "Menu Quán 2", m2.Name)
+	assert.Equal(t, ids(a, b, d), m2.Items)
+	assert.Equal(t, m2.ID, m3.ID, "cùng bộ món ẩn thì dùng chung menu")
+	assert.Equal(t, "Menu Quán 2 ("+p4[:8]+")", m4.Name)
+	assert.Equal(t, ids(a, b, c), m4.Items)
+	assert.Equal(t, "Menu chung ("+p5[:8]+")", m5.Name)
+	assert.Equal(t, ids(c, d), m5.Items)
+	assert.Equal(t, "Menu Cơm tấm", menuFor(p6).Name)
+	assert.Equal(t, "Menu Cơm tấm ("+p7[:8]+")", menuFor(p7).Name)
+	assert.Equal(t, "Menu Cơm tấm (2)", menuFor(p8).Name)
+	m9 := menuFor(p9)
+	assert.Equal(t, "Menu "+long[:80], m9.Name)
+	assert.Equal(t, ids(b, c), m9.Items)
+
+	var overrides, hiddenTables int64
+	require.NoError(t, gdb.Raw(`SELECT count(*) FROM menu_items WHERE price IS NOT NULL`).Scan(&overrides).Error)
+	assert.Zero(t, overrides)
+	require.NoError(t, gdb.Raw(`SELECT count(*) FROM pg_tables WHERE tablename = 'partner_hidden_products'`).Scan(&hiddenTables).Error)
+	assert.Zero(t, hiddenTables)
+	var nullable string
+	require.NoError(t, gdb.Raw(`SELECT is_nullable FROM information_schema.columns
+		WHERE table_name = 'partners' AND column_name = 'menu_id'`).Row().Scan(&nullable))
+	assert.Equal(t, "NO", nullable)
+
+	// Lùi về 6 dựng lại đúng món ẩn từ menu.
+	require.NoError(t, db.MigrateTo(url, 6))
+	var hidden []string
+	require.NoError(t, gdb.Raw(`SELECT p.name || ':' || pr.name FROM partner_hidden_products h
+		JOIN partners p ON p.id = h.partner_id JOIN products pr ON pr.id = h.product_id
+		WHERE p.id IN ? ORDER BY 1`, []string{p1, p2, p3, p4, p5}).Scan(&hidden).Error)
+	assert.Equal(t, []string{"Quán 2:C", "Quán 2:D", "Quán 3:C", "chung:A", "chung:B"}, hidden)
+}
+
+func TestMenusMigrationOnEmptyDatabase(t *testing.T) {
+	gdb := testdb.Open(t)
+	url := testdb.URL()
+	require.NoError(t, db.Migrate(url, db.Down))
+	require.NoError(t, db.Migrate(url, db.Up))
+	var names []string
+	require.NoError(t, gdb.Raw(`SELECT name FROM menus`).Scan(&names).Error)
+	assert.Equal(t, []string{"Menu chung"}, names)
+	var items int64
+	require.NoError(t, gdb.Raw(`SELECT count(*) FROM menu_items`).Scan(&items).Error)
+	assert.Zero(t, items)
 }
 
 func TestSchemaHasNoTriggersOrFunctions(t *testing.T) {
@@ -53,7 +152,7 @@ func TestSchemaHasNoTriggersOrFunctions(t *testing.T) {
 func TestModelsMatchSchema(t *testing.T) {
 	gdb := testdb.Open(t)
 	models := []any{
-		&partners.Partner{}, &partners.HiddenProduct{}, &products.Product{}, &qrcodes.QRCode{},
+		&partners.Partner{}, &menus.Menu{}, &menus.Item{}, &products.Product{}, &qrcodes.QRCode{},
 		&orders.Order{}, &orders.Event{}, &reports.Adjustment{}, &menu.PageView{},
 		&settings.Settings{}, &notifications.Outbox{}, &notifications.Heartbeat{}, &zalo.Account{},
 	}

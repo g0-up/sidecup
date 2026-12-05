@@ -28,7 +28,7 @@ type Table struct {
 	QR       qrcodes.QRCode
 	Partner  partners.Partner
 	Settings settings.Settings
-	Products []products.Product // đã bỏ món ẩn của quán, sắp theo sort
+	Products []products.Product // món trong menu của quán, giá đã áp giá menu, sắp theo sort
 }
 
 // LoadQR trả lỗi 404 khi token không tồn tại; caller tự quyết xử lý QR đã thu hồi.
@@ -61,11 +61,15 @@ func LoadTable(ctx context.Context, tx *gorm.DB, qr qrcodes.QRCode) (Table, erro
 	return t, nil
 }
 
+// VisibleProducts trả món trong menu của quán; Price là giá riêng của menu nếu có, không thì giá gốc.
 func VisibleProducts(ctx context.Context, tx *gorm.DB, partnerID uuid.UUID) ([]products.Product, error) {
-	var ps []products.Product
-	err := tx.WithContext(ctx).
-		Where("id NOT IN (SELECT product_id FROM partner_hidden_products WHERE partner_id = ?)", partnerID).
-		Order("sort, name").Find(&ps).Error
+	ps := []products.Product{}
+	err := tx.WithContext(ctx).Table("products AS p").
+		Select("p.id, p.name, COALESCE(mi.price, p.price) AS price, p.image_url, p.has_sweet, p.has_ice, p.available, p.sort, p.created_at, p.updated_at").
+		Joins("JOIN menu_items mi ON mi.product_id = p.id").
+		Joins("JOIN partners pa ON pa.menu_id = mi.menu_id").
+		Where("pa.id = ?", partnerID).
+		Order("p.sort, p.name").Scan(&ps).Error
 	return ps, err
 }
 

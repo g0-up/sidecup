@@ -24,7 +24,7 @@ type LineReq struct {
 	Ice       *string   `json:"ice" validate:"omitempty,oneof=none less normal"`
 }
 
-// Priced là món đã lọc theo quán (món ẩn không có trong map).
+// Priced là món trong menu của quán, giá đã áp giá menu (món ngoài menu không có trong map).
 type Priced struct {
 	ID        uuid.UUID
 	Name      string

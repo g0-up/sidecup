@@ -11,6 +11,7 @@ import (
 
 	"sidecup/api/internal/features/auth"
 	"sidecup/api/internal/features/menu"
+	"sidecup/api/internal/features/menus"
 	"sidecup/api/internal/features/notifications"
 	"sidecup/api/internal/features/orders"
 	"sidecup/api/internal/features/partners"
@@ -82,6 +83,7 @@ func New(d Deps) (*App, error) {
 	settingsH := settings.NewHandler(settings.NewService(d.DB, d.Hub, menuCast))
 	productsH := products.NewHandler(products.NewService(d.DB, menuCast), newImages(cfg, d.Images))
 	partnersH := partners.NewHandler(partners.NewService(d.DB, menuCast))
+	menusH := menus.NewHandler(menus.NewService(d.DB, menuCast))
 	qrH := qrcodes.NewHandler(qrcodes.NewService(d.DB, d.Clock, d.Hub, cfg.PublicBaseURL))
 	menuH := menu.NewHandler(menu.NewService(d.DB, d.Clock))
 	ordersH := orders.NewHandler(orderSvc)
@@ -121,6 +123,7 @@ func New(d Deps) (*App, error) {
 	authH.RegisterSeller(seller)
 	settingsH.RegisterSeller(seller)
 	productsH.RegisterSeller(seller)
+	menusH.RegisterSeller(seller)
 	partnersH.RegisterSeller(seller)
 	qrH.RegisterSeller(seller)
 	ordersH.RegisterSeller(seller)

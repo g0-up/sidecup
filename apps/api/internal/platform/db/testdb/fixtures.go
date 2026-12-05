@@ -16,6 +16,7 @@ type PartnerOpts struct {
 	Period    string
 	OpenHours string // JSON
 	Inactive  bool
+	MenuID    *uuid.UUID // nil = tạo menu riêng (trống) cho quán
 }
 
 func SeedPartner(t testing.TB, gdb *gorm.DB, o PartnerOpts) uuid.UUID {
@@ -32,10 +33,44 @@ func SeedPartner(t testing.TB, gdb *gorm.DB, o PartnerOpts) uuid.UUID {
 	if o.OpenHours == "" {
 		o.OpenHours = `[{"days":[1,2,3,4,5,6,7],"from":"00:00","to":"23:59"}]`
 	}
+	var menuID uuid.UUID
+	if o.MenuID != nil {
+		menuID = *o.MenuID
+	} else {
+		menuID = SeedMenu(t, gdb, "Menu "+o.Name+" "+uuid.NewString()[:8])
+	}
 	var id uuid.UUID
-	require.NoError(t, gdb.Raw(`INSERT INTO partners (name, commission_rate, payout_period, open_hours, active)
-		VALUES (?, ?::numeric, ?, ?::jsonb, ?) RETURNING id`, o.Name, o.Rate, o.Period, o.OpenHours, !o.Inactive).Row().Scan(&id))
+	require.NoError(t, gdb.Raw(`INSERT INTO partners (name, commission_rate, payout_period, open_hours, active, menu_id)
+		VALUES (?, ?::numeric, ?, ?::jsonb, ?, ?) RETURNING id`, o.Name, o.Rate, o.Period, o.OpenHours, !o.Inactive, menuID).Row().Scan(&id))
 	return id
+}
+
+func SeedMenu(t testing.TB, gdb *gorm.DB, name string) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	require.NoError(t, gdb.Raw(`INSERT INTO menus (name) VALUES (?) RETURNING id`, name).Row().Scan(&id))
+	return id
+}
+
+func PartnerMenu(t testing.TB, gdb *gorm.DB, partnerID uuid.UUID) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	require.NoError(t, gdb.Raw(`SELECT menu_id FROM partners WHERE id = ?`, partnerID).Row().Scan(&id))
+	return id
+}
+
+// ShowProduct thêm món vào menu của quán (giá gốc).
+func ShowProduct(t testing.TB, gdb *gorm.DB, partnerID, productID uuid.UUID) {
+	t.Helper()
+	require.NoError(t, gdb.Exec(`INSERT INTO menu_items (menu_id, product_id)
+		SELECT menu_id, ? FROM partners WHERE id = ?`, productID, partnerID).Error)
+}
+
+// SetMenuPrice đặt giá riêng của món trong menu (thêm món vào menu nếu chưa có).
+func SetMenuPrice(t testing.TB, gdb *gorm.DB, menuID, productID uuid.UUID, price int64) {
+	t.Helper()
+	require.NoError(t, gdb.Exec(`INSERT INTO menu_items (menu_id, product_id, price) VALUES (?, ?, ?)
+		ON CONFLICT (menu_id, product_id) DO UPDATE SET price = EXCLUDED.price`, menuID, productID, price).Error)
 }
 
 type ProductOpts struct {
@@ -56,11 +91,6 @@ func SeedProduct(t testing.TB, gdb *gorm.DB, o ProductOpts) uuid.UUID {
 	require.NoError(t, gdb.Raw(`INSERT INTO products (name, price, has_sweet, has_ice, available, sort)
 		VALUES (?, ?, ?, ?, ?, ?) RETURNING id`, o.Name, o.Price, !o.NoSweet, !o.NoIce, !o.Unavailable, o.Sort).Row().Scan(&id))
 	return id
-}
-
-func HideProduct(t testing.TB, gdb *gorm.DB, partnerID, productID uuid.UUID) {
-	t.Helper()
-	require.NoError(t, gdb.Exec(`INSERT INTO partner_hidden_products (partner_id, product_id) VALUES (?, ?)`, partnerID, productID).Error)
 }
 
 func SeedQR(t testing.TB, gdb *gorm.DB, partnerID uuid.UUID, token, table string) string {
