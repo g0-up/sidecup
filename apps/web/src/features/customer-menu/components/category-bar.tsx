@@ -82,8 +82,10 @@ export function CategoryBar({ groups, sectionId }: Props) {
                 document.getElementById(sectionId(g.id))?.scrollIntoView({ block: "start" });
               }}
               className={cn(
-                "min-h-11 rounded-full border px-4 text-sm font-medium whitespace-nowrap",
-                active === g.id ? "border-primary bg-primary text-primary-foreground" : "bg-background text-foreground",
+                "min-h-11 rounded-full border px-4 text-sm font-medium whitespace-nowrap transition-colors duration-(--duration-fast)",
+                active === g.id
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "bg-background text-foreground active:bg-accent",
               )}
             >
               {g.name}
