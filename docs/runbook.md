@@ -119,6 +119,15 @@ Trước khi cập nhật lên bản có migration mới (ví dụ `000003_zalo_
 
 Lùi: dừng `api`, khôi phục bản sao lưu ở bước 1, gắn lại nhãn `docker tag sidecup-<khách>-api:before-categories sidecup-<khách>-api` (và `-web`), rồi chạy lại lệnh compose của stack đó với `up -d --no-build`. Không chạy file down: nó xoá danh mục, loại món và dung tích đã nhập.
 
+`000009_product_pairs` chỉ thêm cột `group_id` (nullable) cho `products` và một index duy nhất theo `(group_id, temperature)`; không đổi món nào, mọi món cũ chưa ghép nên trang khách hiện như cũ. Với **từng khách**:
+
+1. Sao lưu DB (mục dưới).
+2. Gắn nhãn image đang chạy: `docker tag sidecup-<khách>-api sidecup-<khách>-api:before-pairing` và tương tự cho `-web`.
+3. `make homelab-up CUSTOMER=<khách>` (hoặc `make prod-up`).
+4. Sau khi lên bản, người bán ghép món nóng với món lạnh ở ô "Ghép với món nóng/lạnh" trong form món; khách thấy một thẻ cho cả cặp.
+
+Lùi: dừng `api`, khôi phục bản sao lưu ở bước 1, gắn lại nhãn `docker tag sidecup-<khách>-api:before-pairing sidecup-<khách>-api` (và `-web`), rồi chạy lại lệnh compose của stack đó với `up -d --no-build`. Không chạy file down ở production: nó bỏ mọi cặp đã ghép.
+
 ## Sao lưu
 
 PRD yêu cầu sao lưu hằng ngày ra ngoài VPS. Lệnh thủ công:
