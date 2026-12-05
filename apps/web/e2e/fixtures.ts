@@ -16,7 +16,16 @@ export interface Table {
   water: { id: string; name: string; price: number };
 }
 
-function uniq(prefix: string) {
+export interface OrderView {
+  id: string;
+  code: string;
+  status: string;
+  partner_id: string;
+  total: number;
+  items: { product_id: string; ice: string | null; temperature?: string; volume_ml?: number | null }[];
+}
+
+export function uniq(prefix: string) {
   return `${prefix} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 }
 
@@ -76,8 +85,20 @@ export class SellerApi {
     await ok(await this.req.post(`/api/seller/qrcodes/${token}/revoke`));
   }
 
+  // Danh mục là toàn cục: spec tạo bằng tên riêng và xoá khi xong để lần chạy sau không vướng tên trùng.
+  async deleteCategory(id: string) {
+    return this.req.delete(`/api/seller/categories/${id}`);
+  }
+
+  async categoryId(name: string) {
+    const { categories } = await ok<{ categories: { id: string; name: string }[] }>(await this.req.get("/api/seller/categories"));
+    const c = categories.find((x) => x.name === name);
+    if (!c) throw new Error(`không thấy danh mục ${name}`);
+    return c.id;
+  }
+
   async ordersOf(partnerId: string) {
-    const all = await ok<{ orders: { id: string; status: string; partner_id: string; total: number }[] }>(
+    const all = await ok<{ orders: OrderView[] }>(
       await this.req.get("/api/seller/orders"),
     );
     return all.orders.filter((o) => o.partner_id === partnerId);
