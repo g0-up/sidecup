@@ -22,11 +22,11 @@ Kết quả ngày 01/10/2026: Go 15 package xanh (`-race -tags integration`, Pos
 | Tiêu chí | Bằng chứng |
 |----------|-----------|
 | Tên bàn, tên quán, thời gian giao, "Trả tiền khi nhận…" | Tự động: `web/customer-menu/page.test.tsx`, `e2e/happy-path.spec.ts` |
-| Món ẩn của quán không xuất hiện | Tự động: `app/TestMenuFiltersHiddenAndRecordsPageViews`, `app/TestSettingsUpdatePublishesToSellerAndMenu` |
-| Món hết hiện mờ "Hết món", không chọn được | Tự động: `web/customer-menu/page.test.tsx`, `app/TestMenuFiltersHiddenAndRecordsPageViews` |
+| Chỉ món trong menu của quán xuất hiện, với giá của menu đó | Tự động: `app/TestMenuShowsOnlyPartnerMenuAndRecordsPageViews`, `app/TestCustomerPaysMenuPrice`, `app/TestPartnerMenuSwitchAndMenuSavePushToCustomer`, `e2e/menus.spec.ts`, `app/TestSettingsUpdatePublishesToSellerAndMenu` |
+| Món hết hiện mờ "Hết món", không chọn được | Tự động: `web/customer-menu/page.test.tsx`, `app/TestMenuShowsOnlyPartnerMenuAndRecordsPageViews` |
 | Ngoài giờ bán / tạm ngưng: xem được menu, nút đặt khoá kèm lý do | Tự động: `e2e/paused.spec.ts`, `web/ordering-banner.test.tsx`, `menu/TestOrderingGate` (nhiều khung, qua nửa đêm, APP_TZ), `app/TestCreateOrderRejections` |
 | Chân trang: đồ uống do người bán pha, không phải của quán | Tự động: `web/customer-menu/page.test.tsx` |
-| Ghi nhận mỗi lần mở theo bàn, theo ngày, không lưu thông tin cá nhân | Tự động: `app/TestMenuFiltersHiddenAndRecordsPageViews` (dedupe theo ngày + `client_id` UUID), `app/TestFunnelCountsDistinctDevices` |
+| Ghi nhận mỗi lần mở theo bàn, theo ngày, không lưu thông tin cá nhân | Tự động: `app/TestMenuShowsOnlyPartnerMenuAndRecordsPageViews` (dedupe theo ngày + `client_id` UUID), `app/TestFunnelCountsDistinctDevices` |
 
 ## P0-3. Chọn món và giỏ
 
@@ -72,7 +72,7 @@ Kết quả ngày 01/10/2026: Go 15 package xanh (`-race -tags integration`, Pos
 | Tự cập nhật ≤ 10 giây không tải lại | Tự động: `e2e/happy-path.spec.ts` (WebSocket), `e2e/realtime-fallback.spec.ts` (chặn `/ws`, polling 15 giây), `web/socket-controller.test.ts` |
 | Quá 60 giây ở Đã gửi: "Chờ thêm" và "Huỷ đơn" | Tự động: `e2e/unconfirmed-prompt.spec.ts`, `web/customer-order/timing.test.ts` (tính theo `server_time`, đồng hồ máy khách lệch 1 giờ) |
 | Chỉ huỷ khi còn Đã gửi | Tự động: `app/TestCustomerGetAndCancel` (403 máy khác, 409 lần hai), `e2e/customer-cancel.spec.ts` |
-| Quét lại cùng bàn trong ngày thấy lối vào đơn đang chạy | Tự động: `app/TestMenuFiltersHiddenAndRecordsPageViews` (`my_orders`). Tay: đóng tab, quét lại trên Zalo webview — CHƯA KIỂM |
+| Quét lại cùng bàn trong ngày thấy lối vào đơn đang chạy | Tự động: `app/TestMenuShowsOnlyPartnerMenuAndRecordsPageViews` (`my_orders`). Tay: đóng tab, quét lại trên Zalo webview — CHƯA KIỂM |
 | Tự huỷ sau 5 phút | Tự động: `app/TestSchedulerCancelsExpiredSentOrders` (đồng hồ giả 4:59 → không huỷ, 5:01 → huỷ `timeout`, outbox báo khách) |
 
 ## P0-8. Thanh toán khi nhận
@@ -98,7 +98,8 @@ Kết quả ngày 01/10/2026: Go 15 package xanh (`-race -tags integration`, Pos
 | Đăng nhập bằng mật khẩu | Tự động: `auth/TestLoginFlow`, `TestLoginRateLimitedAfterFiveAttempts`, `app/TestSellerAuthFlow`, `web/seller-auth/next.test.ts` (chống open redirect) |
 | Bật/tắt món hiện trên menu khách ≤ 10 giây | Tự động: `e2e/unavailable-product.spec.ts` (qua WebSocket), `web/admin-products` (công tắc optimistic + rollback) |
 | Công tắc "Tạm ngưng nhận đơn" cho mọi quán | Tự động: `e2e/paused.spec.ts`, `app/TestSettingsUpdatePublishesToSellerAndMenu` |
-| Quản lý quán (giờ bán, hoa hồng, kỳ, món ẩn), bàn, mã QR | Tự động: `app/TestProductsAndPartnersCRUD`, `app/TestQRCodesCreateAndRevoke`, `partners/TestOpenHours*`, `web/admin-partners` (`open-hours.ts`) |
+| Quản lý quán (giờ bán, hoa hồng, kỳ, menu), bàn, mã QR | Tự động: `app/TestProductsAndPartnersCRUD`, `app/TestQRCodesCreateAndRevoke`, `partners/TestOpenHours*`, `web/admin-partners` (`open-hours.ts`, `partner-form.test.tsx`) |
+| Nhiều menu: tạo, sửa món và giá riêng, nhân bản, xoá khi không còn quán dùng; chọn menu trong form món | Tự động: `app/TestMenusCRUD`, `app/TestMenuDuplicate`, `app/TestProductMenuIDs`, `web/admin-menus` (`detail.test.tsx`, `list.test.tsx`), `web/admin-products/page.test.tsx`, `e2e/menus.spec.ts` |
 
 ## P0-11. Số điện thoại và tin trạng thái cho khách
 

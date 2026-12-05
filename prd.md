@@ -89,7 +89,7 @@ Khách dùng **trang web** mở thẳng từ mã QR, nhập số điện thoại
 | Trang đặt nước (web)            | Khách     | Menu theo quán, giỏ, nhập số điện thoại, đặt đơn, theo dõi trạng thái. Chạy trong Safari, Chrome và trình duyệt nhúng của Zalo            |
 | Tin trạng thái qua Zalo cá nhân | Khách     | Báo khi quán nhận đơn, đang mang ra, đã thanh toán hoặc đơn bị huỷ; gửi từ cùng tài khoản Zalo gửi tin của người bán                      |
 | Tin báo đơn qua Zalo cá nhân    | Người bán | Báo đơn mới kèm link mở đúng đơn; gửi qua phần kết nối Zalo cá nhân tự xây (không chính thức), chấp nhận rủi ro tài khoản gửi tin bị khoá |
-| Màn người bán (web)             | Người bán | Xử lý đơn có chuông báo (nhận, từ chối, mang ra, thu tiền); bật/tắt món, tạm ngưng nhận đơn, quản lý quán, bàn, mã QR, báo cáo hoa hồng   |
+| Màn người bán (web)             | Người bán | Xử lý đơn có chuông báo (nhận, từ chối, mang ra, thu tiền); bật/tắt món, quản lý menu, tạm ngưng nhận đơn, quản lý quán, bàn, mã QR, báo cáo hoa hồng |
 | Báo cáo cho chủ quán            | Chủ quán  | Bản tóm tắt theo ngày, người bán gửi qua Zalo (bản đầu gửi tay)                                                                           |
 
 
@@ -122,7 +122,7 @@ Mỗi bàn có một mã QR chứa link cố định trên tên miền riêng c�
 ### P0-2. Trang menu theo quán
 
 - \[ \] Quét mã hợp lệ thì mở trang có tên bàn, tên quán, thời gian giao dự kiến và dòng "Trả tiền khi nhận, tiền mặt hoặc chuyển khoản".
-- \[ \] Món nằm trong danh sách ẩn của quán đó không xuất hiện.
+- \[ \] Chỉ món trong menu gắn với quán xuất hiện, với giá của menu đó (menu không đặt giá riêng thì dùng giá gốc).
 - \[ \] Món đang hết hiện mờ kèm chữ "Hết món", không chọn được.
 - \[ \] Ngoài giờ bán của quán, hoặc khi người bán tạm ngưng nhận đơn: vẫn xem được menu, nút đặt bị khoá kèm lý do.
 - \[ \] Cuối trang ghi rõ đồ uống do người bán pha, không phải đồ của quán.
@@ -189,7 +189,8 @@ Thêm:
 - \[ \] Đăng nhập bằng mật khẩu; chỉ người bán dùng được.
 - \[ \] Bật/tắt từng món; thay đổi hiện trên menu của khách trong vòng 10 giây.
 - \[ \] Một công tắc "Tạm ngưng nhận đơn" áp dụng cho mọi quán.
-- \[ \] Quản lý quán (tên, giờ bán, tỷ lệ hoa hồng, kỳ trả hoa hồng theo tuần hoặc tháng, danh sách món ẩn), bàn và mã QR.
+- \[ \] Quản lý quán (tên, giờ bán, tỷ lệ hoa hồng, kỳ trả hoa hồng theo tuần hoặc tháng, menu của quán), bàn và mã QR.
+- \[ \] Quản lý nhiều menu có tên: mỗi menu là một tập món kèm giá riêng tuỳ chọn; mỗi quán dùng đúng một menu, nhiều quán dùng chung được; nhân bản một menu thành menu mới để sửa tiếp.
 
 ### P0-11. Số điện thoại và tin trạng thái cho khách
 
@@ -319,8 +320,9 @@ Hệ thống nhỏ, một máy chủ là đủ; ưu tiên ít thành phần đ�
 **Mô hình dữ liệu tối thiểu**
 
 ```sql
-partners        (id, name, commission_rate, payout_period, open_hours, active)   -- payout_period: week | month
-partner_hidden  (partner_id, product_id)
+partners        (id, name, commission_rate, payout_period, open_hours, active, menu_id)   -- payout_period: week | month
+menus           (id, name UNIQUE không phân biệt hoa thường)
+menu_items      (menu_id, product_id, price)   -- price NULL = giá gốc của món
 qr_codes        (token PK, partner_id, table_label, active, created_at, revoked_at)
 products        (id, name, price, image_url, has_sweet, has_ice, available, sort)
 orders          (id, code, qr_token, partner_id, table_label,      -- ghi cứng lúc tạo

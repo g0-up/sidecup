@@ -17,7 +17,7 @@ apps/api/   Go 1.25, Gin, GORM, golang-migrate, coder/websocket
   cmd/api/              main: serve | migrate up|down|version | seed | healthcheck
   internal/app/         nơi duy nhất lắp route và nối phụ thuộc
   internal/platform/    config, db (+ testdb), httpx, middleware, clock, realtime (hub WS), ids, apperr
-  internal/features/    auth, settings, partners, products, qrcodes, menu, orders, notifications, payments, reports
+  internal/features/    auth, settings, partners, products, menus, qrcodes, menu, orders, notifications, payments, reports
   migrations/           SQL, nhúng vào binary
 apps/web/   React 19, Vite 7, Tailwind 4, shadcn/ui, React Router 7, TanStack Query
   src/app/              router, layout người bán

@@ -103,6 +103,8 @@ Migration chỉ đi tới. **Cảnh báo:** `api migrate down` (và `make migrat
 
 Trước khi cập nhật lên bản có migration mới (ví dụ `000003_zalo_account`), luôn sao lưu DB trước `make prod-up` vì API tự `migrate up` khi khởi động.
 
+`000007_menus` đổi cơ chế "món ẩn theo quán" thành menu có tên: quán không ẩn món nào dùng "Menu chung" (mọi món hiện có), các quán có cùng bộ món ẩn dùng chung một menu "Menu <tên quán>" gồm các món còn lại; khách vẫn thấy đúng các món như trước. Sao lưu DB **từng khách** trước `make homelab-up-all` (hoặc `make homelab-up CUSTOMER=<khách>`). Sau khi lên bản, món mới tạo không tự vào menu nào: tích menu trong form món. Lùi bản này bằng file down sẽ mất các menu tạo thêm và giá riêng theo menu; nên khôi phục từ bản sao lưu thay vì chạy down.
+
 ## Sao lưu
 
 PRD yêu cầu sao lưu hằng ngày ra ngoài VPS. Lệnh thủ công:

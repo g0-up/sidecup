@@ -24,10 +24,11 @@ Hợp đồng HTTP và WebSocket của `apps/api`. Nguồn chân lý là code (`
 | `UNAUTHENTICATED` | 401 | Thiếu/hết hạn cookie phiên, hoặc sai bearer `/internal` |
 | `INVALID_PASSWORD` | 401 | Đăng nhập sai mật khẩu |
 | `NOT_OWNER` | 403 | Khách huỷ đơn của máy khác |
-| `QR_NOT_FOUND`, `ORDER_NOT_FOUND`, `PARTNER_NOT_FOUND`, `PRODUCT_NOT_FOUND`, `NOTIFICATION_NOT_FOUND` | 404 | |
+| `QR_NOT_FOUND`, `ORDER_NOT_FOUND`, `PARTNER_NOT_FOUND`, `PRODUCT_NOT_FOUND`, `MENU_NOT_FOUND`, `NOTIFICATION_NOT_FOUND` | 404 | |
 | `QR_REVOKED` | 410 (GET menu) / 409 (POST đơn) | Mã đã thu hồi |
 | `PAUSED`, `OUTSIDE_HOURS`, `PARTNER_INACTIVE` | 409 | Không nhận đơn; `OUTSIDE_HOURS` có `details.hours_today` |
-| `PRODUCT_UNAVAILABLE` | 409 | `details.product_ids`: mọi món hết/ẩn trong giỏ |
+| `PRODUCT_UNAVAILABLE` | 409 | `details.product_ids`: mọi món hết hoặc không có trong menu của quán |
+| `MENU_IN_USE` | 409 | Xoá menu đang có quán dùng |
 | `IDEMPOTENCY_MISMATCH` | 409 | Key đã dùng bởi máy khác |
 | `INVALID_TRANSITION` | 409 | Chuyển trạng thái không hợp lệ hoặc thua cuộc đua; `details.current_status` |
 | `BANK_NOT_CONFIGURED` | 409 | VietQR khi chưa cài tài khoản ngân hàng |
@@ -64,7 +65,7 @@ Menu của bàn. Ghi một page view (mỗi mã QR, mỗi ngày theo `APP_TZ`, m
 }
 ```
 
-`ordering.reason`: `paused` (tạm ngưng) > `closed` (ngoài giờ) > `inactive` (quán ngừng). Món ẩn của quán không có trong `products`. `my_orders`: tối đa 5 đơn của thiết bị này tại bàn này trong ngày.
+`ordering.reason`: `paused` (tạm ngưng) > `closed` (ngoài giờ) > `inactive` (quán ngừng). `products` chỉ gồm món trong menu của quán; `price` là giá riêng của menu nếu có, không thì giá gốc. Món hết vẫn có mặt với `available: false`. `my_orders`: tối đa 5 đơn của thiết bị này tại bàn này trong ngày.
 
 ### `POST /api/t/{token}/orders`
 
@@ -117,12 +118,15 @@ Cookie HttpOnly, SameSite=Lax, Secure khi `PUBLIC_BASE_URL` là https, hạn 30 
 | POST | `/api/seller/orders/{id}/transition` | `{to, expected_from, payment_method?, reason?}`; `payment_method ∈ {cash, transfer}` bắt buộc khi `to=paid`, cấm khi khác |
 | GET | `/api/seller/orders/{id}/vietqr` | `{payload, amount, purpose, bank_bin, bank_account, bank_account_name}` |
 | GET / PUT | `/api/seller/settings` | `{accepting_orders, eta_minutes, bank_bin, bank_account, bank_account_name, updated_at}`. PUT cập nhật từng phần; chuỗi rỗng xoá thông tin ngân hàng |
-| GET / POST | `/api/seller/products` | `{products:[…]}` / tạo (201). Body `{name, price, image_url? (chỉ https://), has_sweet, has_ice, available?, sort}`. Form người bán đặt `image_url` bằng URL nhận từ route tải ảnh bên dưới |
+| GET / POST | `/api/seller/products` | `{products:[…]}` / tạo (201). Body `{name, price, image_url? (chỉ https://), has_sweet, has_ice, available?, sort, menu_ids?}`; view có `menu_ids` (các menu chứa món). Món mới không có `menu_ids` thì chưa vào menu nào. Form người bán đặt `image_url` bằng URL nhận từ route tải ảnh bên dưới |
 | POST | `/api/seller/products/images` | `multipart/form-data`, field `file`: ảnh JPG, PNG hoặc WebP ≤ 5 MB (loại xác định từ nội dung, không theo header) → `201 {url}` với `url = R2_PUBLIC_BASE_URL/R2_FOLDER/<uuid>.<ext>`. Lỗi: `400 UPLOAD_READ`; `413 FILE_TOO_LARGE`; `422 VALIDATION` với `fields.file` khi thiếu file hoặc sai loại; `502 UPLOAD_FAILED` (kể cả R2 không trả lời trong 20 giây); `503 UPLOAD_DISABLED`. Ảnh cũ không bị xoá khi đổi |
-| PUT | `/api/seller/products/{id}` | Thay toàn bộ |
+| PUT | `/api/seller/products/{id}` | Thay toàn bộ. `menu_ids` có thì đặt đúng tập menu chứa món (menu giữ lại giữ giá riêng); bỏ qua thì giữ nguyên. Menu lạ → `422` ở `fields.menu_ids` |
 | PATCH | `/api/seller/products/{id}/availability` | `{available}` |
-| GET / POST | `/api/seller/partners` | `{partners:[…]}` / tạo. Body `{name, commission_rate (0..1, ≤ 4 chữ số thập phân), payout_period: week\|month, open_hours, active?, hidden_product_ids}` |
+| GET / POST | `/api/seller/partners` | `{partners:[…]}` / tạo. Body `{name, commission_rate (0..1, ≤ 4 chữ số thập phân), payout_period: week\|month, open_hours, active?, menu_id}`; `menu_id` bắt buộc, menu lạ → `422` ở `fields.menu_id`. Đổi menu đẩy `menu.updated` tới trang menu đang mở của quán |
 | GET / PUT | `/api/seller/partners/{id}` | Không có xoá: ngừng hợp tác thì `active=false` |
+| GET / POST | `/api/seller/menus` | `{menus:[{id, name, item_count, partner_count, created_at, updated_at}]}` theo tên / tạo (201) với body `{name, items:[{product_id, price}]}`. `name` ≤ 100 ký tự, không trùng (không phân biệt hoa thường); `price` null = giá gốc, hoặc 0..10.000.000; món trùng giữ dòng sau. Lỗi `422` ở `fields.name` hoặc `fields.items` |
+| GET / PUT / DELETE | `/api/seller/menus/{id}` | Chi tiết `{id, name, items, partners:[{id, name}], created_at, updated_at}`; PUT thay tên và toàn bộ `items`, đẩy `menu.updated` tới các quán dùng menu; DELETE `204`, hoặc `409 MENU_IN_USE` khi còn quán dùng |
+| POST | `/api/seller/menus/{id}/duplicate` | `{name}` → `201` chi tiết bản sao: cùng món và giá riêng, chưa quán nào dùng; một transaction |
 | GET / POST | `/api/seller/partners/{id}/qrcodes` | `{qrcodes:[…]}` / `{table_label}` → `{token, url, table_label, active, created_at, revoked_at}` |
 | POST | `/api/seller/qrcodes/{token}/revoke` | Idempotent |
 | GET | `/api/seller/reports/commission?partner_id&period=current\|previous` hoặc `&from&to` | `{rows:[…], total}`; mặc định `period=current`. Mỗi dòng có `from/to` riêng (quán tuần/tháng khác nhau) |
