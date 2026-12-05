@@ -1,7 +1,7 @@
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import { formatVND } from "@/shared/lib/money";
-import { badgeText, TEMP_COLOR, TEMP_TEXT } from "@/shared/lib/product-badge";
+import { badgeText, TEMP_COLOR } from "@/shared/lib/product-badge";
 import { isVNMobile } from "@/shared/lib/phone";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
@@ -74,8 +74,8 @@ export function CartSheet(p: Props) {
             const product = p.products.find((x) => x.id === l.productId);
             const badge = product ? badgeText(product.temperature, product.volume_ml) : "";
             const options = [badge, optionsLabel(l.sweet, l.ice)].filter(Boolean).join(" · ");
-            // Món của cặp lạnh/nóng: tô màu chữ loại món, để khách thấy ngay mình đã chọn Lạnh hay Nóng.
-            const tempWord = product && isPaired(product, p.products) ? TEMP_TEXT[product.temperature] : null;
+            // Món của cặp lạnh/nóng: tô màu cả loại món và dung tích, để khách thấy ngay mình đã chọn Lạnh hay Nóng.
+            const paired = product && badge && isPaired(product, p.products) ? product : null;
             return (
               <li key={`${l.productId}-${l.sweet}-${l.ice}`} className={cn("space-y-2 p-3", out && "bg-destructive/5")}>
                 <div className="flex items-start justify-between gap-2">
@@ -86,10 +86,10 @@ export function CartSheet(p: Props) {
                     </p>
                     {options && (
                       <p className="text-sm text-muted-foreground">
-                        {tempWord && options.startsWith(tempWord) ? (
+                        {paired ? (
                           <>
-                            <span className={cn("font-medium", TEMP_COLOR[product!.temperature])}>{tempWord}</span>
-                            {options.slice(tempWord.length)}
+                            <span className={cn("font-semibold", TEMP_COLOR[paired.temperature])}>{badge}</span>
+                            {options.slice(badge.length)}
                           </>
                         ) : (
                           options

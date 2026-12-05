@@ -16,7 +16,7 @@ interface Props {
   onAdd: (line: CartLine) => void;
 }
 
-// Màu ô đang chọn theo loại của món đang chọn: Lạnh xanh dương, Nóng cam đỏ.
+// Ô Loại đang chọn tô theo loại: Lạnh xanh dương, Nóng cam đỏ. Độ ngọt và Đá giữ nền navy.
 const SELECTED: Record<Temperature, string> = {
   cold: "border-temp-cold bg-temp-cold-bg text-temp-cold",
   hot: "border-temp-hot bg-temp-hot-bg text-temp-hot",
@@ -73,16 +73,14 @@ function ProductForm({
   const [sweet, setSweet] = useState<Sweet>("medium");
   const [ice, setIce] = useState<Ice>("normal");
   const [qty, setQty] = useState(1);
-  const tone = variant.temperature;
-
   return (
     <>
       <div className="space-y-5 px-4">
         {card.cold && card.hot && <TemperatureChoice card={card} value={variant} onChange={onVariant} />}
         {variant.has_sweet && (
-          <Choice<Sweet> label="Độ ngọt" value={sweet} onChange={setSweet} options={SWEET_LABEL} tone={tone} />
+          <Choice<Sweet> label="Độ ngọt" value={sweet} onChange={setSweet} options={SWEET_LABEL} />
         )}
-        {variant.has_ice && <Choice<Ice> label="Đá" value={ice} onChange={setIce} options={ICE_LABEL} tone={tone} />}
+        {variant.has_ice && <Choice<Ice> label="Đá" value={ice} onChange={setIce} options={ICE_LABEL} />}
         <div className="flex items-center justify-between">
           <span className="font-medium">Số ly</span>
           <QtyStepper value={qty} onChange={setQty} label="Số ly" />
@@ -111,7 +109,8 @@ function ProductForm({
   );
 }
 
-// TemperatureChoice: nhóm Loại của thẻ ghép. Món hết vẫn hiện (viền đứt, gạch chữ, "Hết") nhưng không bấm được.
+// TemperatureChoice: nhóm Loại của thẻ ghép. Ô đang chọn viền 2px, chữ đậm; padding bớt 1px để ô không đổi cỡ.
+// Món hết vẫn hiện (viền đứt, gạch chữ, "Hết") nhưng không bấm được.
 function TemperatureChoice({
   card,
   value,
@@ -140,8 +139,10 @@ function TemperatureChoice({
               aria-label={sold ? `${label}, Hết` : undefined}
               onClick={() => onChange(v)}
               className={cn(
-                "relative grid min-h-15 min-w-0 flex-1 content-center justify-items-center gap-0.5 rounded-lg border px-2 py-2 text-sm transition-colors duration-(--duration-fast)",
-                selected ? cn(SELECTED[v.temperature], "font-semibold") : "border-input bg-background text-foreground",
+                "relative grid min-h-15 min-w-0 flex-1 content-center justify-items-center gap-0.5 rounded-lg text-sm transition-colors duration-(--duration-fast)",
+                selected
+                  ? cn(SELECTED[v.temperature], "border-2 px-[9px] py-[7px] font-bold")
+                  : "border border-input bg-background px-2.5 py-2 text-foreground",
                 sold && "border-dashed bg-muted text-muted-foreground",
               )}
             >
@@ -172,13 +173,11 @@ function Choice<T extends string>({
   value,
   onChange,
   options,
-  tone,
 }: {
   label: string;
   value: T;
   onChange: (v: T) => void;
   options: Record<T, string>;
-  tone: Temperature;
 }) {
   return (
     <fieldset>
@@ -186,7 +185,7 @@ function Choice<T extends string>({
       {/* Ô rộng theo chữ và giãn cho đầy hàng; hết chỗ thì cả ô xuống hàng, chữ không bao giờ gãy hay bị cắt. */}
       <div className="flex flex-wrap gap-2">
         {(Object.keys(options) as T[]).map((k) => (
-          <ChoiceButton key={k} selected={value === k} tone={tone} onClick={() => onChange(k)}>
+          <ChoiceButton key={k} selected={value === k} onClick={() => onChange(k)}>
             {options[k]}
           </ChoiceButton>
         ))}
@@ -197,12 +196,10 @@ function Choice<T extends string>({
 
 function ChoiceButton({
   selected,
-  tone,
   onClick,
   children,
 }: {
   selected: boolean;
-  tone: Temperature;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -213,7 +210,7 @@ function ChoiceButton({
       onClick={onClick}
       className={cn(
         "grid h-11 flex-auto place-items-center rounded-lg border px-2 text-sm whitespace-nowrap transition-colors duration-(--duration-fast)",
-        selected ? SELECTED[tone] : "border-input bg-background text-foreground",
+        selected ? "border-primary bg-primary text-primary-foreground" : "border-input bg-background text-foreground",
       )}
     >
       {/* Lớp ẩn giữ chỗ cho dấu tích và chữ đậm, để chọn ô không làm ô đổi cỡ hay nhảy hàng. */}

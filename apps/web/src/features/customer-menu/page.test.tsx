@@ -203,7 +203,7 @@ describe("trang menu khách", () => {
   describe("danh mục và tìm món", () => {
     afterEach(() => vi.restoreAllMocks());
 
-    it("dòng giỏ ghi loại món và dung tích để phân biệt món cùng tên; món của cặp tô màu chữ loại món", async () => {
+    it("dòng giỏ ghi loại món và dung tích để phân biệt món cùng tên; món của cặp tô màu cả loại và dung tích", async () => {
       const user = userEvent.setup();
       renderMenu();
       await addToCart(user, "Cacao bạc hà", "Nóng");
@@ -211,8 +211,9 @@ describe("trang menu khách", () => {
       const sheet = await screen.findByRole("dialog");
       const group = within(sheet).getByRole("group", { name: "Số ly Cacao bạc hà Nóng · 360ml" });
       const line = group.closest("li")!;
-      expect(within(line).getByText("Nóng")).toHaveClass("text-temp-hot");
-      expect(within(line).getByText("Nóng").parentElement).toHaveTextContent("Nóng · 360ml · Ngọt vừa");
+      const badge = within(line).getByText("Nóng · 360ml");
+      expect(badge).toHaveClass("text-temp-hot", "font-semibold");
+      expect(badge.parentElement).toHaveTextContent("Nóng · 360ml · Ngọt vừa");
     });
 
     it("món không thuộc cặp giữ dòng giỏ như cũ, không tô màu", async () => {
@@ -328,8 +329,9 @@ describe("trang menu khách", () => {
       const cold = within(dialog).getByRole("button", { name: /^Lạnh · 500ml/ });
       const hot = within(dialog).getByRole("button", { name: /^Nóng · 360ml/ });
       expect(cold).toHaveAttribute("aria-pressed", "true");
-      expect(cold).toHaveClass("text-temp-cold");
+      expect(cold).toHaveClass("text-temp-cold", "border-2", "font-bold");
       expect(hot).toHaveAttribute("aria-pressed", "false");
+      expect(hot).not.toHaveClass("border-2");
       expect(within(dialog).getByRole("group", { name: "Đá" })).toBeInTheDocument();
       expect(within(dialog).getByRole("button", { name: /Thêm vào giỏ · 35.000đ/ })).toBeInTheDocument();
 
@@ -337,7 +339,9 @@ describe("trang menu khách", () => {
       await user.click(hot);
       expect(hot).toHaveAttribute("aria-pressed", "true");
       expect(hot).toHaveClass("text-temp-hot");
-      expect(within(dialog).getByRole("button", { name: /Ít ngọt/ })).toHaveClass("text-temp-hot");
+      // Độ ngọt và Đá giữ nền navy, không đổi màu theo loại.
+      expect(within(dialog).getByRole("button", { name: /Ít ngọt/ })).toHaveClass("bg-primary");
+      expect(within(dialog).getByRole("button", { name: /Ít ngọt/ })).not.toHaveClass("text-temp-hot");
       expect(within(dialog).getByRole("button", { name: /Ít ngọt/ })).toHaveAttribute("aria-pressed", "true");
       expect(within(dialog).queryByRole("group", { name: "Đá" })).not.toBeInTheDocument();
       expect(within(dialog).getByText(/Nóng · 360ml · 30.000đ \/ ly/)).toBeInTheDocument();
