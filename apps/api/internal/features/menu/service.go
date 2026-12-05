@@ -20,32 +20,75 @@ type ProductView struct {
 	HasSweet  bool      `json:"has_sweet"`
 	HasIce    bool      `json:"has_ice"`
 	Available bool      `json:"available"`
+	// "hot" hoặc "cold"; volume_ml null = không ghi dung tích.
+	Temperature string `json:"temperature"`
+	VolumeML    *int   `json:"volume_ml"`
+	// Danh mục của món theo thứ tự danh mục; luôn là mảng.
+	CategoryIDs []uuid.UUID `json:"category_ids"`
+}
+
+// CategoryView là danh mục hiện trên thanh danh mục của trang khách.
+type CategoryView struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
 }
 
 type View struct {
 	Partner struct {
 		Name string `json:"name"`
 	} `json:"partner"`
-	TableLabel string        `json:"table_label"`
-	EtaMinutes int           `json:"eta_minutes"`
-	Ordering   Ordering      `json:"ordering"`
-	Products   []ProductView `json:"products"`
-	MyOrders   []myOrder     `json:"my_orders"`
-	ServerTime time.Time     `json:"server_time"`
+	TableLabel string         `json:"table_label"`
+	EtaMinutes int            `json:"eta_minutes"`
+	Ordering   Ordering       `json:"ordering"`
+	Products   []ProductView  `json:"products"`
+	Categories []CategoryView `json:"categories"`
+	MyOrders   []myOrder      `json:"my_orders"`
+	ServerTime time.Time      `json:"server_time"`
 }
 
 // UpdatePayload là data của message menu.updated: đủ để trang menu vẽ lại mà không gọi REST.
 type UpdatePayload struct {
-	Products []ProductView `json:"products"`
-	Ordering Ordering      `json:"ordering"`
+	Products   []ProductView  `json:"products"`
+	Categories []CategoryView `json:"categories"`
+	Ordering   Ordering       `json:"ordering"`
 }
 
-func productViews(ps []products.Product) []ProductView {
+// catalogViews dựng món kèm danh mục và danh sách danh mục có ít nhất một món trong ps (theo sort, tên).
+// GET menu và menu.updated dùng chung để hai đường không lệch nhau.
+func catalogViews(ctx context.Context, tx *gorm.DB, ps []products.Product) ([]ProductView, []CategoryView, error) {
 	out := make([]ProductView, len(ps))
-	for i, p := range ps {
-		out[i] = ProductView{ID: p.ID, Name: p.Name, Price: p.Price, ImageURL: p.ImageURL, HasSweet: p.HasSweet, HasIce: p.HasIce, Available: p.Available}
+	cats := []CategoryView{}
+	if len(ps) == 0 {
+		return out, cats, nil
 	}
-	return out
+	ids := make([]uuid.UUID, len(ps))
+	for i, p := range ps {
+		ids[i] = p.ID
+	}
+	links, err := categoryLinks(ctx, tx, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	byProduct := map[uuid.UUID][]uuid.UUID{}
+	seen := map[uuid.UUID]bool{}
+	for _, l := range links {
+		byProduct[l.ProductID] = append(byProduct[l.ProductID], l.CategoryID)
+		if !seen[l.CategoryID] {
+			seen[l.CategoryID] = true
+			cats = append(cats, CategoryView{ID: l.CategoryID, Name: l.Name})
+		}
+	}
+	for i, p := range ps {
+		catIDs := byProduct[p.ID]
+		if catIDs == nil {
+			catIDs = []uuid.UUID{}
+		}
+		out[i] = ProductView{
+			ID: p.ID, Name: p.Name, Price: p.Price, ImageURL: p.ImageURL, HasSweet: p.HasSweet, HasIce: p.HasIce,
+			Available: p.Available, Temperature: p.Temperature, VolumeML: p.VolumeML, CategoryIDs: catIDs,
+		}
+	}
+	return out, cats, nil
 }
 
 type Service struct {
@@ -78,11 +121,16 @@ func (s *Service) Get(ctx context.Context, token, clientID string) (View, error)
 		slog.WarnContext(ctx, "record page view", "err", err)
 	}
 
+	ps, cats, err := catalogViews(ctx, s.db, t.Products)
+	if err != nil {
+		return View{}, err
+	}
 	v := View{
 		TableLabel: qr.TableLabel,
 		EtaMinutes: t.Settings.EtaMinutes,
 		Ordering:   OrderingGate(t.Partner, t.Settings, now, s.clock.Location()),
-		Products:   productViews(t.Products),
+		Products:   ps,
+		Categories: cats,
 		MyOrders:   mine,
 		ServerTime: now,
 	}

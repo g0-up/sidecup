@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	"sidecup/api/internal/features/auth"
+	"sidecup/api/internal/features/categories"
 	"sidecup/api/internal/features/menu"
 	"sidecup/api/internal/features/menus"
 	"sidecup/api/internal/features/notifications"
@@ -84,6 +85,7 @@ func New(d Deps) (*App, error) {
 	productsH := products.NewHandler(products.NewService(d.DB, menuCast), newImages(cfg, d.Images))
 	partnersH := partners.NewHandler(partners.NewService(d.DB, menuCast))
 	menusH := menus.NewHandler(menus.NewService(d.DB, menuCast))
+	categoriesH := categories.NewHandler(categories.NewService(d.DB, menuCast))
 	qrH := qrcodes.NewHandler(qrcodes.NewService(d.DB, d.Clock, d.Hub, cfg.PublicBaseURL))
 	menuH := menu.NewHandler(menu.NewService(d.DB, d.Clock))
 	ordersH := orders.NewHandler(orderSvc)
@@ -123,6 +125,7 @@ func New(d Deps) (*App, error) {
 	authH.RegisterSeller(seller)
 	settingsH.RegisterSeller(seller)
 	productsH.RegisterSeller(seller)
+	categoriesH.RegisterSeller(seller)
 	menusH.RegisterSeller(seller)
 	partnersH.RegisterSeller(seller)
 	qrH.RegisterSeller(seller)

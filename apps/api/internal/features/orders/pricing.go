@@ -32,6 +32,9 @@ type Priced struct {
 	HasSweet  bool
 	HasIce    bool
 	Available bool
+	// Temperature, VolumeML cố định theo món nên không vào khoá gộp dòng.
+	Temperature string
+	VolumeML    *int
 }
 
 // MergeLines kiểm món, gán tuỳ chọn mặc định, gộp dòng cùng (món, ngọt, đá) và tính tiền.
@@ -75,7 +78,10 @@ func MergeLines(lines []LineReq, products map[uuid.UUID]Priced) (OrderItems, int
 			continue
 		}
 		index[k] = len(items)
-		items = append(items, OrderItem{ProductID: p.ID, Name: p.Name, UnitPrice: p.Price, Qty: l.Qty, Sweet: sweet, Ice: ice})
+		items = append(items, OrderItem{
+			ProductID: p.ID, Name: p.Name, UnitPrice: p.Price, Qty: l.Qty, Sweet: sweet, Ice: ice,
+			Temperature: nonEmpty(p.Temperature), VolumeML: copyInt(p.VolumeML),
+		})
 	}
 	if len(fields) > 0 {
 		return nil, 0, apperr.Validation(fields)
@@ -101,6 +107,21 @@ func option(supported bool, v *string, def string) (*string, error) {
 	return v, nil
 }
 
+func nonEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func copyInt(v *int) *int {
+	if v == nil {
+		return nil
+	}
+	c := *v
+	return &c
+}
+
 func deref(s *string) string {
 	if s == nil {
 		return ""
@@ -108,14 +129,22 @@ func deref(s *string) string {
 	return *s
 }
 
+var tempLabels = map[string]string{"hot": "nóng", "cold": "lạnh"}
 var sweetLabels = map[string]string{"less": "ít ngọt", "medium": "", "sweet": "ngọt"}
 var iceLabels = map[string]string{"none": "không đá", "less": "ít đá", "normal": ""}
 
-// Summary là một dòng ngắn cho tin Zalo: "2 Trà đá (ít ngọt, không đá), 1 Cà phê sữa".
+// Summary là một dòng ngắn cho tin Zalo: "2 Cacao (nóng, 360ml, ít ngọt), 1 Trà đá (lạnh, không đá)".
+// Loại món và dung tích đứng đầu để bếp phân biệt hai món cùng tên; đơn cũ không có thì in như trước.
 func (it OrderItems) Summary() string {
 	parts := make([]string, 0, len(it))
 	for _, item := range it {
 		var opts []string
+		if l := tempLabels[deref(item.Temperature)]; l != "" {
+			opts = append(opts, l)
+		}
+		if item.VolumeML != nil {
+			opts = append(opts, fmt.Sprintf("%dml", *item.VolumeML))
+		}
 		if l := sweetLabels[deref(item.Sweet)]; l != "" {
 			opts = append(opts, l)
 		}

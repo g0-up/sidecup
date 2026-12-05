@@ -65,12 +65,30 @@ func LoadTable(ctx context.Context, tx *gorm.DB, qr qrcodes.QRCode) (Table, erro
 func VisibleProducts(ctx context.Context, tx *gorm.DB, partnerID uuid.UUID) ([]products.Product, error) {
 	ps := []products.Product{}
 	err := tx.WithContext(ctx).Table("products AS p").
-		Select("p.id, p.name, COALESCE(mi.price, p.price) AS price, p.image_url, p.has_sweet, p.has_ice, p.available, p.sort, p.created_at, p.updated_at").
+		Select(`p.id, p.name, COALESCE(mi.price, p.price) AS price, p.image_url, p.has_sweet, p.has_ice, p.available,
+			p.temperature, p.volume_ml, p.sort, p.created_at, p.updated_at`).
 		Joins("JOIN menu_items mi ON mi.product_id = p.id").
 		Joins("JOIN partners pa ON pa.menu_id = mi.menu_id").
 		Where("pa.id = ?", partnerID).
 		Order("p.sort, p.name").Scan(&ps).Error
 	return ps, err
+}
+
+type categoryLink struct {
+	ProductID  uuid.UUID
+	CategoryID uuid.UUID
+	Name       string
+}
+
+// categoryLinks trả các cặp món–danh mục của các món cho trước, sắp theo thứ tự danh mục.
+func categoryLinks(ctx context.Context, tx *gorm.DB, productIDs []uuid.UUID) ([]categoryLink, error) {
+	var out []categoryLink
+	err := tx.WithContext(ctx).Raw(`SELECT pc.product_id, c.id AS category_id, c.name
+		FROM product_categories pc
+		JOIN categories c ON c.id = pc.category_id
+		WHERE pc.product_id IN ?
+		ORDER BY c.sort, lower(c.name), c.id`, productIDs).Scan(&out).Error
+	return out, err
 }
 
 type myOrder struct {

@@ -99,7 +99,11 @@ func (b *Broadcaster) broadcast(ctx context.Context, tokens []string, partnerID 
 		if err != nil {
 			return err
 		}
-		payload := UpdatePayload{Products: productViews(ps), Ordering: OrderingGate(p, st, now, b.clock.Location())}
+		views, cats, err := catalogViews(ctx, b.db, ps)
+		if err != nil {
+			return err
+		}
+		payload := UpdatePayload{Products: views, Categories: cats, Ordering: OrderingGate(p, st, now, b.clock.Location())}
 		for _, tok := range toks {
 			b.hub.Publish(realtime.TopicMenu(tok), realtime.TypeMenuUpdated, payload)
 		}

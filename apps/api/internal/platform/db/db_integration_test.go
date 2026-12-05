@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm/schema"
 
+	"sidecup/api/internal/features/categories"
 	"sidecup/api/internal/features/menu"
 	"sidecup/api/internal/features/menus"
 	"sidecup/api/internal/features/notifications"
@@ -38,7 +39,7 @@ func TestMigrateRoundTrip(t *testing.T) {
 	require.NoError(t, db.Migrate(url, db.Up))
 	v, _, err = db.Version(url)
 	require.NoError(t, err)
-	assert.Equal(t, uint(7), v)
+	assert.Equal(t, uint(8), v)
 }
 
 // Chuyển món ẩn theo quán sang menu: mỗi quán vẫn hiện đúng các món như trước, tên menu không trùng.
@@ -148,11 +149,56 @@ func TestSchemaHasNoTriggersOrFunctions(t *testing.T) {
 	assert.Zero(t, functions)
 }
 
+// Thêm loại món và dung tích không đổi món cũ: thành món lạnh, không dung tích, giữ has_ice;
+// đơn cũ (items chưa có khoá mới) đọc ra và tóm tắt như trước.
+func TestProductTemperatureMigrationKeepsProducts(t *testing.T) {
+	gdb := testdb.Open(t)
+	url := testdb.URL()
+	t.Cleanup(func() { require.NoError(t, db.Migrate(url, db.Up)) })
+	require.NoError(t, db.MigrateTo(url, 7))
+
+	var withIce, noIce, partnerID string
+	require.NoError(t, gdb.Raw(`INSERT INTO products (name, price, has_ice) VALUES ('Trà đá', 5000, true) RETURNING id`).
+		Row().Scan(&withIce))
+	require.NoError(t, gdb.Raw(`INSERT INTO products (name, price, has_ice) VALUES ('Cacao (nóng)', 20000, false) RETURNING id`).
+		Row().Scan(&noIce))
+	require.NoError(t, gdb.Raw(`WITH m AS (INSERT INTO menus (name) VALUES ('Menu test') RETURNING id)
+		INSERT INTO partners (name, menu_id) SELECT 'Quán 1', id FROM m RETURNING id`).Row().Scan(&partnerID))
+	oldItems := `[{"product_id":"` + withIce + `","name":"Trà đá","unit_price":5000,"qty":2,"sweet":"less","ice":"none","line_total":10000}]`
+	require.NoError(t, gdb.Exec(`INSERT INTO orders (code, qr_token, partner_id, partner_name, table_label, items, total, status,
+		client_id, idempotency_key) VALUES ('A1', 't', ?, 'Quán 1', 'Bàn 1', ?::jsonb, 10000, 'sent', 'c', 'k')`,
+		partnerID, oldItems).Error)
+
+	require.NoError(t, db.MigrateTo(url, 8))
+
+	type row struct {
+		Temperature string
+		VolumeML    *int
+		HasIce      bool
+	}
+	read := func(id string) row {
+		var r row
+		require.NoError(t, gdb.Raw(`SELECT temperature, volume_ml, has_ice FROM products WHERE id = ?`, id).
+			Row().Scan(&r.Temperature, &r.VolumeML, &r.HasIce))
+		return r
+	}
+	assert.Equal(t, row{Temperature: "cold", HasIce: true}, read(withIce))
+	assert.Equal(t, row{Temperature: "cold", HasIce: false}, read(noIce))
+
+	var o orders.Order
+	require.NoError(t, gdb.First(&o, "code = 'A1'").Error)
+	require.Len(t, o.Items, 1)
+	assert.Nil(t, o.Items[0].Temperature)
+	assert.Nil(t, o.Items[0].VolumeML)
+	assert.Equal(t, "2 Trà đá (ít ngọt, không đá)", o.Items.Summary())
+}
+
 // TestModelsMatchSchema bắt lệch giữa struct GORM và migration (không dùng AutoMigrate).
 func TestModelsMatchSchema(t *testing.T) {
 	gdb := testdb.Open(t)
 	models := []any{
 		&partners.Partner{}, &menus.Menu{}, &menus.Item{}, &products.Product{}, &qrcodes.QRCode{},
+		&categories.Category{}, &categories.ProductCategory{},
 		&orders.Order{}, &orders.Event{}, &reports.Adjustment{}, &menu.PageView{},
 		&settings.Settings{}, &notifications.Outbox{}, &notifications.Heartbeat{}, &zalo.Account{},
 	}

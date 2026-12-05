@@ -69,7 +69,10 @@ type OrderItem struct {
 	Qty       int       `json:"qty"`
 	Sweet     *string   `json:"sweet"`
 	Ice       *string   `json:"ice"`
-	LineTotal int64     `json:"line_total"`
+	// Loại món và dung tích lúc đặt; đơn cũ không có khoá này (nil).
+	Temperature *string `json:"temperature,omitempty"`
+	VolumeML    *int    `json:"volume_ml,omitempty"`
+	LineTotal   int64   `json:"line_total"`
 }
 
 type OrderItems []OrderItem

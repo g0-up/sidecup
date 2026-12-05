@@ -128,7 +128,10 @@ func (s *Service) Create(ctx context.Context, token, clientID, idemKey string, r
 		}
 		catalog := make(map[uuid.UUID]Priced, len(table.Products))
 		for _, p := range table.Products {
-			catalog[p.ID] = Priced{ID: p.ID, Name: p.Name, Price: p.Price, HasSweet: p.HasSweet, HasIce: p.HasIce, Available: p.Available}
+			catalog[p.ID] = Priced{
+				ID: p.ID, Name: p.Name, Price: p.Price, HasSweet: p.HasSweet, HasIce: p.HasIce, Available: p.Available,
+				Temperature: p.Temperature, VolumeML: p.VolumeML,
+			}
 		}
 		items, total, err := MergeLines(req.Items, catalog)
 		if err != nil {

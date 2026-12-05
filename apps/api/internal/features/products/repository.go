@@ -72,3 +72,50 @@ func lockMenus(ctx context.Context, tx *gorm.DB, ids []uuid.UUID) (int64, error)
 	err := tx.WithContext(ctx).Raw(`SELECT id FROM menus WHERE id IN ? FOR KEY SHARE`, ids).Scan(&found).Error
 	return int64(len(found)), err
 }
+
+type categoryRow struct {
+	ProductID  uuid.UUID
+	CategoryID uuid.UUID
+}
+
+// categoriesByProduct trả map món → các danh mục của món, theo thứ tự danh mục; ids rỗng nghĩa là mọi món.
+func categoriesByProduct(ctx context.Context, tx *gorm.DB, ids ...uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
+	var rows []categoryRow
+	q := tx.WithContext(ctx).Table("product_categories AS pc").Select("pc.product_id, pc.category_id").
+		Joins("JOIN categories c ON c.id = pc.category_id").Order("pc.product_id, c.sort, lower(c.name)")
+	if len(ids) > 0 {
+		q = q.Where("pc.product_id IN ?", ids)
+	}
+	if err := q.Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := map[uuid.UUID][]uuid.UUID{}
+	for _, r := range rows {
+		out[r.ProductID] = append(out[r.ProductID], r.CategoryID)
+	}
+	return out, nil
+}
+
+// syncCategories đặt món vào đúng các danh mục cho trước: bỏ liên kết không còn, thêm liên kết thiếu.
+func syncCategories(ctx context.Context, tx *gorm.DB, productID uuid.UUID, categoryIDs []uuid.UUID) error {
+	tx = tx.WithContext(ctx)
+	// uuid.Nil giữ cho "NOT IN ?" không rỗng khi món bị bỏ khỏi mọi danh mục.
+	withNil := append(slices.Clone(categoryIDs), uuid.Nil)
+	if err := tx.Exec(`DELETE FROM product_categories WHERE product_id = ? AND category_id NOT IN ?`,
+		productID, withNil).Error; err != nil {
+		return err
+	}
+	if len(categoryIDs) == 0 {
+		return nil
+	}
+	return tx.Exec(`INSERT INTO product_categories (product_id, category_id)
+		SELECT ?, id FROM categories WHERE id IN ? ON CONFLICT DO NOTHING`, productID, categoryIDs).Error
+}
+
+// lockCategories đếm các danh mục còn tồn tại trong ids và khoá chúng (FOR KEY SHARE) tới hết transaction,
+// như lockMenus: danh mục đang bị xoá thì chờ xoá xong rồi không đếm, thay vì để khoá ngoại báo lỗi 500.
+func lockCategories(ctx context.Context, tx *gorm.DB, ids []uuid.UUID) (int64, error) {
+	var found []uuid.UUID
+	err := tx.WithContext(ctx).Raw(`SELECT id FROM categories WHERE id IN ? FOR KEY SHARE`, ids).Scan(&found).Error
+	return int64(len(found)), err
+}

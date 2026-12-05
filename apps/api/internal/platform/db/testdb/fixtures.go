@@ -80,6 +80,8 @@ type ProductOpts struct {
 	NoIce       bool
 	Unavailable bool
 	Sort        int
+	Hot         bool // món nóng: luôn không có đá
+	VolumeML    *int
 }
 
 func SeedProduct(t testing.TB, gdb *gorm.DB, o ProductOpts) uuid.UUID {
@@ -87,10 +89,28 @@ func SeedProduct(t testing.TB, gdb *gorm.DB, o ProductOpts) uuid.UUID {
 	if o.Name == "" {
 		o.Name = "Trà đá"
 	}
+	temperature := "cold"
+	if o.Hot {
+		temperature = "hot"
+	}
 	var id uuid.UUID
-	require.NoError(t, gdb.Raw(`INSERT INTO products (name, price, has_sweet, has_ice, available, sort)
-		VALUES (?, ?, ?, ?, ?, ?) RETURNING id`, o.Name, o.Price, !o.NoSweet, !o.NoIce, !o.Unavailable, o.Sort).Row().Scan(&id))
+	require.NoError(t, gdb.Raw(`INSERT INTO products (name, price, has_sweet, has_ice, available, sort, temperature, volume_ml)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`, o.Name, o.Price, !o.NoSweet, !o.NoIce && !o.Hot, !o.Unavailable, o.Sort,
+		temperature, o.VolumeML).Row().Scan(&id))
 	return id
+}
+
+func SeedCategory(t testing.TB, gdb *gorm.DB, name string, sort int) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	require.NoError(t, gdb.Raw(`INSERT INTO categories (name, sort) VALUES (?, ?) RETURNING id`, name, sort).Row().Scan(&id))
+	return id
+}
+
+// TagProduct gắn món vào danh mục.
+func TagProduct(t testing.TB, gdb *gorm.DB, productID, categoryID uuid.UUID) {
+	t.Helper()
+	require.NoError(t, gdb.Exec(`INSERT INTO product_categories (product_id, category_id) VALUES (?, ?)`, productID, categoryID).Error)
 }
 
 func SeedQR(t testing.TB, gdb *gorm.DB, partnerID uuid.UUID, token, table string) string {

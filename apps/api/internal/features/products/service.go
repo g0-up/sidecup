@@ -20,6 +20,11 @@ type MenuBroadcaster interface {
 
 var errNotFound = apperr.NotFound("PRODUCT_NOT_FOUND", "Không tìm thấy món")
 
+const (
+	minVolumeML = 1
+	maxVolumeML = 5000
+)
+
 type Service struct {
 	db   *gorm.DB
 	menu MenuBroadcaster
@@ -38,9 +43,13 @@ func (s *Service) List(ctx context.Context) ([]View, error) {
 	if err != nil {
 		return nil, err
 	}
+	cats, err := categoriesByProduct(ctx, s.db)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]View, len(ps))
 	for i, p := range ps {
-		out[i] = ToView(p, menus[p.ID])
+		out[i] = ToView(p, menus[p.ID], cats[p.ID])
 	}
 	return out, nil
 }
@@ -55,8 +64,11 @@ func (s *Service) Create(ctx context.Context, req UpsertReq) (View, error) {
 		if err := tx.WithContext(ctx).Create(&p).Error; err != nil {
 			return err
 		}
+		if err := s.syncLinks(ctx, tx, p.ID, req); err != nil {
+			return err
+		}
 		var err error
-		view, err = s.withMenus(ctx, tx, p, req.MenuIDs)
+		view, err = s.view(ctx, tx, p)
 		return err
 	})
 	if err != nil {
@@ -79,11 +91,15 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpsertReq) (View
 		err = tx.WithContext(ctx).Model(&p).Updates(map[string]any{
 			"name": p.Name, "price": p.Price, "image_url": p.ImageURL, "has_sweet": p.HasSweet,
 			"has_ice": p.HasIce, "available": p.Available, "sort": p.Sort,
+			"temperature": p.Temperature, "volume_ml": p.VolumeML,
 		}).Error
 		if err != nil {
 			return err
 		}
-		view, err = s.withMenus(ctx, tx, p, req.MenuIDs)
+		if err := s.syncLinks(ctx, tx, p.ID, req); err != nil {
+			return err
+		}
+		view, err = s.view(ctx, tx, p)
 		return err
 	})
 	if err != nil {
@@ -93,28 +109,52 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpsertReq) (View
 	return view, nil
 }
 
-// withMenus đồng bộ menu của món khi request có menu_ids, rồi dựng view kèm danh sách menu hiện tại.
-func (s *Service) withMenus(ctx context.Context, tx *gorm.DB, p Product, menuIDs *[]uuid.UUID) (View, error) {
-	if menuIDs != nil {
-		ids := dedupe(*menuIDs)
+// syncLinks đồng bộ menu và danh mục của món theo các trường request có gửi (nil = giữ nguyên).
+func (s *Service) syncLinks(ctx context.Context, tx *gorm.DB, productID uuid.UUID, req UpsertReq) error {
+	if req.MenuIDs != nil {
+		ids := dedupe(*req.MenuIDs)
 		if len(ids) > 0 {
 			n, err := lockMenus(ctx, tx, ids)
 			if err != nil {
-				return View{}, err
+				return err
 			}
 			if n != int64(len(ids)) {
-				return View{}, apperr.Field("menu_ids", "Có menu không tồn tại")
+				return apperr.Field("menu_ids", "Có menu không tồn tại")
 			}
 		}
-		if err := syncMenus(ctx, tx, p.ID, ids); err != nil {
-			return View{}, err
+		if err := syncMenus(ctx, tx, productID, ids); err != nil {
+			return err
 		}
 	}
+	if req.CategoryIDs != nil {
+		ids := dedupe(*req.CategoryIDs)
+		if len(ids) > 0 {
+			n, err := lockCategories(ctx, tx, ids)
+			if err != nil {
+				return err
+			}
+			if n != int64(len(ids)) {
+				return apperr.Field("category_ids", "Có danh mục không tồn tại")
+			}
+		}
+		if err := syncCategories(ctx, tx, productID, ids); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// view dựng view của một món kèm menu và danh mục hiện tại.
+func (s *Service) view(ctx context.Context, tx *gorm.DB, p Product) (View, error) {
 	menus, err := menusByProduct(ctx, tx, p.ID)
 	if err != nil {
 		return View{}, err
 	}
-	return ToView(p, menus[p.ID]), nil
+	cats, err := categoriesByProduct(ctx, tx, p.ID)
+	if err != nil {
+		return View{}, err
+	}
+	return ToView(p, menus[p.ID], cats[p.ID]), nil
 }
 
 func dedupe(ids []uuid.UUID) []uuid.UUID {
@@ -139,12 +179,12 @@ func (s *Service) SetAvailability(ctx context.Context, id uuid.UUID, available b
 		return View{}, err
 	}
 	p.Available = available
-	menus, err := menusByProduct(ctx, s.db, p.ID)
+	view, err := s.view(ctx, s.db, p)
 	if err != nil {
 		return View{}, err
 	}
 	s.menu.BroadcastAll(ctx)
-	return ToView(p, menus[p.ID]), nil
+	return view, nil
 }
 
 func (s *Service) get(ctx context.Context, tx *gorm.DB, id uuid.UUID) (Product, error) {
@@ -172,11 +212,24 @@ func apply(p *Product, req UpsertReq) error {
 			image = &v
 		}
 	}
+	temperature := req.Temperature
+	if temperature == "" {
+		temperature = TemperatureCold
+	}
+	if temperature != TemperatureHot && temperature != TemperatureCold {
+		return apperr.Field("temperature", "Loại món không hợp lệ")
+	}
+	if req.VolumeML != nil && (*req.VolumeML < minVolumeML || *req.VolumeML > maxVolumeML) {
+		return apperr.Field("volume_ml", "Dung tích từ 1 đến 5000 ml")
+	}
 	p.Name = name
 	p.Price = req.Price
 	p.ImageURL = image
 	p.HasSweet = req.HasSweet
-	p.HasIce = req.HasIce
+	// Món nóng không có đá: ép thay vì báo lỗi, form web đã khoá ô "Có đá".
+	p.HasIce = req.HasIce && temperature != TemperatureHot
+	p.Temperature = temperature
+	p.VolumeML = req.VolumeML
 	p.Sort = req.Sort
 	if req.Available != nil {
 		p.Available = *req.Available
