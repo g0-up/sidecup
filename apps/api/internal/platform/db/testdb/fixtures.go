@@ -100,6 +100,14 @@ func SeedProduct(t testing.TB, gdb *gorm.DB, o ProductOpts) uuid.UUID {
 	return id
 }
 
+// PairProducts ghép hai món thành một cặp (cùng group_id mới) và trả group_id đó.
+func PairProducts(t testing.TB, gdb *gorm.DB, a, b uuid.UUID) uuid.UUID {
+	t.Helper()
+	group := uuid.New()
+	require.NoError(t, gdb.Exec(`UPDATE products SET group_id = ? WHERE id IN (?, ?)`, group, a, b).Error)
+	return group
+}
+
 func SeedCategory(t testing.TB, gdb *gorm.DB, name string, sort int) uuid.UUID {
 	t.Helper()
 	var id uuid.UUID

@@ -47,20 +47,46 @@ func (s *Service) List(ctx context.Context) ([]View, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Món ghép của mỗi món lấy từ danh sách vừa đọc: nhóm → các món trong nhóm.
+	groups := map[uuid.UUID][]uuid.UUID{}
+	for _, p := range ps {
+		if p.GroupID != nil {
+			groups[*p.GroupID] = append(groups[*p.GroupID], p.ID)
+		}
+	}
 	out := make([]View, len(ps))
 	for i, p := range ps {
-		out[i] = ToView(p, menus[p.ID], cats[p.ID])
+		var paired *uuid.UUID
+		if p.GroupID != nil {
+			for _, id := range groups[*p.GroupID] {
+				if id != p.ID {
+					paired = &id
+				}
+			}
+		}
+		out[i] = ToView(p, menus[p.ID], cats[p.ID], paired)
 	}
 	return out, nil
 }
 
 func (s *Service) Create(ctx context.Context, req UpsertReq) (View, error) {
-	p := Product{Available: true}
+	// Đặt id trước để kiểm tra ghép món (không ghép với chính nó) trước khi INSERT.
+	p := Product{ID: uuid.New(), Available: true}
 	if err := apply(&p, req); err != nil {
 		return View{}, err
 	}
 	var view View
 	err := db.WithTx(ctx, s.db, func(tx *gorm.DB) error {
+		var plan pairPlan
+		if req.PairedProductID.Set && req.PairedProductID.ID != nil {
+			rows, err := lockPair(ctx, tx, p.ID, req.PairedProductID)
+			if err != nil {
+				return err
+			}
+			if plan, err = planPair(rows, p.ID, p.Temperature, req.PairedProductID); err != nil {
+				return err
+			}
+		}
 		if err := tx.WithContext(ctx).Create(&p).Error; err != nil {
 			return err
 		}
@@ -68,6 +94,9 @@ func (s *Service) Create(ctx context.Context, req UpsertReq) (View, error) {
 			return err
 		}
 		var err error
+		if p.GroupID, err = joinPair(ctx, tx, p.ID, plan); err != nil {
+			return err
+		}
 		view, err = s.view(ctx, tx, p)
 		return err
 	})
@@ -81,11 +110,26 @@ func (s *Service) Create(ctx context.Context, req UpsertReq) (View, error) {
 func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpsertReq) (View, error) {
 	var view View
 	err := db.WithTx(ctx, s.db, func(tx *gorm.DB) error {
+		// Khoá món, món ghép mới và món đang ghép trước mọi lệnh ghi (xem lockPairRows).
+		rows, err := lockPair(ctx, tx, id, req.PairedProductID)
+		if err != nil {
+			return err
+		}
+		if _, ok := rows[id]; !ok {
+			return errNotFound
+		}
 		p, err := s.get(ctx, tx, id)
 		if err != nil {
 			return err
 		}
 		if err := apply(&p, req); err != nil {
+			return err
+		}
+		plan, err := planPair(rows, p.ID, p.Temperature, req.PairedProductID)
+		if err != nil {
+			return err
+		}
+		if err := releasePair(ctx, tx, plan); err != nil {
 			return err
 		}
 		err = tx.WithContext(ctx).Model(&p).Updates(map[string]any{
@@ -99,12 +143,16 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpsertReq) (View
 		if err := s.syncLinks(ctx, tx, p.ID, req); err != nil {
 			return err
 		}
+		if p.GroupID, err = joinPair(ctx, tx, p.ID, plan); err != nil {
+			return err
+		}
 		view, err = s.view(ctx, tx, p)
 		return err
 	})
 	if err != nil {
 		return View{}, err
 	}
+	// Món ghép đổi cùng transaction nên một lần broadcast đủ cho cả hai món.
 	s.menu.BroadcastAll(ctx)
 	return view, nil
 }
@@ -144,7 +192,7 @@ func (s *Service) syncLinks(ctx context.Context, tx *gorm.DB, productID uuid.UUI
 	return nil
 }
 
-// view dựng view của một món kèm menu và danh mục hiện tại.
+// view dựng view của một món kèm menu, danh mục và món ghép hiện tại.
 func (s *Service) view(ctx context.Context, tx *gorm.DB, p Product) (View, error) {
 	menus, err := menusByProduct(ctx, tx, p.ID)
 	if err != nil {
@@ -154,7 +202,13 @@ func (s *Service) view(ctx context.Context, tx *gorm.DB, p Product) (View, error
 	if err != nil {
 		return View{}, err
 	}
-	return ToView(p, menus[p.ID], cats[p.ID]), nil
+	var paired *uuid.UUID
+	if p.GroupID != nil {
+		if paired, err = partnerOf(ctx, tx, *p.GroupID, p.ID); err != nil {
+			return View{}, err
+		}
+	}
+	return ToView(p, menus[p.ID], cats[p.ID], paired), nil
 }
 
 func dedupe(ids []uuid.UUID) []uuid.UUID {

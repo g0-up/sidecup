@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm/schema"
@@ -39,7 +40,7 @@ func TestMigrateRoundTrip(t *testing.T) {
 	require.NoError(t, db.Migrate(url, db.Up))
 	v, _, err = db.Version(url)
 	require.NoError(t, err)
-	assert.Equal(t, uint(8), v)
+	assert.Equal(t, uint(9), v)
 }
 
 // Chuyển món ẩn theo quán sang menu: mỗi quán vẫn hiện đúng các món như trước, tên menu không trùng.
@@ -191,6 +192,31 @@ func TestProductTemperatureMigrationKeepsProducts(t *testing.T) {
 	assert.Nil(t, o.Items[0].Temperature)
 	assert.Nil(t, o.Items[0].VolumeML)
 	assert.Equal(t, "2 Trà đá (ít ngọt, không đá)", o.Items.Summary())
+}
+
+// Một nhóm có tối đa một món mỗi loại; món không ghép (group_id NULL) không bao giờ đụng nhau.
+func TestProductGroupAllowsOneProductPerTemperature(t *testing.T) {
+	gdb := testdb.Open(t)
+	coldA := testdb.SeedProduct(t, gdb, testdb.ProductOpts{Name: "Cacao lạnh"})
+	coldB := testdb.SeedProduct(t, gdb, testdb.ProductOpts{Name: "Cacao lạnh 2"})
+	hot := testdb.SeedProduct(t, gdb, testdb.ProductOpts{Name: "Cacao nóng", Hot: true})
+
+	var nulls int
+	require.NoError(t, gdb.Raw(`SELECT count(*) FROM products WHERE id IN (?, ?, ?) AND group_id IS NULL`,
+		coldA, coldB, hot).Row().Scan(&nulls))
+	assert.Equal(t, 3, nulls, "món mới tạo không ghép")
+
+	group := testdb.PairProducts(t, gdb, coldA, hot)
+	err := gdb.Exec(`UPDATE products SET group_id = ? WHERE id = ?`, group, coldB).Error
+	var pgErr *pgconn.PgError
+	require.ErrorAs(t, err, &pgErr)
+	assert.Equal(t, "23505", pgErr.Code)
+	assert.Equal(t, "products_group_temperature_key", pgErr.ConstraintName)
+
+	// Món lạnh thứ hai vẫn ghép được ở nhóm khác: ràng buộc chỉ tính trong từng nhóm.
+	hot2 := testdb.SeedProduct(t, gdb, testdb.ProductOpts{Name: "Trà gừng nóng", Hot: true})
+	other := testdb.PairProducts(t, gdb, coldB, hot2)
+	assert.NotEqual(t, group, other)
 }
 
 // TestModelsMatchSchema bắt lệch giữa struct GORM và migration (không dùng AutoMigrate).

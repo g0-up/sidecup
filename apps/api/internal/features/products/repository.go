@@ -119,3 +119,47 @@ func lockCategories(ctx context.Context, tx *gorm.DB, ids []uuid.UUID) (int64, e
 	err := tx.WithContext(ctx).Raw(`SELECT id FROM categories WHERE id IN ? FOR KEY SHARE`, ids).Scan(&found).Error
 	return int64(len(found)), err
 }
+
+type pairRow struct {
+	ID          uuid.UUID
+	GroupID     *uuid.UUID
+	Temperature string
+}
+
+// lockPairRows khoá (FOR UPDATE) các món ids cùng món đang ghép với selfID, theo thứ tự id:
+// hai tab ghép chéo các món này thì khoá theo cùng một thứ tự, không deadlock.
+func lockPairRows(ctx context.Context, tx *gorm.DB, selfID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]pairRow, error) {
+	var rows []pairRow
+	err := tx.WithContext(ctx).Raw(`SELECT id, group_id, temperature FROM products
+		WHERE id IN ? OR (group_id IS NOT NULL AND group_id = (SELECT group_id FROM products WHERE id = ?))
+		ORDER BY id FOR UPDATE`, ids, selfID).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]pairRow, len(rows))
+	for _, r := range rows {
+		out[r.ID] = r
+	}
+	return out, nil
+}
+
+// clearGroup bỏ ghép mọi món trong nhóm (cả hai món của cặp).
+func clearGroup(ctx context.Context, tx *gorm.DB, group uuid.UUID) error {
+	return tx.WithContext(ctx).Exec(`UPDATE products SET group_id = NULL, updated_at = now() WHERE group_id = ?`, group).Error
+}
+
+// setGroup ghép các món ids vào một nhóm. Raw SQL nên tự đặt updated_at (autoUpdateTime chỉ chạy với GORM model).
+func setGroup(ctx context.Context, tx *gorm.DB, group uuid.UUID, ids []uuid.UUID) error {
+	return tx.WithContext(ctx).Exec(`UPDATE products SET group_id = ?, updated_at = now() WHERE id IN ?`, group, ids).Error
+}
+
+// partnerOf trả món còn lại trong nhóm của món id; nil khi nhóm không còn món nào khác.
+func partnerOf(ctx context.Context, tx *gorm.DB, group, id uuid.UUID) (*uuid.UUID, error) {
+	var ids []uuid.UUID
+	err := tx.WithContext(ctx).Raw(`SELECT id FROM products WHERE group_id = ? AND id <> ? LIMIT 1`, group, id).
+		Scan(&ids).Error
+	if err != nil || len(ids) == 0 {
+		return nil, err
+	}
+	return &ids[0], nil
+}

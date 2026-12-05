@@ -1,6 +1,9 @@
 package products
 
 import (
+	"bytes"
+	"encoding/json"
+	"reflect"
 	"time"
 
 	"github.com/google/uuid"
@@ -23,11 +26,13 @@ type View struct {
 	MenuIDs []uuid.UUID `json:"menu_ids"`
 	// Các danh mục có món này, theo thứ tự danh mục; luôn là mảng.
 	CategoryIDs []uuid.UUID `json:"category_ids"`
-	CreatedAt   time.Time   `json:"created_at"`
-	UpdatedAt   time.Time   `json:"updated_at"`
+	// Món khác loại đang ghép với món này; null = không ghép.
+	PairedProductID *uuid.UUID `json:"paired_product_id"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
 }
 
-func ToView(p Product, menuIDs, categoryIDs []uuid.UUID) View {
+func ToView(p Product, menuIDs, categoryIDs []uuid.UUID, pairedID *uuid.UUID) View {
 	if menuIDs == nil {
 		menuIDs = []uuid.UUID{}
 	}
@@ -37,7 +42,7 @@ func ToView(p Product, menuIDs, categoryIDs []uuid.UUID) View {
 	return View{
 		ID: p.ID, Name: p.Name, Price: p.Price, ImageURL: p.ImageURL, HasSweet: p.HasSweet, HasIce: p.HasIce,
 		Available: p.Available, Sort: p.Sort, Temperature: p.Temperature, VolumeML: p.VolumeML,
-		MenuIDs: menuIDs, CategoryIDs: categoryIDs, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
+		MenuIDs: menuIDs, CategoryIDs: categoryIDs, PairedProductID: pairedID, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
 	}
 }
 
@@ -57,6 +62,29 @@ type UpsertReq struct {
 	MenuIDs *[]uuid.UUID `json:"menu_ids"`
 	// nil = giữ nguyên danh mục của món; có giá trị = đúng tập danh mục này.
 	CategoryIDs *[]uuid.UUID `json:"category_ids"`
+	// Bỏ trống = giữ nguyên cặp; null = bỏ ghép; id = ghép với món khác loại đó.
+	PairedProductID OptionalUUID `json:"paired_product_id"`
+}
+
+// OptionalUUID phân biệt trường vắng (Set=false), null (Set=true, ID=nil) và một id.
+type OptionalUUID struct {
+	Set bool
+	ID  *uuid.UUID
+}
+
+func (o *OptionalUUID) UnmarshalJSON(b []byte) error {
+	o.Set = true
+	o.ID = nil
+	if bytes.Equal(bytes.TrimSpace(b), []byte("null")) {
+		return nil
+	}
+	var id uuid.UUID
+	if err := json.Unmarshal(b, &id); err != nil {
+		// encoding/json điền Field vào lỗi này, BindJSON trả 422 đúng ô.
+		return &json.UnmarshalTypeError{Value: "string", Type: reflect.TypeOf(uuid.UUID{})}
+	}
+	o.ID = &id
+	return nil
 }
 
 type AvailabilityReq struct {

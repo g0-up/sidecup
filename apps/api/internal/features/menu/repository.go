@@ -66,7 +66,7 @@ func VisibleProducts(ctx context.Context, tx *gorm.DB, partnerID uuid.UUID) ([]p
 	ps := []products.Product{}
 	err := tx.WithContext(ctx).Table("products AS p").
 		Select(`p.id, p.name, COALESCE(mi.price, p.price) AS price, p.image_url, p.has_sweet, p.has_ice, p.available,
-			p.temperature, p.volume_ml, p.sort, p.created_at, p.updated_at`).
+			p.temperature, p.volume_ml, p.group_id, p.sort, p.created_at, p.updated_at`).
 		Joins("JOIN menu_items mi ON mi.product_id = p.id").
 		Joins("JOIN partners pa ON pa.menu_id = mi.menu_id").
 		Where("pa.id = ?", partnerID).

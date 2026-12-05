@@ -25,6 +25,9 @@ type ProductView struct {
 	VolumeML    *int   `json:"volume_ml"`
 	// Danh mục của món theo thứ tự danh mục; luôn là mảng.
 	CategoryIDs []uuid.UUID `json:"category_ids"`
+	// Hai món cùng group_id là một cặp nóng–lạnh, web hiện thành một thẻ có chọn Lạnh/Nóng;
+	// null = không ghép. Món còn lại của cặp có thể không nằm trong menu này.
+	GroupID *uuid.UUID `json:"group_id"`
 }
 
 // CategoryView là danh mục hiện trên thanh danh mục của trang khách.
@@ -86,6 +89,7 @@ func catalogViews(ctx context.Context, tx *gorm.DB, ps []products.Product) ([]Pr
 		out[i] = ProductView{
 			ID: p.ID, Name: p.Name, Price: p.Price, ImageURL: p.ImageURL, HasSweet: p.HasSweet, HasIce: p.HasIce,
 			Available: p.Available, Temperature: p.Temperature, VolumeML: p.VolumeML, CategoryIDs: catIDs,
+			GroupID: p.GroupID,
 		}
 	}
 	return out, cats, nil
