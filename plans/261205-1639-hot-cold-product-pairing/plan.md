@@ -226,3 +226,9 @@ The user asked for the selection UI to match `mockup-hot-cold-choice.html`. This
 
 `docs/design.md` is updated to match.
 
+
+Deployed to tiendouong on 2026-12-06 at 00:41 +07 (`78d7b73`, web only, no migration).
+
+- **Health:** the health endpoint and the web root both return 200.
+- **Check:** the served customer chunk contains the new sheet classes.
+- **Rollback:** the images are tagged `:before-choice-style`.
