@@ -215,3 +215,14 @@ Restore the pre-deploy `pg_dump` and redeploy the previous images, tagged `:befo
 - **Backup:** `~/backups/sidecup/sidecup-tiendouong-before-pairing-20261206-0026.dump`. Rollback images are tagged `:before-pairing`.
 - **Rollback:** follow the 000009 runbook note: restore the dump, re-tag the images, then run `up -d --no-build`.
 - **Still to do:** the seller pairs the Cacao products in the product form.
+
+### Choice styling aligned with the mockup (2026-12-06)
+
+The user asked for the selection UI to match `mockup-hot-cold-choice.html`. This replaces the earlier "Highlight scope" and "Colour for Độ ngọt/Đá" decisions:
+
+- **Độ ngọt and Đá:** a selected option keeps the navy style (`bg-primary`, white text, check). It no longer follows the temperature colour.
+- **Loại:** the selected option has a 2px border in the temperature colour and bold text.
+- **Cart line of a paired product:** the whole badge ("Nóng · 360ml") is coloured and semibold, not just the temperature word.
+
+`docs/design.md` is updated to match.
+
