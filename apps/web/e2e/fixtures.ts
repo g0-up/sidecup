@@ -9,6 +9,8 @@ const ALL_DAY = [{ days: [1, 2, 3, 4, 5, 6, 7], from: "00:00", to: "23:59" }];
 export interface Table {
   partnerId: string;
   partnerName: string;
+  menuId: string;
+  menuName: string;
   token: string;
   tea: { id: string; name: string; price: number };
   water: { id: string; name: string; price: number };
@@ -28,13 +30,8 @@ async function ok<T>(res: Awaited<ReturnType<APIRequestContext["post"]>>): Promi
 export class SellerApi {
   constructor(private readonly req: APIRequestContext) {}
 
+  // Món mới không tự vào menu nào: tạo món trước, rồi menu riêng gồm cả hai món, rồi quán dùng menu đó.
   async setupTable(): Promise<Table> {
-    const partnerName = uniq("Quán E2E");
-    const partner = await ok<{ id: string }>(
-      await this.req.post("/api/seller/partners", {
-        data: { name: partnerName, commission_rate: 0.15, payout_period: "week", open_hours: ALL_DAY },
-      }),
-    );
     const tea = await ok<{ id: string; name: string; price: number }>(
       await this.req.post("/api/seller/products", {
         data: { name: uniq("Trà đá"), price: 15000, has_sweet: true, has_ice: true, sort: 1 },
@@ -45,10 +42,26 @@ export class SellerApi {
         data: { name: uniq("Nước suối"), price: 10000, has_sweet: false, has_ice: false, sort: 2 },
       }),
     );
+    const menuName = uniq("Menu E2E");
+    const menu = await ok<{ id: string }>(
+      await this.req.post("/api/seller/menus", {
+        data: { name: menuName, items: [tea, water].map((p) => ({ product_id: p.id, price: null })) },
+      }),
+    );
+    const partnerName = uniq("Quán E2E");
+    const partner = await ok<{ id: string }>(
+      await this.req.post("/api/seller/partners", {
+        data: { name: partnerName, commission_rate: 0.15, payout_period: "week", open_hours: ALL_DAY, menu_id: menu.id },
+      }),
+    );
     const qr = await ok<{ token: string }>(
       await this.req.post(`/api/seller/partners/${partner.id}/qrcodes`, { data: { table_label: "Bàn 9" } }),
     );
-    return { partnerId: partner.id, partnerName, token: qr.token, tea, water };
+    return { partnerId: partner.id, partnerName, menuId: menu.id, menuName, token: qr.token, tea, water };
+  }
+
+  async deleteMenu(id: string) {
+    return this.req.delete(`/api/seller/menus/${id}`);
   }
 
   async setAccepting(accepting: boolean) {
