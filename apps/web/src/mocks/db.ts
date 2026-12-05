@@ -30,6 +30,7 @@ const drink: Omit<MenuProduct, "id" | "name" | "price"> = {
   temperature: "cold",
   volume_ml: null,
   category_ids: [],
+  group_id: null,
 };
 
 function fresh(): MockDb {
@@ -37,7 +38,9 @@ function fresh(): MockDb {
     products: [
       { ...drink, id: "p-cfsd", name: "Cà phê sữa đá", price: 25000, category_ids: [CAT_HOT_PICK, CAT_COFFEE] },
       { ...drink, id: "p-bacxiu", name: "Bạc xỉu", price: 29000, volume_ml: 500, category_ids: [CAT_COFFEE] },
-      { ...drink, id: "p-cacao", name: "Cacao bạc hà", price: 30000, has_ice: false, temperature: "hot", volume_ml: 360 },
+      // Cặp lạnh/nóng: khách thấy một thẻ "Cacao bạc hà", chọn Lạnh hoặc Nóng.
+      { ...drink, id: "p-cacao", name: "Cacao bạc hà", price: 30000, has_ice: false, temperature: "hot", volume_ml: 360, group_id: "g-cacao" },
+      { ...drink, id: "p-cacao-da", name: "Cacao bạc hà", price: 35000, volume_ml: 500, group_id: "g-cacao" },
       { ...drink, id: "p-nuoc", name: "Nước suối", price: 10000, has_sweet: false, has_ice: false },
       { ...drink, id: "p-tradao", name: "Trà đào cam sả", price: 35000, available: false, category_ids: [CAT_TEA] },
     ],

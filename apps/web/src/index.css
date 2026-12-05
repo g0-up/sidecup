@@ -37,6 +37,11 @@
   /* Viền ô nhập UpNext #c4c4c4 chỉ 1.74:1; #8a8a8a đạt 3.4:1 cho thành phần giao diện. */
   --input: #8a8a8a;
   --ring: var(--navy-700);
+  /* Màu loại món cho ô chọn và chữ Lạnh/Nóng: 6.7:1 và 5.2:1 trên nền trắng, 6.0:1 và 4.8:1 trên nền nhạt cùng màu. */
+  --temp-cold: #1d4ed8;
+  --temp-cold-bg: #eef3ff;
+  --temp-hot: #c2410c;
+  --temp-hot-bg: #fff3ec;
   --gradient-accent: linear-gradient(260deg, var(--accent-orange) 0%, var(--accent-crimson) 100%);
 
   /* Chuyển động: ngắn, chỉ transform/opacity; tắt hết khi người dùng chọn giảm chuyển động. */
@@ -77,6 +82,10 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-temp-cold: var(--temp-cold);
+  --color-temp-cold-bg: var(--temp-cold-bg);
+  --color-temp-hot: var(--temp-hot);
+  --color-temp-hot-bg: var(--temp-hot-bg);
   --color-navy-900: var(--navy-900);
   --color-navy-deep: var(--navy-deep);
 }

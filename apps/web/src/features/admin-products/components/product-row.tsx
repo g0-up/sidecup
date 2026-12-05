@@ -1,6 +1,6 @@
 import { Pencil } from "lucide-react";
 import { formatVND } from "@/shared/lib/money";
-import { badgeText, TEMP_ICON } from "@/shared/lib/product-badge";
+import { badgeText, TEMP_ICON, TEMP_TEXT } from "@/shared/lib/product-badge";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 import { Switch } from "@/shared/ui/switch";
@@ -9,11 +9,13 @@ import type { Product } from "../api";
 
 interface Props {
   product: Product;
+  // Món đang ghép cùng (khác loại); không có thì món đứng riêng.
+  partner?: Product;
   onToggle: (available: boolean) => void;
   onEdit: () => void;
 }
 
-export function ProductRow({ product, onToggle, onEdit }: Props) {
+export function ProductRow({ product, partner, onToggle, onEdit }: Props) {
   const options = [product.has_sweet && "ngọt", product.has_ice && "đá"].filter(Boolean).join(", ");
   // Dưới sm: tên + giá bên trái, công tắc (cả nhãn là vùng chạm) + "Sửa" bên phải, tuỳ chọn và thứ tự mờ bên dưới.
   return (
@@ -28,6 +30,11 @@ export function ProductRow({ product, onToggle, onEdit }: Props) {
           <span aria-hidden="true">{TEMP_ICON[product.temperature]} </span>
           {badgeText(product.temperature, product.volume_ml)}
         </span>
+        {partner && (
+          <span className="block text-xs text-muted-foreground">
+            Ghép với: {partner.name} ({TEMP_TEXT[partner.temperature].toLowerCase()})
+          </span>
+        )}
       </TableCell>
       <TableCell className="tabular-nums max-sm:col-start-1 max-sm:row-start-2">{formatVND(product.price)}</TableCell>
       <TableCell className="max-sm:col-start-1 max-sm:row-start-3 max-sm:text-xs max-sm:text-muted-foreground">

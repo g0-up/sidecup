@@ -20,6 +20,7 @@ export function Component() {
     () => [...(data ?? [])].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, "vi")),
     [data],
   );
+  const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const nextSort = products.length > 0 ? Math.min(10000, products[products.length - 1].sort + 10) : 10;
 
   return (
@@ -63,6 +64,7 @@ export function Component() {
                 <ProductRow
                   key={p.id}
                   product={p}
+                  partner={p.paired_product_id ? byId.get(p.paired_product_id) : undefined}
                   onToggle={(available) => toggle.mutate({ id: p.id, available })}
                   onEdit={() => setTarget(p)}
                 />

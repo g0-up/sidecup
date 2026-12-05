@@ -1,7 +1,7 @@
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import { formatVND } from "@/shared/lib/money";
-import { badgeText } from "@/shared/lib/product-badge";
+import { badgeText, TEMP_COLOR, TEMP_TEXT } from "@/shared/lib/product-badge";
 import { isVNMobile } from "@/shared/lib/phone";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
@@ -11,6 +11,7 @@ import { BottomSheet } from "@/shared/ui/bottom-sheet";
 import { Textarea } from "@/shared/ui/textarea";
 import type { MenuProduct } from "../api";
 import { cartTotal, optionsLabel, type CartAction, type CartState } from "../cart";
+import { isPaired } from "../product-groups";
 import type { SubmitState } from "../submit";
 import { QtyStepper } from "./qty-stepper";
 
@@ -73,6 +74,8 @@ export function CartSheet(p: Props) {
             const product = p.products.find((x) => x.id === l.productId);
             const badge = product ? badgeText(product.temperature, product.volume_ml) : "";
             const options = [badge, optionsLabel(l.sweet, l.ice)].filter(Boolean).join(" · ");
+            // Món của cặp lạnh/nóng: tô màu chữ loại món, để khách thấy ngay mình đã chọn Lạnh hay Nóng.
+            const tempWord = product && isPaired(product, p.products) ? TEMP_TEXT[product.temperature] : null;
             return (
               <li key={`${l.productId}-${l.sweet}-${l.ice}`} className={cn("space-y-2 p-3", out && "bg-destructive/5")}>
                 <div className="flex items-start justify-between gap-2">
@@ -81,7 +84,18 @@ export function CartSheet(p: Props) {
                       {l.name}
                       {out && <span className="ml-2 text-sm font-semibold text-destructive">Hết món</span>}
                     </p>
-                    {options && <p className="text-sm text-muted-foreground">{options}</p>}
+                    {options && (
+                      <p className="text-sm text-muted-foreground">
+                        {tempWord && options.startsWith(tempWord) ? (
+                          <>
+                            <span className={cn("font-medium", TEMP_COLOR[product!.temperature])}>{tempWord}</span>
+                            {options.slice(tempWord.length)}
+                          </>
+                        ) : (
+                          options
+                        )}
+                      </p>
+                    )}
                   </div>
                   <span className="tabular-nums">{formatVND(l.unitPrice * l.qty)}</span>
                 </div>
@@ -142,7 +156,7 @@ export function CartSheet(p: Props) {
             </p>
           )}
         </div>
-        <div className="sticky bottom-0 flex flex-col gap-2 bg-background pt-2">
+        <div className="sticky bottom-0 -mx-4 flex flex-col gap-2 border-t bg-background px-4 py-3">
           {p.submit.status === "error" && (
             <p role="alert" className="text-sm text-destructive">
               {p.submit.message}

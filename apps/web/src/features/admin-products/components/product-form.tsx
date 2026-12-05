@@ -8,12 +8,21 @@ import { z } from "zod";
 import { categoriesKey, listCategories } from "@/features/admin-categories/api";
 import { listMenus, menusKey } from "@/features/admin-menus/api";
 import { errorMessage } from "@/shared/api/errors";
+import { badgeText } from "@/shared/lib/product-badge";
+import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 import { Checkbox } from "@/shared/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/shared/ui/dialog";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
-import { createProduct, productsKey, updateProduct, type Product, type ProductInput } from "../api";
+import {
+  createProduct,
+  listProducts,
+  productsKey,
+  updateProduct,
+  type Product,
+  type ProductInput,
+} from "../api";
 import { FieldError, FormField } from "../form-field";
 import { ProductImageField } from "./product-image-field";
 import { applyServerErrors } from "../server-errors";
@@ -55,6 +64,8 @@ const schema = z.object({
     .nullable(),
   menu_ids: z.array(z.string()),
   category_ids: z.array(z.string()),
+  // Món khác loại ghép cùng một thẻ cho khách; null: không ghép.
+  paired_product_id: z.string().nullable(),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -69,7 +80,10 @@ const FIELDS = [
   "volume_ml",
   "menu_ids",
   "category_ids",
+  "paired_product_id",
 ] as const;
+
+const UNPAIRED_HINT = "Đã bỏ ghép vì đổi loại món";
 
 interface Props {
   // null: đóng; "new": tạo món; Product: sửa món đó.
@@ -102,6 +116,7 @@ function ProductForm({ product, nextSort, onDone }: { product: Product | null; n
     control,
     handleSubmit,
     setValue,
+    getValues,
     setError,
     clearErrors,
     formState: { errors },
@@ -119,11 +134,25 @@ function ProductForm({ product, nextSort, onDone }: { product: Product | null; n
       // Món mới chưa vào menu nào; người bán tự tích.
       menu_ids: product?.menu_ids ?? [],
       category_ids: product?.category_ids ?? [],
+      paired_product_id: product?.paired_product_id ?? null,
     },
   });
   const menus = useQuery({ queryKey: menusKey, queryFn: ({ signal }) => listMenus(signal) });
   const categories = useQuery({ queryKey: categoriesKey, queryFn: ({ signal }) => listCategories(signal) });
-  const hot = useWatch({ control, name: "temperature" }) === "hot";
+  // Trang danh sách món đã tải sẵn; dùng để liệt kê món ghép được.
+  const allProducts = useQuery({ queryKey: productsKey, queryFn: ({ signal }) => listProducts(signal) });
+  const temperature = useWatch({ control, name: "temperature" });
+  const hot = temperature === "hot";
+  // Chỉ ghép món khác loại, chưa ghép với món nào (hoặc đang ghép với chính món này).
+  const pairable = (allProducts.data ?? [])
+    .filter(
+      (p) =>
+        p.id !== product?.id &&
+        p.temperature !== temperature &&
+        (p.paired_product_id === null || p.id === product?.paired_product_id),
+    )
+    .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, "vi"));
+  const [unpairedHint, setUnpairedHint] = useState(false);
 
   const [uploading, setUploading] = useState(false);
   const onImageError = useCallback(
@@ -228,6 +257,13 @@ function ProductForm({ product, nextSort, onDone }: { product: Product | null; n
                         field.onChange(t.value);
                         // Món nóng không có đá; đổi lại Lạnh thì người bán tự tích lại nếu cần.
                         if (t.value === "hot") setValue("has_ice", false);
+                        // Món ghép giờ cùng loại thì bỏ ghép; lưu sẽ gửi null cùng loại mới.
+                        const pid = getValues("paired_product_id");
+                        const partner = allProducts.data?.find((p) => p.id === pid);
+                        if (pid && (!partner || partner.temperature === t.value)) {
+                          setValue("paired_product_id", null);
+                          setUnpairedHint(true);
+                        }
                       }}
                     />
                     {t.label}
@@ -252,6 +288,49 @@ function ProductForm({ product, nextSort, onDone }: { product: Product | null; n
           />
         </FormField>
       </div>
+      <Controller
+        control={control}
+        name="paired_product_id"
+        render={({ field }) => (
+          <FormField
+            id="product-pair"
+            label={hot ? "Ghép với món lạnh" : "Ghép với món nóng"}
+            error={errors.paired_product_id?.message}
+            hint={allProducts.error ? errorMessage(allProducts.error) : unpairedHint ? UNPAIRED_HINT : undefined}
+          >
+            <select
+              id="product-pair"
+              name={field.name}
+              ref={field.ref}
+              value={field.value ?? ""}
+              // Chưa có danh sách món (đang tải hoặc lỗi): khoá ô và giữ món đang ghép, form vẫn gửi id đó.
+              disabled={!allProducts.data}
+              aria-invalid={!!errors.paired_product_id}
+              aria-describedby={errors.paired_product_id ? "product-pair-error" : undefined}
+              onBlur={field.onBlur}
+              onChange={(e) => {
+                field.onChange(e.target.value === "" ? null : e.target.value);
+                setUnpairedHint(false);
+              }}
+              className={cn(
+                "h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 text-base outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30",
+                "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                "aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40",
+              )}
+            >
+              <option value="">{allProducts.isPending ? "Đang tải món…" : "Không ghép"}</option>
+              {field.value && !pairable.some((p) => p.id === field.value) && (
+                <option value={field.value}>Món đang ghép</option>
+              )}
+              {pairable.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} · {badgeText(p.temperature, p.volume_ml)}
+                </option>
+              ))}
+            </select>
+          </FormField>
+        )}
+      />
       <div className="flex flex-wrap gap-6">
         <Controller
           control={control}

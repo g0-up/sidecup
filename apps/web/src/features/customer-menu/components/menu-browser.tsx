@@ -2,6 +2,7 @@ import { Search, X } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { Input } from "@/shared/ui/input";
 import type { MenuCategory, MenuProduct } from "../api";
+import { groupProducts, type MenuCard } from "../product-groups";
 import { groupByCategory, matches } from "../search";
 import { CategoryBar } from "./category-bar";
 import { ProductList } from "./product-list";
@@ -9,20 +10,22 @@ import { ProductList } from "./product-list";
 interface Props {
   products: MenuProduct[];
   categories: MenuCategory[];
-  onPick: (p: MenuProduct) => void;
+  onPick: (card: MenuCard) => void;
 }
 
 const headingId = (groupId: string) => `menu-group-${groupId}`;
 
-// Ô tìm món, thanh chip danh mục và các mục món. Đang tìm thì hiện một danh sách phẳng, mỗi món một lần.
+// Ô tìm món, thanh chip danh mục và các mục món. Cặp lạnh/nóng là một thẻ.
+// Đang tìm thì hiện một danh sách phẳng, mỗi thẻ một lần.
 export function MenuBrowser({ products, categories, onPick }: Props) {
   const [query, setQuery] = useState("");
-  const groups = useMemo(() => groupByCategory(products, categories), [products, categories]);
-  const found = useMemo(() => products.filter((p) => matches(p, query)), [products, query]);
+  const cards = useMemo(() => groupProducts(products), [products]);
+  const groups = useMemo(() => groupByCategory(cards, categories), [cards, categories]);
+  const found = useMemo(() => cards.filter((c) => matches(c, query)), [cards, query]);
   const sectionId = useCallback(headingId, []);
   const searching = query.trim() !== "";
 
-  if (products.length === 0) return <ProductList products={products} onPick={onPick} />;
+  if (cards.length === 0) return <ProductList cards={cards} onPick={onPick} />;
 
   return (
     <>
@@ -57,14 +60,14 @@ export function MenuBrowser({ products, categories, onPick }: Props) {
         found.length === 0 ? (
           <p className="px-4 py-8 text-center text-muted-foreground">Không tìm thấy món phù hợp</p>
         ) : (
-          <ProductList products={found} onPick={onPick} />
+          <ProductList cards={found} onPick={onPick} />
         )
       ) : (
         <>
           {groups.length >= 2 && <CategoryBar groups={groups} sectionId={sectionId} />}
           {groups.map((g) =>
             g.name === null ? (
-              <ProductList key={g.id} products={g.products} onPick={onPick} />
+              <ProductList key={g.id} cards={g.cards} onPick={onPick} />
             ) : (
               <section key={g.id} aria-labelledby={headingId(g.id)}>
                 <h2
@@ -73,7 +76,7 @@ export function MenuBrowser({ products, categories, onPick }: Props) {
                 >
                   {g.name}
                 </h2>
-                <ProductList products={g.products} onPick={onPick} labelledBy={headingId(g.id)} />
+                <ProductList cards={g.cards} onPick={onPick} labelledBy={headingId(g.id)} />
               </section>
             ),
           )}

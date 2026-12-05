@@ -4,8 +4,10 @@ import { isApiError } from "@/shared/api/errors";
 import { useDocumentHead } from "@/shared/hooks/use-document-head";
 import { useLocalStorage } from "@/shared/hooks/use-local-storage";
 import { normalizePhone } from "@/shared/lib/phone";
-import { createOrder, type MenuProduct } from "./api";
+import { badgeText } from "@/shared/lib/product-badge";
+import { createOrder } from "./api";
 import { cartCount, cartTotal, refreshPrices, unavailableIds } from "./cart";
+import { AddedToast } from "./components/added-toast";
 import { CartBar } from "./components/cart-bar";
 import { CartSheet } from "./components/cart-sheet";
 import { CustomerFooter } from "@/shared/layout/customer-footer";
@@ -16,6 +18,7 @@ import { OrderingBanner } from "./components/ordering-banner";
 import { orderingMessage } from "./ordering-message";
 import { MenuBrowser } from "./components/menu-browser";
 import { ProductSheet } from "./components/product-sheet";
+import { groupProducts, type MenuCard } from "./product-groups";
 import { useCart } from "./hooks/use-cart";
 import { useMenu, type MenuState } from "./hooks/use-menu";
 import { clearIdempotencyKey, ensureIdempotencyKey, submitReducer } from "./submit";
@@ -37,7 +40,7 @@ function MenuPage({ token }: { token: string }) {
   const navigate = useNavigate();
   const { state, reload } = useMenu(token);
   const [cart, dispatch] = useCart(token);
-  const [picking, setPicking] = useState<MenuProduct | null>(null);
+  const [picking, setPicking] = useState<MenuCard | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [note, setNote] = useState("");
   const [savedPhone, savePhone] = useLocalStorage("sc_phone");
@@ -47,17 +50,26 @@ function MenuPage({ token }: { token: string }) {
   // Lời báo "Đã thêm…" cho trình đọc màn hình; kèm tổng số ly nên lần thêm nào chữ cũng đổi và được đọc lại,
   // kể cả thêm đúng món cũ trong 3 giây. Xoá sau 3 giây để vùng status không giữ chữ cũ.
   const [announcement, setAnnouncement] = useState("");
+  // Dòng toast nhìn thấy được, cùng nhịp 3 giây với lời báo.
+  const [toast, setToast] = useState("");
   useDocumentHead({ title: headTitle(state), noindex: true });
 
   useEffect(() => {
     if (!announcement) return;
-    const t = setTimeout(() => setAnnouncement(""), ANNOUNCE_MS);
+    const t = setTimeout(() => {
+      setAnnouncement("");
+      setToast("");
+    }, ANNOUNCE_MS);
     return () => clearTimeout(t);
   }, [announcement]);
 
   const menu = state.status === "ready" ? state.menu : null;
   const products = useMemo(() => menu?.products ?? [], [menu]);
   const unavailable = useMemo(() => (menu ? unavailableIds(cart, products) : []), [menu, cart, products]);
+  // Sheet đang mở theo thẻ mới nhất cùng key, để menu.updated (hết món, đổi giá) hiện ngay trong sheet.
+  // Thẻ vừa mất (bỏ ghép) thì giữ bản cũ tới khi khách đóng sheet; món đã chọn vẫn đặt theo id riêng.
+  const cards = useMemo(() => groupProducts(products), [products]);
+  const pickedCard = picking ? (cards.find((c) => c.key === picking.key) ?? picking) : null;
 
   useEffect(() => {
     if (!menu) return;
@@ -121,7 +133,8 @@ function MenuPage({ token }: { token: string }) {
 
   const count = cartCount(cart);
   return (
-    <div className="mx-auto min-h-dvh max-w-md pb-24">
+    // Chừa đủ chỗ cho thanh giỏ cố định ở đáy, kể cả phần thanh vuốt home trên máy có tai thỏ.
+    <div className="mx-auto min-h-dvh max-w-md pb-[calc(6rem+env(safe-area-inset-bottom))]">
       <MenuHeader menu={m} />
       <OrderingBanner ordering={m.ordering} />
       <MyOrders orders={m.my_orders} />
@@ -130,14 +143,22 @@ function MenuPage({ token }: { token: string }) {
       <p role="status" className="sr-only">
         {announcement}
       </p>
+      <AddedToast text={toast} />
       <CartBar count={count} total={cartTotal(cart)} onOpen={() => setCartOpen(true)} />
       <ProductSheet
-        product={picking}
+        card={pickedCard}
         onClose={() => setPicking(null)}
         onAdd={(line) => {
           dispatch({ type: "add", line });
           setPicking(null);
-          setAnnouncement(`Đã thêm ${line.qty > 1 ? `${line.qty} ly ` : ""}${line.name} vào giỏ, giỏ có ${count + line.qty} ly`);
+          // Kèm loại món và dung tích, để khách thấy đã thêm đúng Lạnh hay Nóng.
+          const p = products.find((x) => x.id === line.productId);
+          const badge = p ? badgeText(p.temperature, p.volume_ml).toLowerCase() : "";
+          const detail = badge ? ` (${badge})` : "";
+          setToast(`Đã thêm ${line.qty} ${line.name}${detail}`);
+          setAnnouncement(
+            `Đã thêm ${line.qty > 1 ? `${line.qty} ly ` : ""}${line.name}${detail} vào giỏ, giỏ có ${count + line.qty} ly`,
+          );
         }}
       />
       <CartSheet

@@ -14,6 +14,8 @@ export interface Product {
   volume_ml: number | null;
   menu_ids: string[];
   category_ids: string[];
+  // Món khác loại (nóng ↔ lạnh) mà khách thấy chung một thẻ; null: không ghép.
+  paired_product_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -35,6 +37,8 @@ export interface ProductInput {
   menu_ids?: string[];
   // Có thì đặt đúng tập danh mục của món; bỏ qua thì giữ nguyên.
   category_ids?: string[];
+  // Form luôn gửi: id là ghép (bỏ ghép cũ), null là bỏ ghép cả hai món. API giữ nguyên cặp khi thiếu field.
+  paired_product_id: string | null;
 }
 
 export const productsKey = ["seller", "products"] as const;

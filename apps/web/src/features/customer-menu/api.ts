@@ -17,6 +17,8 @@ export interface MenuProduct {
   volume_ml: number | null;
   // Danh mục món thuộc về, theo thứ tự danh mục; rỗng thì món nằm trong nhóm "Khác".
   category_ids: string[];
+  // Cặp nóng/lạnh: hai món cùng group_id hiện chung một thẻ, khách chọn Lạnh hoặc Nóng; null = món đơn.
+  group_id: string | null;
 }
 
 export interface MenuCategory {

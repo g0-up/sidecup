@@ -16,6 +16,7 @@ const product = (id: string, available = true, price = 15000): MenuProduct => ({
   temperature: "cold",
   volume_ml: null,
   category_ids: [],
+  group_id: null,
 });
 
 describe("cartReducer", () => {

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { delay, http, HttpResponse } from "msw";
 import { toast } from "sonner";
@@ -213,6 +213,7 @@ describe("Trang món", () => {
       sort: 10,
       temperature: "cold",
       volume_ml: null,
+      paired_product_id: null,
       menu_ids: [],
       category_ids: [],
       created_at: now,
@@ -321,6 +322,97 @@ describe("Trang món", () => {
   it("danh sách món hiện loại món và dung tích dưới tên", async () => {
     renderPage();
     expect(await screen.findByText("Nóng · 360ml")).toBeInTheDocument();
-    expect(screen.getByText("Lạnh · 500ml")).toBeInTheDocument();
+    expect(screen.getAllByText("Lạnh · 500ml").length).toBeGreaterThan(0);
+  });
+
+  describe("ghép món nóng với món lạnh", () => {
+    const options = (select: HTMLElement) => within(select).getAllByRole("option").map((o) => o.textContent);
+    // Hai dòng "Cacao bạc hà": món nóng (thứ tự 30) đứng trước món lạnh (thứ tự 40).
+    const editCacao = async (temp: "hot" | "cold") =>
+      userEvent.click((await screen.findAllByRole("button", { name: "Sửa Cacao bạc hà" }))[temp === "hot" ? 0 : 1]);
+
+    it("mỗi dòng của cặp ghi món ghép cùng", async () => {
+      renderPage();
+      expect(await screen.findByText("Ghép với: Cacao bạc hà (lạnh)")).toBeInTheDocument();
+      expect(screen.getByText("Ghép với: Cacao bạc hà (nóng)")).toBeInTheDocument();
+      expect(screen.getAllByText(/^Ghép với:/)).toHaveLength(2);
+    });
+
+    it("ô chọn chỉ liệt kê món khác loại chưa ghép và món đang ghép; đổi món ghép thì lưu và cập nhật danh sách", async () => {
+      renderPage();
+      await openNewProduct("Trà gừng");
+      // Món mới lạnh: món nóng duy nhất đã ghép với món khác nên không được liệt kê.
+      expect(options(screen.getByLabelText("Ghép với món nóng"))).toEqual(["Không ghép"]);
+      await userEvent.click(screen.getByRole("button", { name: "Huỷ" }));
+
+      await editCacao("hot");
+      const select = await screen.findByLabelText("Ghép với món lạnh");
+      expect(select).toHaveValue("p-cacao-da");
+      expect(options(select)).toEqual([
+        "Không ghép",
+        "Cà phê sữa đá · Lạnh",
+        "Bạc xỉu · Lạnh · 500ml",
+        "Cacao bạc hà · Lạnh · 500ml",
+        "Nước suối · Lạnh",
+        "Trà đào cam sả · Lạnh",
+      ]);
+      await userEvent.selectOptions(select, "p-cfsd");
+      await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
+
+      expect(await screen.findByText("Ghép với: Cà phê sữa đá (lạnh)")).toBeInTheDocument();
+      expect(screen.getByText("Ghép với: Cacao bạc hà (nóng)")).toBeInTheDocument();
+      // Món lạnh cũ được bỏ ghép.
+      expect(screen.queryByText("Ghép với: Cacao bạc hà (lạnh)")).not.toBeInTheDocument();
+    });
+
+    it("bỏ ghép thì gửi paired_product_id null", async () => {
+      const saved = captureSave();
+      renderPage();
+      await editCacao("cold");
+      const select = await screen.findByLabelText("Ghép với món nóng");
+      expect(select).toHaveValue("p-cacao");
+      await userEvent.selectOptions(select, "Không ghép");
+      await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
+      await waitFor(() => expect(saved).toHaveLength(1));
+      expect(saved[0].paired_product_id).toBeNull();
+    });
+
+    it("đổi loại món thì bỏ món ghép cùng loại, báo dưới ô và lưu null cùng loại mới", async () => {
+      const saved = captureSave();
+      renderPage();
+      await editCacao("hot");
+      expect(await screen.findByLabelText("Ghép với món lạnh")).toHaveValue("p-cacao-da");
+      await userEvent.click(screen.getByRole("radio", { name: "Lạnh" }));
+      expect(screen.getByLabelText("Ghép với món nóng")).toHaveValue("");
+      expect(screen.getByText("Đã bỏ ghép vì đổi loại món")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
+      await waitFor(() => expect(saved).toHaveLength(1));
+      expect(saved[0]).toMatchObject({ temperature: "cold", paired_product_id: null });
+    });
+
+    it("lỗi 422 của món ghép hiện dưới ô chọn", async () => {
+      server.use(
+        http.put("/api/seller/products/:id", () =>
+          HttpResponse.json(
+            {
+              error: {
+                code: "VALIDATION",
+                message: "Dữ liệu chưa hợp lệ",
+                details: { fields: { paired_product_id: "Món này đã ghép với món khác" } },
+              },
+            },
+            { status: 422 },
+          ),
+        ),
+      );
+      renderPage();
+      await editCacao("hot");
+      const select = await screen.findByLabelText("Ghép với món lạnh");
+      await userEvent.selectOptions(select, "p-bacxiu");
+      await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
+      expect(await screen.findByText("Món này đã ghép với món khác")).toBeInTheDocument();
+      expect(select).toHaveAttribute("aria-invalid", "true");
+      expect(toast.error).not.toHaveBeenCalled();
+    });
   });
 });
