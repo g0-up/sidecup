@@ -2,8 +2,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetAdminMock } from "@/mocks/admin-handlers";
+import { MOCK_MENU_ID, resetAdminMock } from "@/mocks/admin-handlers";
 import { server } from "@/test/msw-server";
 import type { PartnerInput } from "../api";
 import { PartnerFormDialog } from "./partner-form";
@@ -14,7 +15,9 @@ function renderForm(onSaved = vi.fn()) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <PartnerFormDialog target="new" onClose={() => {}} onSaved={onSaved} />
+      <MemoryRouter>
+        <PartnerFormDialog target="new" onClose={() => {}} onSaved={onSaved} />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
   return onSaved;
@@ -56,6 +59,8 @@ describe("PartnerFormDialog", () => {
       }),
     );
     renderForm();
+    // Chỉ có "Menu chung" nên quán mới chọn sẵn menu đó.
+    await waitFor(() => expect(screen.getByLabelText("Menu")).toHaveTextContent("Menu chung"));
     await userEvent.type(screen.getByLabelText("Tên quán"), "Quán Cô Ba");
     await userEvent.clear(screen.getByLabelText("Hoa hồng (%)"));
     await userEvent.type(screen.getByLabelText("Hoa hồng (%)"), "12.5");
@@ -69,7 +74,27 @@ describe("PartnerFormDialog", () => {
       payout_period: "week",
       active: true,
       open_hours: [{ days: [1, 2, 3, 4, 5, 6, 7], from: "11:00", to: "13:30" }],
-      hidden_product_ids: [],
+      menu_id: MOCK_MENU_ID,
     });
+    expect(sent).not.toHaveProperty("hidden_product_ids");
+  });
+
+  it("không có menu thì báo chọn menu và không gửi", async () => {
+    let posted = false;
+    server.use(
+      http.get("/api/seller/menus", () => HttpResponse.json({ menus: [] })),
+      http.post("/api/seller/partners", () => {
+        posted = true;
+        return HttpResponse.json({}, { status: 201 });
+      }),
+    );
+    renderForm();
+    await waitFor(() => expect(screen.getByLabelText("Menu")).not.toBeDisabled());
+    await userEvent.type(screen.getByLabelText("Tên quán"), "Quán Cô Ba");
+    await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
+
+    expect(await screen.findByText("Chọn menu", { selector: "[role=alert]" })).toBeInTheDocument();
+    expect(posted).toBe(false);
+    expect(screen.getByRole("link", { name: "Quản lý menu" })).toHaveAttribute("href", "/seller/menus");
   });
 });

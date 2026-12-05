@@ -1,16 +1,18 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
+import { listMenus, menusKey } from "@/features/admin-menus/api";
+import { errorMessage } from "@/shared/api/errors";
 import { Button } from "@/shared/ui/button";
 import { Checkbox } from "@/shared/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/shared/ui/dialog";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { createProduct, productsKey, updateProduct, type Product, type ProductInput } from "../api";
-import { FormField } from "../form-field";
+import { FieldError, FormField } from "../form-field";
 import { ProductImageField } from "./product-image-field";
 import { applyServerErrors } from "../server-errors";
 
@@ -34,10 +36,11 @@ const schema = z.object({
     .int("Thứ tự là số nguyên")
     .min(-10000, "Thứ tự từ -10000 tới 10000")
     .max(10000, "Thứ tự từ -10000 tới 10000"),
+  menu_ids: z.array(z.string()),
 });
 
 type FormValues = z.infer<typeof schema>;
-const FIELDS = ["name", "price", "image_url", "has_sweet", "has_ice", "sort"] as const;
+const FIELDS = ["name", "price", "image_url", "has_sweet", "has_ice", "sort", "menu_ids"] as const;
 
 interface Props {
   // null: đóng; "new": tạo món; Product: sửa món đó.
@@ -81,8 +84,11 @@ function ProductForm({ product, nextSort, onDone }: { product: Product | null; n
       has_sweet: product?.has_sweet ?? true,
       has_ice: product?.has_ice ?? true,
       sort: product?.sort ?? nextSort,
+      // Món mới chưa vào menu nào; người bán tự tích.
+      menu_ids: product?.menu_ids ?? [],
     },
   });
+  const menus = useQuery({ queryKey: menusKey, queryFn: ({ signal }) => listMenus(signal) });
 
   const [uploading, setUploading] = useState(false);
   const onImageError = useCallback(
@@ -103,6 +109,8 @@ function ProductForm({ product, nextSort, onDone }: { product: Product | null; n
         return [...rest, saved].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, "vi"));
       });
       void qc.invalidateQueries({ queryKey: productsKey });
+      // Số món và danh sách món của menu đổi theo.
+      void qc.invalidateQueries({ queryKey: menusKey });
       toast.success(product ? "Đã lưu món" : "Đã thêm món");
       onDone();
     },
@@ -179,6 +187,41 @@ function ProductForm({ product, nextSort, onDone }: { product: Product | null; n
           )}
         />
       </div>
+
+      <Controller
+        control={control}
+        name="menu_ids"
+        render={({ field }) => (
+          <fieldset className="space-y-2">
+            <legend className="mb-1 text-sm font-medium">Có trong menu</legend>
+            {menus.isPending ? (
+              <p className="text-sm text-muted-foreground">Đang tải menu…</p>
+            ) : menus.error ? (
+              <p className="text-sm text-destructive">{errorMessage(menus.error)}</p>
+            ) : menus.data.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Chưa có menu nào.</p>
+            ) : (
+              <ul className="grid gap-2 sm:grid-cols-2">
+                {menus.data.map((m) => (
+                  <li key={m.id} className="flex items-center gap-2">
+                    <Checkbox
+                      id={`product-menu-${m.id}`}
+                      checked={field.value.includes(m.id)}
+                      onCheckedChange={(c) =>
+                        field.onChange(c === true ? [...field.value, m.id] : field.value.filter((id) => id !== m.id))
+                      }
+                    />
+                    <Label htmlFor={`product-menu-${m.id}`} className="min-h-6 font-normal">
+                      {m.name}
+                    </Label>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <FieldError message={errors.menu_ids?.message} />
+          </fieldset>
+        )}
+      />
 
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onDone}>

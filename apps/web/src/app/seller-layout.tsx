@@ -30,6 +30,7 @@ import { queryClient } from "./query-client";
 const NAV = [
   { to: "/seller", label: "Đơn", end: true },
   { to: "/seller/products", label: "Món" },
+  { to: "/seller/menus", label: "Menu" },
   { to: "/seller/partners", label: "Quán" },
   { to: "/seller/settings", label: "Cài đặt" },
   { to: "/seller/reports", label: "Báo cáo" },

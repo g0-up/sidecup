@@ -9,6 +9,7 @@ export interface Product {
   has_ice: boolean;
   available: boolean;
   sort: number;
+  menu_ids: string[];
   created_at: string;
   updated_at: string;
 }
@@ -22,6 +23,8 @@ export interface ProductInput {
   has_ice: boolean;
   sort: number;
   available?: boolean;
+  // Có thì đặt đúng tập menu chứa món; bỏ qua thì giữ nguyên.
+  menu_ids?: string[];
 }
 
 export const productsKey = ["seller", "products"] as const;

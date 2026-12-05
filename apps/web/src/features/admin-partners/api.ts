@@ -10,7 +10,7 @@ export interface Partner {
   payout_period: PayoutPeriod;
   open_hours: OpenWindow[];
   active: boolean;
-  hidden_product_ids: string[];
+  menu_id: string;
   created_at: string;
   updated_at: string;
 }
@@ -22,7 +22,7 @@ export interface PartnerInput {
   payout_period: PayoutPeriod;
   open_hours: OpenWindow[];
   active: boolean;
-  hidden_product_ids: string[];
+  menu_id: string;
 }
 
 export interface QrCode {

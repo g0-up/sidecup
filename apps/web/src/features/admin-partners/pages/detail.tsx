@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Pencil } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import { listProducts, productsKey } from "@/features/admin-products/api";
+import { listMenus, menusKey } from "@/features/admin-menus/api";
 import { errorMessage, isApiError } from "@/shared/api/errors";
 import { useDocumentHead } from "@/shared/hooks/use-document-head";
 import { Badge } from "@/shared/ui/badge";
@@ -47,8 +47,8 @@ export function Component() {
 
 function PartnerDetail({ partner }: { partner: Partner }) {
   const [editing, setEditing] = useState(false);
-  const products = useQuery({ queryKey: productsKey, queryFn: ({ signal }) => listProducts(signal) });
-  const hiddenNames = (products.data ?? []).filter((p) => partner.hidden_product_ids.includes(p.id)).map((p) => p.name);
+  const menus = useQuery({ queryKey: menusKey, queryFn: ({ signal }) => listMenus(signal) });
+  const menuName = menus.data?.find((m) => m.id === partner.menu_id)?.name;
 
   return (
     <>
@@ -80,13 +80,14 @@ function PartnerDetail({ partner }: { partner: Partner }) {
                 <dd>{PAYOUT_LABEL[partner.payout_period] ?? partner.payout_period}</dd>
                 <dt className="text-muted-foreground">Giờ bán</dt>
                 <dd>{summarizeOpenHours(partner.open_hours)}</dd>
-                <dt className="text-muted-foreground">Món ẩn</dt>
+                <dt className="text-muted-foreground">Menu</dt>
                 <dd>
-                  {partner.hidden_product_ids.length === 0
-                    ? "Không"
-                    : hiddenNames.length > 0
-                      ? hiddenNames.join(", ")
-                      : `${partner.hidden_product_ids.length} món`}
+                  <Link
+                    to={`/seller/menus/${encodeURIComponent(partner.menu_id)}`}
+                    className="inline-flex min-h-6 items-center text-primary underline-offset-4 hover:underline"
+                  >
+                    {menuName ?? "Xem menu"}
+                  </Link>
                 </dd>
               </dl>
             </CardContent>

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { delay, http, HttpResponse } from "msw";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetAdminMock } from "@/mocks/admin-handlers";
+import { MOCK_MENU_ID, resetAdminMock } from "@/mocks/admin-handlers";
 import { server } from "@/test/msw-server";
 import type { Product, ProductInput } from "./api";
 import { shrinkImage } from "./image-shrink";
@@ -210,6 +210,7 @@ describe("Trang món", () => {
       has_ice: true,
       available: true,
       sort: 10,
+      menu_ids: [],
       created_at: now,
       updated_at: now,
     };
@@ -226,5 +227,37 @@ describe("Trang món", () => {
     await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0].image_url).toBeNull();
+  });
+
+  it("món mới không vào menu nào trừ khi tích", async () => {
+    const saved = captureSave();
+    renderPage();
+
+    await openNewProduct();
+    const menu = await screen.findByRole("checkbox", { name: "Menu chung" });
+    expect(menu).not.toBeChecked();
+    await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0].menu_ids).toEqual([]);
+
+    await openNewProduct("Trà đào");
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Menu chung" }));
+    await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(saved[1].menu_ids).toEqual([MOCK_MENU_ID]);
+  });
+
+  it("sửa món thì tích sẵn menu đang chứa món", async () => {
+    const saved = captureSave();
+    renderPage();
+
+    const edit = await screen.findAllByRole("button", { name: /^Sửa / });
+    await userEvent.click(edit[0]);
+    const menu = await screen.findByRole("checkbox", { name: "Menu chung" });
+    expect(menu).toBeChecked();
+    await userEvent.click(menu);
+    await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0].menu_ids).toEqual([]);
   });
 });

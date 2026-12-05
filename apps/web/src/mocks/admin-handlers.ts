@@ -1,4 +1,5 @@
 import { http, HttpResponse, type HttpHandler } from "msw";
+import { MENU_PRICE_MAX, type MenuDetail, type MenuInput, type MenuItemInput, type MenuSummary } from "@/features/admin-menus/api";
 import type { Partner, PartnerInput, QrCode } from "@/features/admin-partners/api";
 import type { Product, ProductInput } from "@/features/admin-products/api";
 import type { Adjustment, AdjustmentInput, CommissionLine, FunnelLine } from "@/features/admin-reports/api";
@@ -6,26 +7,40 @@ import { addDays, todayISO } from "@/features/admin-reports/period";
 import { formatVND } from "@/shared/lib/money";
 import { db, MOCK_TOKEN } from "./db";
 
-// Endpoint quản trị (món, quán, bàn/QR, báo cáo) cho MSW. State riêng của file này; món khởi tạo từ db.products (chỉ đọc).
+// Endpoint quản trị (món, menu, quán, bàn/QR, báo cáo) cho MSW. State riêng của file này; món khởi tạo từ db.products (chỉ đọc).
 
 const err = (status: number, code: string, message: string, details?: Record<string, unknown>) =>
   HttpResponse.json({ error: { code, message, details } }, { status });
 
 const invalid = (fields: Record<string, string>) => err(422, "VALIDATION", "Dữ liệu chưa hợp lệ", { fields });
 
+type MockMenu = Omit<MenuDetail, "partners">;
+
 interface AdminState {
-  products: Product[];
+  // menu_ids của món suy ra từ menus lúc trả về, như API.
+  products: Omit<Product, "menu_ids">[];
+  menus: MockMenu[];
   partners: Partner[];
   qrcodes: (QrCode & { partner_id: string })[];
   adjustments: Adjustment[];
 }
 
 const MOCK_PARTNER_ID = "00000000-0000-4000-8000-000000000001";
+export const MOCK_MENU_ID = "00000000-0000-4000-9000-000000000001";
 
 function fresh(): AdminState {
   const now = new Date().toISOString();
   return {
     products: db.products.map((p, i) => ({ ...p, sort: (i + 1) * 10, created_at: now, updated_at: now })),
+    menus: [
+      {
+        id: MOCK_MENU_ID,
+        name: "Menu chung",
+        items: db.products.map((p) => ({ product_id: p.id, price: null })),
+        created_at: now,
+        updated_at: now,
+      },
+    ],
     partners: [
       {
         id: MOCK_PARTNER_ID,
@@ -34,7 +49,7 @@ function fresh(): AdminState {
         payout_period: "week",
         open_hours: [{ days: [1, 2, 3, 4, 5, 6, 7], from: "00:00", to: "23:59" }],
         active: true,
-        hidden_product_ids: [],
+        menu_id: MOCK_MENU_ID,
         created_at: now,
         updated_at: now,
       },
@@ -63,6 +78,59 @@ export function resetAdminMock() {
 const newId = () => crypto.randomUUID();
 const newToken = () => Math.random().toString(36).slice(2, 12).toUpperCase().padEnd(10, "X");
 const view = ({ partner_id: _p, ...q }: AdminState["qrcodes"][number]): QrCode => q;
+
+const productView = (p: AdminState["products"][number]): Product => ({
+  ...p,
+  menu_ids: state.menus.filter((m) => m.items.some((i) => i.product_id === p.id)).map((m) => m.id),
+});
+
+function menuDetail(m: MockMenu): MenuDetail {
+  const order = (id: string) => state.products.find((p) => p.id === id);
+  const items = [...m.items].sort((a, b) => {
+    const pa = order(a.product_id);
+    const pb = order(b.product_id);
+    return (pa?.sort ?? 0) - (pb?.sort ?? 0) || (pa?.name ?? "").localeCompare(pb?.name ?? "", "vi");
+  });
+  const partners = state.partners.filter((p) => p.menu_id === m.id).map((p) => ({ id: p.id, name: p.name }));
+  return { ...m, items, partners };
+}
+
+const nameTaken = (name: string, exceptId?: string) =>
+  state.menus.some((m) => m.id !== exceptId && m.name.toLowerCase() === name.toLowerCase());
+
+// Kiểm như API: tên không trống, không trùng (không phân biệt hoa thường), món có thật, giá 0..10.000.000; món trùng giữ dòng sau.
+function checkMenu(body: MenuInput, exceptId?: string): { name: string; items: MenuItemInput[] } | Response {
+  const name = body.name?.trim() ?? "";
+  if (!name) return invalid({ name: "Không được để trống" });
+  const items = new Map<string, number | null>();
+  for (const it of body.items ?? []) {
+    if (it.price !== null && (it.price < 0 || it.price > MENU_PRICE_MAX)) return invalid({ items: "Giá phải từ 0 đến 10.000.000" });
+    if (!state.products.some((p) => p.id === it.product_id)) return invalid({ items: "Có món không tồn tại" });
+    items.set(it.product_id, it.price);
+  }
+  if (nameTaken(name, exceptId)) return invalid({ name: "Đã có menu tên này" });
+  return { name, items: [...items].map(([product_id, price]) => ({ product_id, price })) };
+}
+
+const menuNotFound = () => err(404, "MENU_NOT_FOUND", "Không tìm thấy menu");
+
+// Đặt đúng tập menu chứa món; menu giữ lại giữ giá riêng.
+function syncProductMenus(productId: string, menuIds: string[] | undefined): Response | null {
+  if (menuIds === undefined) return null;
+  if (menuIds.some((id) => !state.menus.some((m) => m.id === id))) return invalid({ menu_ids: "Có menu không tồn tại" });
+  for (const m of state.menus) {
+    const has = m.items.some((i) => i.product_id === productId);
+    if (menuIds.includes(m.id) && !has) m.items.push({ product_id: productId, price: null });
+    if (!menuIds.includes(m.id) && has) m.items = m.items.filter((i) => i.product_id !== productId);
+  }
+  return null;
+}
+
+function checkPartnerMenu(body: PartnerInput): Response | null {
+  if (!body.menu_id) return invalid({ menu_id: "Chọn menu cho quán" });
+  if (!state.menus.some((m) => m.id === body.menu_id)) return invalid({ menu_id: "Menu không tồn tại" });
+  return null;
+}
 
 function weekRange(which: string): { from: string; to: string } {
   const today = todayISO();
@@ -99,14 +167,16 @@ function commissionRows(url: URL): CommissionLine[] {
 }
 
 export const adminHandlers: HttpHandler[] = [
-  http.get("/api/seller/products", () => HttpResponse.json({ products: state.products })),
+  http.get("/api/seller/products", () => HttpResponse.json({ products: state.products.map(productView) })),
   http.post("/api/seller/products", async ({ request }) => {
-    const body = (await request.json()) as ProductInput;
+    const { menu_ids, ...body } = (await request.json()) as ProductInput;
     if (!body.name?.trim()) return invalid({ name: "Không được để trống" });
+    if (menu_ids?.some((id) => !state.menus.some((m) => m.id === id))) return invalid({ menu_ids: "Có menu không tồn tại" });
     const now = new Date().toISOString();
-    const p: Product = { id: newId(), available: true, ...body, created_at: now, updated_at: now };
+    const p = { id: newId(), available: true, ...body, created_at: now, updated_at: now };
     state.products.push(p);
-    return HttpResponse.json(p, { status: 201 });
+    syncProductMenus(p.id, menu_ids);
+    return HttpResponse.json(productView(p), { status: 201 });
   }),
   // Ảnh tải lên: dev mock không có kho ảnh nên trả về một ảnh mẫu https.
   http.post("/api/seller/products/images", async ({ request }) => {
@@ -117,17 +187,73 @@ export const adminHandlers: HttpHandler[] = [
   http.put("/api/seller/products/:id", async ({ params, request }) => {
     const p = state.products.find((x) => x.id === params.id);
     if (!p) return err(404, "PRODUCT_NOT_FOUND", "Không tìm thấy món");
-    const body = (await request.json()) as ProductInput;
+    const { menu_ids, ...body } = (await request.json()) as ProductInput;
     if (!body.name?.trim()) return invalid({ name: "Không được để trống" });
+    const bad = syncProductMenus(p.id, menu_ids);
+    if (bad) return bad;
     Object.assign(p, body, { updated_at: new Date().toISOString() });
-    return HttpResponse.json(p);
+    return HttpResponse.json(productView(p));
   }),
   http.patch("/api/seller/products/:id/availability", async ({ params, request }) => {
     const p = state.products.find((x) => x.id === params.id);
     if (!p) return err(404, "PRODUCT_NOT_FOUND", "Không tìm thấy món");
     const { available } = (await request.json()) as { available: boolean };
     Object.assign(p, { available, updated_at: new Date().toISOString() });
-    return HttpResponse.json(p);
+    return HttpResponse.json(productView(p));
+  }),
+
+  http.get("/api/seller/menus", () => {
+    const menus: MenuSummary[] = state.menus
+      .map((m) => ({
+        id: m.id,
+        name: m.name,
+        item_count: m.items.length,
+        partner_count: state.partners.filter((p) => p.menu_id === m.id).length,
+        created_at: m.created_at,
+        updated_at: m.updated_at,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, "vi"));
+    return HttpResponse.json({ menus });
+  }),
+  http.get("/api/seller/menus/:id", ({ params }) => {
+    const m = state.menus.find((x) => x.id === params.id);
+    return m ? HttpResponse.json(menuDetail(m)) : menuNotFound();
+  }),
+  http.post("/api/seller/menus", async ({ request }) => {
+    const ok = checkMenu((await request.json()) as MenuInput);
+    if (ok instanceof Response) return ok;
+    const now = new Date().toISOString();
+    const m: MockMenu = { id: newId(), ...ok, created_at: now, updated_at: now };
+    state.menus.push(m);
+    return HttpResponse.json(menuDetail(m), { status: 201 });
+  }),
+  http.put("/api/seller/menus/:id", async ({ params, request }) => {
+    const m = state.menus.find((x) => x.id === params.id);
+    if (!m) return menuNotFound();
+    const ok = checkMenu((await request.json()) as MenuInput, m.id);
+    if (ok instanceof Response) return ok;
+    Object.assign(m, ok, { updated_at: new Date().toISOString() });
+    return HttpResponse.json(menuDetail(m));
+  }),
+  http.delete("/api/seller/menus/:id", ({ params }) => {
+    const m = state.menus.find((x) => x.id === params.id);
+    if (!m) return menuNotFound();
+    if (state.partners.some((p) => p.menu_id === m.id)) {
+      return err(409, "MENU_IN_USE", "Menu đang được quán dùng, đổi menu cho quán trước");
+    }
+    state.menus = state.menus.filter((x) => x.id !== m.id);
+    return new HttpResponse(null, { status: 204 });
+  }),
+  http.post("/api/seller/menus/:id/duplicate", async ({ params, request }) => {
+    const src = state.menus.find((x) => x.id === params.id);
+    if (!src) return menuNotFound();
+    const { name } = (await request.json()) as { name: string };
+    const ok = checkMenu({ name, items: src.items });
+    if (ok instanceof Response) return ok;
+    const now = new Date().toISOString();
+    const m: MockMenu = { id: newId(), ...ok, created_at: now, updated_at: now };
+    state.menus.push(m);
+    return HttpResponse.json(menuDetail(m), { status: 201 });
   }),
 
   http.get("/api/seller/partners", () => HttpResponse.json({ partners: state.partners })),
@@ -138,6 +264,8 @@ export const adminHandlers: HttpHandler[] = [
   http.post("/api/seller/partners", async ({ request }) => {
     const body = (await request.json()) as PartnerInput;
     if (!body.name?.trim()) return invalid({ name: "Không được để trống" });
+    const bad = checkPartnerMenu(body);
+    if (bad) return bad;
     const now = new Date().toISOString();
     const p: Partner = { id: newId(), ...body, created_at: now, updated_at: now };
     state.partners.push(p);
@@ -148,6 +276,8 @@ export const adminHandlers: HttpHandler[] = [
     if (!p) return err(404, "PARTNER_NOT_FOUND", "Không tìm thấy quán");
     const body = (await request.json()) as PartnerInput;
     if (!body.name?.trim()) return invalid({ name: "Không được để trống" });
+    const bad = checkPartnerMenu(body);
+    if (bad) return bad;
     Object.assign(p, body, { updated_at: new Date().toISOString() });
     return HttpResponse.json(p);
   }),

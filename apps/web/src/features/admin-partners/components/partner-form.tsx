@@ -1,10 +1,14 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { Controller, useForm } from "react-hook-form";
+import { Link } from "react-router";
 import { toast } from "sonner";
 import { z } from "zod";
+import { listMenus, menusKey, type MenuSummary } from "@/features/admin-menus/api";
 import { FormField } from "@/features/admin-products/form-field";
 import { applyServerErrors } from "@/features/admin-products/server-errors";
+import { errorMessage } from "@/shared/api/errors";
 import { Button } from "@/shared/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/shared/ui/dialog";
 import { Input } from "@/shared/ui/input";
@@ -13,7 +17,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/shared/ui/switch";
 import { createPartner, partnerKey, partnersKey, updatePartner, type Partner, type PartnerInput } from "../api";
 import { DEFAULT_WINDOW, validateOpenHours } from "../open-hours";
-import { HiddenProductsPicker } from "./hidden-products-picker";
 import { OpenHoursEditor } from "./open-hours-editor";
 
 const schema = z.object({
@@ -31,11 +34,11 @@ const schema = z.object({
       ctx.addIssue({ code: "custom", path: issue.row === null ? [] : [issue.row], message: issue.message });
     }
   }),
-  hidden_product_ids: z.array(z.string()),
+  menu_id: z.string().min(1, "Chọn menu"),
 });
 
 type FormValues = z.infer<typeof schema>;
-const FIELDS = ["name", "commission_percent", "payout_period", "active", "open_hours", "hidden_product_ids"] as const;
+const FIELDS = ["name", "commission_percent", "payout_period", "active", "open_hours", "menu_id"] as const;
 
 // Lỗi của open_hours có thể là lỗi chung ({message}) hoặc mảng lỗi theo khung ([i].message).
 function openHoursErrors(e: unknown): { rows: (string | undefined)[]; form?: string } {
@@ -52,8 +55,14 @@ function toPartnerInput(v: FormValues): PartnerInput {
     payout_period: v.payout_period,
     active: v.active,
     open_hours: v.open_hours.map((w) => ({ days: [...w.days].sort((a, b) => a - b), from: w.from, to: w.to })),
-    hidden_product_ids: v.hidden_product_ids,
+    menu_id: v.menu_id,
   };
+}
+
+// Quán mới: chỉ có một menu thì chọn sẵn menu đó, không thì chọn "Menu chung" nếu có.
+function defaultMenuId(menus: MenuSummary[]): string {
+  if (menus.length === 1) return menus[0].id;
+  return menus.find((m) => m.name.toLowerCase() === "menu chung")?.id ?? "";
 }
 
 interface Props {
@@ -98,6 +107,8 @@ function PartnerForm({
     control,
     handleSubmit,
     setError,
+    getValues,
+    setValue,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(schema),
@@ -107,15 +118,22 @@ function PartnerForm({
       payout_period: partner?.payout_period ?? "week",
       active: partner?.active ?? true,
       open_hours: partner?.open_hours ?? [{ ...DEFAULT_WINDOW, days: [...DEFAULT_WINDOW.days] }],
-      hidden_product_ids: partner?.hidden_product_ids ?? [],
+      menu_id: partner?.menu_id ?? "",
     },
   });
+  const menus = useQuery({ queryKey: menusKey, queryFn: ({ signal }) => listMenus(signal) });
+
+  useEffect(() => {
+    if (!partner && menus.data && getValues("menu_id") === "") setValue("menu_id", defaultMenuId(menus.data));
+  }, [partner, menus.data, getValues, setValue]);
 
   const save = useMutation({
     mutationFn: (v: FormValues) => (partner ? updatePartner(partner.id, toPartnerInput(v)) : createPartner(toPartnerInput(v))),
     onSuccess: (saved) => {
       qc.setQueryData(partnerKey(saved.id), saved);
       void qc.invalidateQueries({ queryKey: partnersKey, exact: true });
+      // Số quán của từng menu đổi theo.
+      void qc.invalidateQueries({ queryKey: menusKey });
       toast.success(partner ? "Đã lưu quán" : "Đã thêm quán");
       onDone(saved);
     },
@@ -184,9 +202,33 @@ function PartnerForm({
       />
       <Controller
         control={control}
-        name="hidden_product_ids"
+        name="menu_id"
         render={({ field }) => (
-          <HiddenProductsPicker value={field.value} onChange={field.onChange} error={errors.hidden_product_ids?.message} />
+          <FormField id="partner-menu" label="Menu" error={errors.menu_id?.message ?? (menus.error ? errorMessage(menus.error) : undefined)}>
+            <Select value={field.value} onValueChange={field.onChange} disabled={menus.isPending}>
+              <SelectTrigger
+                id="partner-menu"
+                className="w-full"
+                aria-invalid={!!errors.menu_id}
+                aria-describedby={errors.menu_id || menus.error ? "partner-menu-error" : undefined}
+              >
+                <SelectValue placeholder={menus.isPending ? "Đang tải menu…" : "Chọn menu"} />
+              </SelectTrigger>
+              <SelectContent>
+                {(menus.data ?? []).map((m) => (
+                  <SelectItem key={m.id} value={m.id}>
+                    {m.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Link
+              to="/seller/menus"
+              className="inline-flex min-h-6 items-center text-sm text-primary underline-offset-4 hover:underline"
+            >
+              Quản lý menu
+            </Link>
+          </FormField>
         )}
       />
 
