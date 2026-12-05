@@ -77,6 +77,14 @@ export class SellerApi {
     await ok(await this.req.put("/api/seller/settings", { data: { accepting_orders: accepting } }));
   }
 
+  // Tạo (id null) hoặc sửa món; body đầy đủ như form người bán vì PUT thay cả món.
+  async saveProduct(id: string | null, data: Record<string, unknown>) {
+    const res = id
+      ? await this.req.put(`/api/seller/products/${id}`, { data })
+      : await this.req.post("/api/seller/products", { data });
+    return ok<{ id: string; name: string; price: number }>(res);
+  }
+
   async setAvailable(productId: string, available: boolean) {
     await ok(await this.req.patch(`/api/seller/products/${productId}/availability`, { data: { available } }));
   }
