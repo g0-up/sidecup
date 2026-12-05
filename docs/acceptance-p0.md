@@ -26,6 +26,9 @@ Kết quả ngày 01/10/2026: Go 15 package xanh (`-race -tags integration`, Pos
 | Món hết hiện mờ "Hết món", không chọn được | Tự động: `web/customer-menu/page.test.tsx`, `app/TestMenuShowsOnlyPartnerMenuAndRecordsPageViews` |
 | Ngoài giờ bán / tạm ngưng: xem được menu, nút đặt khoá kèm lý do | Tự động: `e2e/paused.spec.ts`, `web/ordering-banner.test.tsx`, `menu/TestOrderingGate` (nhiều khung, qua nửa đêm, APP_TZ), `app/TestCreateOrderRejections` |
 | Chân trang: đồ uống do người bán pha, không phải của quán | Tự động: `web/customer-menu/page.test.tsx` |
+| Mỗi món ghi loại món và dung tích, ví dụ "🔥 Nóng · 360ml" | Tự động: `app/TestCustomerMenuCategoriesAndBadge`, `web/customer-menu/page.test.tsx`, `e2e/categories.spec.ts` |
+| Món nhóm theo danh mục, thanh danh mục dính đầu trang cuộn tới nhóm; món không thuộc danh mục nào ở nhóm "Khác"; không có danh mục thì hiện danh sách phẳng như cũ | Tự động: `web/customer-menu/search.test.ts`, `web/customer-menu/page.test.tsx`, `app/TestCustomerMenuCategoriesAndBadge`, `e2e/categories.spec.ts` |
+| Tìm món không dấu, không phân biệt khoảng trắng, theo tên và loại món | Tự động: `web/customer-menu/search.test.ts`, `web/customer-menu/page.test.tsx`, `e2e/categories.spec.ts` |
 | Ghi nhận mỗi lần mở theo bàn, theo ngày, không lưu thông tin cá nhân | Tự động: `app/TestMenuShowsOnlyPartnerMenuAndRecordsPageViews` (dedupe theo ngày + `client_id` UUID), `app/TestFunnelCountsDistinctDevices` |
 
 ## P0-3. Chọn món và giỏ
@@ -43,6 +46,7 @@ Kết quả ngày 01/10/2026: Go 15 package xanh (`-race -tags integration`, Pos
 |----------|-----------|
 | Nhiều yêu cầu cùng mã chống trùng → một đơn, các yêu cầu sau nhận lại đơn đó | Tự động: `app/TestCreateOrderConcurrentSameKeyMakesOneOrder` (10 goroutine: 1×201, 9×200, 1 dòng DB), `e2e/idempotent-double-submit.spec.ts` (bấm đúp; mất phản hồi + tải lại trang dùng cùng key), `web/customer-menu/submit.test.ts` |
 | Đơn ghi cứng quán, bàn, tên món, giá | Tự động: `orders/TestWriterInsertIsIdempotent`; schema lưu `partner_name`, `table_label`, `items` JSON tại lúc đặt |
+| Dòng món ghi loại món và dung tích lúc đặt; màn người bán và tin Zalo hiện "Nóng · 360ml" / "(nóng, 360ml, …)"; đơn cũ không đổi | Tự động: `app/TestOrderSnapshotsTemperatureAndVolume`, `orders/TestMergeLinesSnapshotsTemperatureAndVolume`, `orders/TestMergeLinesRejectsIceOnHotProduct`, `orders/TestOldOrderItemsKeepSummaryAndShape`, `web/seller-orders/pages/board.test.tsx`, `e2e/categories.spec.ts` |
 | Từ chối khi mã thu hồi, ngoài giờ, tạm ngưng, món hết, kèm thông báo dễ hiểu | Tự động: `app/TestCreateOrderRejections` (`QR_REVOKED`, `OUTSIDE_HOURS`, `PAUSED`, `PRODUCT_UNAVAILABLE`, 422 phone/qty/tuỳ chọn) |
 
 ## P0-5. Báo đơn mới cho người bán qua Zalo
@@ -100,6 +104,7 @@ Kết quả ngày 01/10/2026: Go 15 package xanh (`-race -tags integration`, Pos
 | Công tắc "Tạm ngưng nhận đơn" cho mọi quán | Tự động: `e2e/paused.spec.ts`, `app/TestSettingsUpdatePublishesToSellerAndMenu` |
 | Quản lý quán (giờ bán, hoa hồng, kỳ, menu), bàn, mã QR | Tự động: `app/TestProductsAndPartnersCRUD`, `app/TestQRCodesCreateAndRevoke`, `partners/TestOpenHours*`, `web/admin-partners` (`open-hours.ts`, `partner-form.test.tsx`) |
 | Nhiều menu: tạo, sửa món và giá riêng, nhân bản, xoá khi không còn quán dùng; chọn menu trong form món | Tự động: `app/TestMenusCRUD`, `app/TestMenuDuplicate`, `app/TestProductMenuIDs`, `web/admin-menus` (`detail.test.tsx`, `list.test.tsx`), `web/admin-products/page.test.tsx`, `e2e/menus.spec.ts` |
+| Danh mục: thêm, sửa, xoá (món vẫn còn); gắn nhiều danh mục, chọn Lạnh/Nóng và dung tích trong form món; món nóng không cho chọn đá | Tự động: `app/TestCategoriesCRUD`, `app/TestProductTemperatureVolumeAndCategories`, `web/admin-categories/pages/list.test.tsx`, `web/admin-products/page.test.tsx`, `e2e/categories.spec.ts` |
 
 ## P0-11. Số điện thoại và tin trạng thái cho khách
 

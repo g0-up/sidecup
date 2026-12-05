@@ -59,13 +59,15 @@ Menu của bàn. Ghi một page view (mỗi mã QR, mỗi ngày theo `APP_TZ`, m
   "table_label": "Bàn 1",
   "eta_minutes": 7,
   "ordering": { "enabled": false, "reason": "closed", "hours_today": ["11:00–13:30"] },
-  "products": [{ "id": "…", "name": "Bạc xỉu", "price": 29000, "image_url": null, "has_sweet": true, "has_ice": true, "available": true }],
+  "products": [{ "id": "…", "name": "Bạc xỉu", "price": 29000, "image_url": null, "has_sweet": true, "has_ice": true, "available": true,
+                 "temperature": "cold", "volume_ml": 500, "category_ids": ["…"] }],
+  "categories": [{ "id": "…", "name": "Cà phê" }],
   "my_orders": [{ "id": "…", "code": "AB12CD", "status": "accepted" }],
   "server_time": "…"
 }
 ```
 
-`ordering.reason`: `paused` (tạm ngưng) > `closed` (ngoài giờ) > `inactive` (quán ngừng). `products` chỉ gồm món trong menu của quán; `price` là giá riêng của menu nếu có, không thì giá gốc. Món hết vẫn có mặt với `available: false`. `my_orders`: tối đa 5 đơn của thiết bị này tại bàn này trong ngày.
+`ordering.reason`: `paused` (tạm ngưng) > `closed` (ngoài giờ) > `inactive` (quán ngừng). `products` chỉ gồm món trong menu của quán; `price` là giá riêng của menu nếu có, không thì giá gốc. Món hết vẫn có mặt với `available: false`. `temperature ∈ {cold, hot}`; `volume_ml` là dung tích (ml) hoặc `null` khi người bán không nhập. `category_ids` là danh mục của món (có thể rỗng, có thể nhiều); `categories` chỉ gồm danh mục có ít nhất một món trong `products`, theo `sort` rồi tên. Web gom món theo `categories`, món không thuộc danh mục nào vào nhóm "Khác", và tìm món phía client. `my_orders`: tối đa 5 đơn của thiết bị này tại bàn này trong ngày.
 
 ### `POST /api/t/{token}/orders`
 
@@ -88,7 +90,7 @@ View công khai (không có SĐT, không có `client_id`):
 ```json
 {
   "id": "…", "code": "AB12CD", "status": "sent",
-  "items": [{ "product_id": "…", "name": "Bạc xỉu", "unit_price": 29000, "qty": 2, "sweet": "less", "ice": "normal", "line_total": 58000 }],
+  "items": [{ "product_id": "…", "name": "Bạc xỉu", "unit_price": 29000, "qty": 2, "sweet": "less", "ice": "normal", "temperature": "cold", "volume_ml": 500, "line_total": 58000 }],
   "note": null, "total": 58000, "partner_name": "Quán test", "table_label": "Bàn 1",
   "cancel_reason": null, "payment_method": null,
   "created_at": "…", "accepted_at": null, "delivering_at": null, "paid_at": null, "closed_at": null, "updated_at": "…",
@@ -97,6 +99,7 @@ View công khai (không có SĐT, không có `client_id`):
 }
 ```
 
+- `items[].temperature` và `items[].volume_ml` chụp từ món lúc đặt (đổi món sau không ảnh hưởng đơn cũ). Đơn đặt trước khi có tính năng này không có hai trường đó; `volume_ml` vắng khi món không có dung tích.
 - `menu_path`: đường tương đối về menu của bàn (`/t/` + token đã mã hoá URL) cho nút "Gọi thêm nước"; origin web tự ghép nên chạy được khi web và API khác host. Luôn có, kể cả khi mã đã thu hồi (trang menu khi đó chuyển sang `/revoked`).
 - `eta_minutes`: cài đặt thời gian pha hiện tại của người bán, đọc lúc trả hoặc phát tin.
 - `notify_zalo`: `true` chỉ khi đơn có SĐT **và** Zalo đang liên kết, phiên chưa hết hạn. Chỉ lộ cờ này, không bao giờ lộ SĐT; SĐT bị xoá khi purge người nhận nên đơn cũ thành `false`.
@@ -118,14 +121,16 @@ Cookie HttpOnly, SameSite=Lax, Secure khi `PUBLIC_BASE_URL` là https, hạn 30 
 | POST | `/api/seller/orders/{id}/transition` | `{to, expected_from, payment_method?, reason?}`; `payment_method ∈ {cash, transfer}` bắt buộc khi `to=paid`, cấm khi khác |
 | GET | `/api/seller/orders/{id}/vietqr` | `{payload, amount, purpose, bank_bin, bank_account, bank_account_name}` |
 | GET / PUT | `/api/seller/settings` | `{accepting_orders, eta_minutes, bank_bin, bank_account, bank_account_name, updated_at}`. PUT cập nhật từng phần; chuỗi rỗng xoá thông tin ngân hàng |
-| GET / POST | `/api/seller/products` | `{products:[…]}` / tạo (201). Body `{name, price, image_url? (chỉ https://), has_sweet, has_ice, available?, sort, menu_ids?}`; view có `menu_ids` (các menu chứa món). Món mới không có `menu_ids` thì chưa vào menu nào. Form người bán đặt `image_url` bằng URL nhận từ route tải ảnh bên dưới |
+| GET / POST | `/api/seller/products` | `{products:[…]}` / tạo (201). Body `{name, price, image_url? (chỉ https://), has_sweet, has_ice, available?, sort, temperature?, volume_ml?, menu_ids?, category_ids?}`; view có `temperature, volume_ml, menu_ids` (các menu chứa món) và `category_ids`. `temperature ∈ {cold, hot}`, vắng = `cold`; món `hot` luôn lưu `has_ice=false` (không báo lỗi). `volume_ml` null hoặc 1..5000. Danh mục lạ → `422` ở `fields.category_ids`. Món mới không có `menu_ids` thì chưa vào menu nào. Form người bán đặt `image_url` bằng URL nhận từ route tải ảnh bên dưới |
 | POST | `/api/seller/products/images` | `multipart/form-data`, field `file`: ảnh JPG, PNG hoặc WebP ≤ 5 MB (loại xác định từ nội dung, không theo header) → `201 {url}` với `url = R2_PUBLIC_BASE_URL/R2_FOLDER/<uuid>.<ext>`. Lỗi: `400 UPLOAD_READ`; `413 FILE_TOO_LARGE`; `422 VALIDATION` với `fields.file` khi thiếu file hoặc sai loại; `502 UPLOAD_FAILED` (kể cả R2 không trả lời trong 20 giây); `503 UPLOAD_DISABLED`. Ảnh cũ không bị xoá khi đổi |
-| PUT | `/api/seller/products/{id}` | Thay toàn bộ. `menu_ids` có thì đặt đúng tập menu chứa món (menu giữ lại giữ giá riêng); bỏ qua thì giữ nguyên. Menu lạ → `422` ở `fields.menu_ids` |
+| PUT | `/api/seller/products/{id}` | Thay toàn bộ. `menu_ids` có thì đặt đúng tập menu chứa món (menu giữ lại giữ giá riêng); bỏ qua thì giữ nguyên. Menu lạ → `422` ở `fields.menu_ids`. `category_ids` cũng vậy: có thì đặt đúng tập danh mục, bỏ qua thì giữ nguyên. Khác hai trường đó, `temperature` và `volume_ml` theo quy tắc thay toàn bộ: vắng thì món về `cold` và không dung tích, nên client phải gửi lại giá trị hiện có |
 | PATCH | `/api/seller/products/{id}/availability` | `{available}` |
 | GET / POST | `/api/seller/partners` | `{partners:[…]}` / tạo. Body `{name, commission_rate (0..1, ≤ 4 chữ số thập phân), payout_period: week\|month, open_hours, active?, menu_id}`; `menu_id` bắt buộc, menu lạ → `422` ở `fields.menu_id`. Đổi menu đẩy `menu.updated` tới trang menu đang mở của quán |
 | GET / PUT | `/api/seller/partners/{id}` | Không có xoá: ngừng hợp tác thì `active=false` |
 | GET / POST | `/api/seller/menus` | `{menus:[{id, name, item_count, partner_count, created_at, updated_at}]}` theo tên / tạo (201) với body `{name, items:[{product_id, price}]}`. `name` ≤ 100 ký tự, không trùng (không phân biệt hoa thường); `price` null = giá gốc, hoặc 0..10.000.000; món trùng giữ dòng sau. Lỗi `422` ở `fields.name` hoặc `fields.items` |
 | GET / PUT / DELETE | `/api/seller/menus/{id}` | Chi tiết `{id, name, items, partners:[{id, name}], created_at, updated_at}`; PUT thay tên và toàn bộ `items`, đẩy `menu.updated` tới các quán dùng menu; DELETE `204`, hoặc `409 MENU_IN_USE` khi còn quán dùng |
+| GET / POST | `/api/seller/categories` | `{categories:[{id, name, sort, product_count, created_at, updated_at}]}` theo `sort` rồi tên / tạo (201) với body `{name, sort}`. `name` 1..50 ký tự, không trùng (không phân biệt hoa thường) → `422` ở `fields.name`; `sort` -10000..10000, số nhỏ hiện trước. Danh mục dùng chung cho mọi menu |
+| PUT / DELETE | `/api/seller/categories/{id}` | PUT thay `{name, sort}`; DELETE `204`, món vẫn còn và chỉ bỏ khỏi danh mục. Không có → `404 CATEGORY_NOT_FOUND`. Tạo, sửa, xoá đều đẩy `menu.updated` tới mọi trang menu đang mở |
 | POST | `/api/seller/menus/{id}/duplicate` | `{name}` → `201` chi tiết bản sao: cùng món và giá riêng, chưa quán nào dùng; một transaction |
 | GET / POST | `/api/seller/partners/{id}/qrcodes` | `{qrcodes:[…]}` / `{table_label}` → `{token, url, table_label, active, created_at, revoked_at}` |
 | POST | `/api/seller/qrcodes/{token}/revoke` | Idempotent |
@@ -171,9 +176,11 @@ Tin `customer_status` do worker chạy **trong process API** gửi qua tài kho�
 
 ```json
 { "order_id": "…", "code": "AB12CD", "partner_name": "Quán test", "table_label": "Bàn 1", "status": "accepted",
-  "cancel_reason": "timeout", "total": 58000, "items_summary": "2 Bạc xỉu (ít ngọt)",
+  "cancel_reason": "timeout", "total": 58000, "items_summary": "2 Cacao bạc hà (nóng, 360ml, ít ngọt)",
   "seller_url": "https://<domain>/seller/orders/<id>", "order_url": "https://<domain>/o/<id>" }
 ```
+
+`items_summary`: mỗi dòng `qty tên (loại món, dung tích, độ ngọt, đá)`, bỏ phần không có hoặc là mặc định (ngọt vừa, đá bình thường). Món lạnh cũng ghi `lạnh`; đơn cũ không chụp loại món thì in như trước.
 
 ## WebSocket
 
@@ -182,7 +189,7 @@ Mọi message: `{type, data, server_time}`. Server gửi `{"type":"ping"}` mỗi
 | Endpoint | Xác thực | Message |
 |----------|----------|---------|
 | `GET /ws/seller` | cookie phiên | `order.created {order}`, `order.updated {order}` (view người bán), `settings.updated {settings}`, `notifier.status {status}` |
-| `GET /ws/customer?client_id=&token=&order=` | `token` còn hiệu lực; `order` thuộc `client_id` | `order.updated {order}` (view công khai), `menu.updated {products, ordering}` hoặc `menu.updated {revoked: true}` |
+| `GET /ws/customer?client_id=&token=&order=` | `token` còn hiệu lực; `order` thuộc `client_id` | `order.updated {order}` (view công khai), `menu.updated {products, categories, ordering}` hoặc `menu.updated {revoked: true}` |
 
 Sai quyền: server nâng cấp rồi đóng với mã `4403` (client ngừng thử lại, chỉ polling). `/ws/customer` giới hạn 60 lần mở/phút/IP. Client luôn gọi lại REST sau mỗi lần (re)connect; không nối được trong 5 giây hoặc bị đóng thì polling REST 15 giây (30 giây khi tab ẩn). Màn người bán resync bằng `scope=open` (toàn bộ đơn đang mở) rồi hỏi lại từng đơn đang hiện mà không còn mở, nên không phụ thuộc mốc thời gian. Trang menu ngoài giờ bán tự tải lại mỗi phút (server không phát sự kiện theo mốc giờ).
 

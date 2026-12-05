@@ -126,6 +126,7 @@ Mỗi bàn có một mã QR chứa link cố định trên tên miền riêng c�
 - \[ \] Món đang hết hiện mờ kèm chữ "Hết món", không chọn được.
 - \[ \] Ngoài giờ bán của quán, hoặc khi người bán tạm ngưng nhận đơn: vẫn xem được menu, nút đặt bị khoá kèm lý do.
 - \[ \] Cuối trang ghi rõ đồ uống do người bán pha, không phải đồ của quán.
+- \[ \] Mỗi món ghi rõ Lạnh hay Nóng và dung tích nếu có; món xếp theo danh mục người bán đặt, có thanh danh mục để nhảy nhanh và ô tìm món gõ không dấu cũng ra.
 - \[ \] Mỗi lần mở trang được ghi nhận theo bàn và theo ngày (phục vụ G4), không lưu thông tin nhận dạng cá nhân.
 
 ### P0-3. Chọn món và giỏ

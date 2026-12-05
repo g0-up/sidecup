@@ -105,6 +105,20 @@ Trước khi cập nhật lên bản có migration mới (ví dụ `000003_zalo_
 
 `000007_menus` đổi cơ chế "món ẩn theo quán" thành menu có tên: quán không ẩn món nào dùng "Menu chung" (mọi món hiện có), các quán có cùng bộ món ẩn dùng chung một menu "Menu <tên quán>" gồm các món còn lại; khách vẫn thấy đúng các món như trước. Sao lưu DB **từng khách** trước `make homelab-up-all` (hoặc `make homelab-up CUSTOMER=<khách>`). Sau khi lên bản, món mới tạo không tự vào menu nào: tích menu trong form món. Lùi bản này bằng file down sẽ mất các menu tạo thêm và giá riêng theo menu; nên khôi phục từ bản sao lưu thay vì chạy down.
 
+`000008_product_temperature_categories` chỉ thêm: cột `temperature` (mặc định `cold`) và `volume_ml` cho `products`, bảng `categories` và `product_categories`. Món cũ thành Lạnh, không dung tích, chưa thuộc danh mục nào (trang khách hiện danh sách phẳng như cũ cho tới khi có danh mục). Đơn cũ giữ nguyên; đơn mới chụp loại món và dung tích, nên màn người bán ghi thêm "Lạnh"/"Nóng" và tin Zalo thêm "(lạnh)"/"(nóng)". Với **từng khách**:
+
+1. Sao lưu DB (mục dưới).
+2. Gắn nhãn image đang chạy để lùi được mà không build lại. Image mang tên project compose, ví dụ `sidecup-<khách>-api`:
+   `docker tag sidecup-<khách>-api sidecup-<khách>-api:before-categories` và tương tự cho `-web`.
+3. `make homelab-up CUSTOMER=<khách>` (hoặc `make prod-up`).
+4. Kiểm tra chỉ đọc, tìm món có tên gợi ý nóng hoặc dung tích để người bán tự chỉnh loại món và dung tích trong form món:
+   ```sql
+   SELECT name, temperature, volume_ml FROM products
+   WHERE name ILIKE '%(nóng)%' OR name ~* '\d+\s*ml' ORDER BY sort, name;
+   ```
+
+Lùi: dừng `api`, khôi phục bản sao lưu ở bước 1, gắn lại nhãn `docker tag sidecup-<khách>-api:before-categories sidecup-<khách>-api` (và `-web`), rồi chạy lại lệnh compose của stack đó với `up -d --no-build`. Không chạy file down: nó xoá danh mục, loại món và dung tích đã nhập.
+
 ## Sao lưu
 
 PRD yêu cầu sao lưu hằng ngày ra ngoài VPS. Lệnh thủ công:
