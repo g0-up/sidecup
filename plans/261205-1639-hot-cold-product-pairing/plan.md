@@ -203,3 +203,15 @@ Restore the pre-deploy `pg_dump` and redeploy the previous images, tagged `:befo
     - The DB group test now asserts that the uniqueness rule applies per group.
   - Kept: the form always sends `paired_product_id` (accepted decision). The MSW mock reports a malformed id as "Món ghép không tồn tại" because mock ids are not uuids.
 
+
+### Deployed to tiendouong (2026-12-06 00:27 +07)
+
+- **Revision:** `588d0e4`, via `make homelab-up CUSTOMER=tiendouong`.
+- **Migration:** at version 9, not dirty. `products_group_temperature_key` exists and all 29 products are unpaired.
+- **Health:**
+  - The API health endpoint returns 200.
+  - The web page returns 200.
+  - The served seller chunk contains the pairing select.
+- **Backup:** `~/backups/sidecup/sidecup-tiendouong-before-pairing-20261206-0026.dump`. Rollback images are tagged `:before-pairing`.
+- **Rollback:** follow the 000009 runbook note: restore the dump, re-tag the images, then run `up -d --no-build`.
+- **Still to do:** the seller pairs the Cacao products in the product form.
