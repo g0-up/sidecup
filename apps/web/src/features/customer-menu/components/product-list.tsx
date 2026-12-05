@@ -1,20 +1,23 @@
 import { formatVND } from "@/shared/lib/money";
+import { badgeText, TEMP_ICON } from "@/shared/lib/product-badge";
 import { cn } from "@/shared/lib/utils";
 import type { MenuProduct } from "../api";
 
 interface Props {
   products: MenuProduct[];
   onPick: (p: MenuProduct) => void;
+  // id tiêu đề mục danh mục; bỏ trống là danh sách phẳng tên "Menu".
+  labelledBy?: string;
 }
 
-export function ProductList({ products, onPick }: Props) {
+export function ProductList({ products, onPick, labelledBy }: Props) {
   if (products.length === 0) {
     return <p className="px-4 py-8 text-center text-muted-foreground">Menu đang được cập nhật</p>;
   }
   // Menu không món nào có ảnh thì bỏ hẳn ô ảnh, khỏi một cột ô xám giống nhau.
   const showTiles = products.some((p) => p.image_url);
   return (
-    <ul className="divide-y" aria-label="Menu">
+    <ul className="divide-y" {...(labelledBy ? { "aria-labelledby": labelledBy } : { "aria-label": "Menu" })}>
       {products.map((p) => (
         <li key={p.id}>
           <button
@@ -46,6 +49,10 @@ export function ProductList({ products, onPick }: Props) {
             )}
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{p.name}</span>
+              <span className="block text-sm text-muted-foreground">
+                <span aria-hidden="true">{TEMP_ICON[p.temperature]} </span>
+                {badgeText(p.temperature, p.volume_ml)}
+              </span>
               <span className="text-sm text-muted-foreground">
                 {p.available ? formatVND(p.price) : "Hết món"}
               </span>

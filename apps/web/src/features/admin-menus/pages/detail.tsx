@@ -8,6 +8,7 @@ import { FieldError, FormField } from "@/features/admin-products/form-field";
 import { errorMessage, isApiError } from "@/shared/api/errors";
 import { useDocumentHead } from "@/shared/hooks/use-document-head";
 import { formatVND } from "@/shared/lib/money";
+import { badgeText, TEMP_ICON } from "@/shared/lib/product-badge";
 import { cn } from "@/shared/lib/utils";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
@@ -231,15 +232,26 @@ function MenuEditor({ menu, products }: { menu: MenuDetail; products: Product[] 
                   {catalog.map((p) => {
                     const row = rows[p.id] ?? { in: false, price: "" };
                     const rowError = rowErrors[p.id];
+                    // Hai món cùng tên (nóng/lạnh) phân biệt bằng loại món và dung tích, đọc kèm qua aria-describedby.
+                    const badgeId = `badge-${p.id}`;
                     return (
                       // Dưới sm: ô tích + tên cả hàng, rồi giá gốc | giá menu.
                       <TableRow key={p.id} className={cn("max-sm:grid-cols-2", !row.in && "text-muted-foreground")}>
                         <TableCell className="max-sm:col-span-2">
                           <div className="flex items-center gap-2">
-                            <Checkbox id={`in-${p.id}`} checked={row.in} onCheckedChange={(c) => setRow(p.id, { in: c === true })} />
+                            <Checkbox
+                              id={`in-${p.id}`}
+                              checked={row.in}
+                              aria-describedby={badgeId}
+                              onCheckedChange={(c) => setRow(p.id, { in: c === true })}
+                            />
                             <Label htmlFor={`in-${p.id}`} className="min-h-6 font-normal">
                               {p.name}
                             </Label>
+                            <span id={badgeId} className="text-sm text-muted-foreground">
+                              <span aria-hidden="true">{TEMP_ICON[p.temperature]} </span>
+                              {badgeText(p.temperature, p.volume_ml)}
+                            </span>
                             {!p.available && <Badge variant="secondary">Hết món</Badge>}
                           </div>
                         </TableCell>
@@ -260,7 +272,7 @@ function MenuEditor({ menu, products }: { menu: MenuDetail; products: Product[] 
                             value={row.price}
                             disabled={!row.in}
                             aria-invalid={!!rowError}
-                            aria-describedby={rowError ? `price-${p.id}-error` : undefined}
+                            aria-describedby={rowError ? `${badgeId} price-${p.id}-error` : badgeId}
                             onChange={(e) => setRow(p.id, { price: e.target.value })}
                           />
                           <FieldError id={`price-${p.id}-error`} message={rowError} />

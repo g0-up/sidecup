@@ -1,4 +1,5 @@
 import type { OrderStatus } from "@/shared/lib/order-status";
+import { badgeText, type Temperature } from "@/shared/lib/product-badge";
 
 export interface OrderItem {
   product_id: string;
@@ -7,6 +8,9 @@ export interface OrderItem {
   qty: number;
   sweet: string | null;
   ice: string | null;
+  // Đơn đặt trước khi có loại món/dung tích không có hai trường này.
+  temperature?: Temperature | null;
+  volume_ml?: number;
   line_total: number;
 }
 
@@ -50,6 +54,8 @@ export interface SellerOrder extends OrderBase {
 export const SWEET_TEXT: Record<string, string> = { less: "Ít ngọt", medium: "Ngọt vừa", sweet: "Ngọt" };
 export const ICE_TEXT: Record<string, string> = { none: "Không đá", less: "Ít đá", normal: "Đá bình thường" };
 
-export function itemOptions(it: Pick<OrderItem, "sweet" | "ice">): string {
-  return [it.sweet && SWEET_TEXT[it.sweet], it.ice && ICE_TEXT[it.ice]].filter(Boolean).join(" · ");
+export function itemOptions(it: Pick<OrderItem, "sweet" | "ice" | "temperature" | "volume_ml">): string {
+  return [badgeText(it.temperature, it.volume_ml), it.sweet && SWEET_TEXT[it.sweet], it.ice && ICE_TEXT[it.ice]]
+    .filter(Boolean)
+    .join(" · ");
 }

@@ -14,7 +14,7 @@ import { MenuHeader } from "./components/menu-header";
 import { MyOrders } from "./components/my-orders";
 import { OrderingBanner } from "./components/ordering-banner";
 import { orderingMessage } from "./ordering-message";
-import { ProductList } from "./components/product-list";
+import { MenuBrowser } from "./components/menu-browser";
 import { ProductSheet } from "./components/product-sheet";
 import { useCart } from "./hooks/use-cart";
 import { useMenu, type MenuState } from "./hooks/use-menu";
@@ -125,7 +125,7 @@ function MenuPage({ token }: { token: string }) {
       <MenuHeader menu={m} />
       <OrderingBanner ordering={m.ordering} />
       <MyOrders orders={m.my_orders} />
-      <ProductList products={m.products} onPick={setPicking} />
+      <MenuBrowser products={m.products} categories={m.categories} onPick={setPicking} />
       <CustomerFooter />
       <p role="status" className="sr-only">
         {announcement}
@@ -144,6 +144,7 @@ function MenuPage({ token }: { token: string }) {
         open={cartOpen && cart.length > 0}
         onOpenChange={setCartOpen}
         cart={cart}
+        products={products}
         dispatch={dispatch}
         unavailable={unavailable}
         orderingMessage={blocked}

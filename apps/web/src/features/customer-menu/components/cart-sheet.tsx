@@ -1,6 +1,7 @@
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import { formatVND } from "@/shared/lib/money";
+import { badgeText } from "@/shared/lib/product-badge";
 import { isVNMobile } from "@/shared/lib/phone";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
@@ -8,6 +9,7 @@ import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { BottomSheet } from "@/shared/ui/bottom-sheet";
 import { Textarea } from "@/shared/ui/textarea";
+import type { MenuProduct } from "../api";
 import { cartTotal, optionsLabel, type CartAction, type CartState } from "../cart";
 import type { SubmitState } from "../submit";
 import { QtyStepper } from "./qty-stepper";
@@ -18,6 +20,8 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   cart: CartState;
+  // Món hiện tại của menu: dòng giỏ tra loại món và dung tích theo productId để phân biệt hai món cùng tên.
+  products: MenuProduct[];
   dispatch: (a: CartAction) => void;
   unavailable: string[];
   orderingMessage: string | null;
@@ -66,6 +70,9 @@ export function CartSheet(p: Props) {
         <ul className="divide-y rounded-lg border">
           {p.cart.map((l, i) => {
             const out = p.unavailable.includes(l.productId);
+            const product = p.products.find((x) => x.id === l.productId);
+            const badge = product ? badgeText(product.temperature, product.volume_ml) : "";
+            const options = [badge, optionsLabel(l.sweet, l.ice)].filter(Boolean).join(" · ");
             return (
               <li key={`${l.productId}-${l.sweet}-${l.ice}`} className={cn("space-y-2 p-3", out && "bg-destructive/5")}>
                 <div className="flex items-start justify-between gap-2">
@@ -74,9 +81,7 @@ export function CartSheet(p: Props) {
                       {l.name}
                       {out && <span className="ml-2 text-sm font-semibold text-destructive">Hết món</span>}
                     </p>
-                    {optionsLabel(l.sweet, l.ice) && (
-                      <p className="text-sm text-muted-foreground">{optionsLabel(l.sweet, l.ice)}</p>
-                    )}
+                    {options && <p className="text-sm text-muted-foreground">{options}</p>}
                   </div>
                   <span className="tabular-nums">{formatVND(l.unitPrice * l.qty)}</span>
                 </div>
@@ -84,7 +89,7 @@ export function CartSheet(p: Props) {
                   <QtyStepper
                     value={l.qty}
                     onChange={(qty) => p.dispatch({ type: "setQty", index: i, qty })}
-                    label={`Số ly ${l.name}`}
+                    label={`Số ly ${l.name}${badge ? ` ${badge}` : ""}`}
                   />
                   <Button
                     type="button"

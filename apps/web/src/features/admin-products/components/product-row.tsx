@@ -1,5 +1,6 @@
 import { Pencil } from "lucide-react";
 import { formatVND } from "@/shared/lib/money";
+import { badgeText, TEMP_ICON } from "@/shared/lib/product-badge";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 import { Switch } from "@/shared/ui/switch";
@@ -21,7 +22,13 @@ export function ProductRow({ product, onToggle, onEdit }: Props) {
         <span className="sm:hidden">Thứ tự </span>
         {product.sort}
       </TableCell>
-      <TableCell className="font-medium max-sm:col-start-1 max-sm:row-start-1">{product.name}</TableCell>
+      <TableCell className="max-sm:col-start-1 max-sm:row-start-1">
+        <span className="font-medium">{product.name}</span>
+        <span className="block text-xs text-muted-foreground">
+          <span aria-hidden="true">{TEMP_ICON[product.temperature]} </span>
+          {badgeText(product.temperature, product.volume_ml)}
+        </span>
+      </TableCell>
       <TableCell className="tabular-nums max-sm:col-start-1 max-sm:row-start-2">{formatVND(product.price)}</TableCell>
       <TableCell className="max-sm:col-start-1 max-sm:row-start-3 max-sm:text-xs max-sm:text-muted-foreground">
         {options ? `Chọn ${options}` : "—"}

@@ -78,6 +78,24 @@ describe("bảng đơn người bán", () => {
     expect(within(sent).queryByText("Mới")).not.toBeInTheDocument();
   });
 
+  it("dòng món ghi loại món và dung tích lúc đặt", async () => {
+    const o = seed("h", "sent", "HOT360");
+    o.items.push({
+      product_id: "p-cacao",
+      name: "Cacao bạc hà",
+      unit_price: 30000,
+      qty: 1,
+      sweet: "less",
+      ice: null,
+      temperature: "hot",
+      volume_ml: 360,
+      line_total: 30000,
+    });
+    renderBoard();
+    const card = await screen.findByRole("article", { name: "Đơn HOT360" });
+    expect(card).toHaveTextContent(/Cacao bạc hà.*Nóng · 360ml · Ít ngọt/);
+  });
+
   it("đơn khách bỏ trống SĐT vẫn hiện đủ, không có link gọi", async () => {
     seed("a", "sent", "AAA111").customer_phone = null;
     renderBoard();

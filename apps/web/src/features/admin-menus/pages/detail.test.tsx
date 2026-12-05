@@ -39,6 +39,9 @@ describe("Trang sửa menu", () => {
 
     const bacXiu = await screen.findByRole("checkbox", { name: "Bạc xỉu" });
     expect(bacXiu).toBeChecked();
+    // Loại món và dung tích đọc kèm, để hai món cùng tên không bị nhầm.
+    expect(bacXiu).toHaveAccessibleDescription("Lạnh · 500ml");
+    expect(screen.getByLabelText("Giá menu Bạc xỉu")).toHaveAccessibleDescription("Lạnh · 500ml");
     await userEvent.click(bacXiu);
     expect(screen.getByLabelText("Giá menu Bạc xỉu")).toBeDisabled();
 

@@ -1,6 +1,7 @@
 import { Check } from "lucide-react";
 import { useState } from "react";
 import { formatVND } from "@/shared/lib/money";
+import { badgeText, TEMP_ICON } from "@/shared/lib/product-badge";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 import { BottomSheet } from "@/shared/ui/bottom-sheet";
@@ -20,7 +21,14 @@ export function ProductSheet({ product, onClose, onAdd }: Props) {
       open={product !== null}
       onOpenChange={(open) => !open && onClose()}
       title={product?.name}
-      description={product ? `${formatVND(product.price)} / ly` : undefined}
+      description={
+        product ? (
+          <>
+            <span aria-hidden="true">{TEMP_ICON[product.temperature]} </span>
+            {badgeText(product.temperature, product.volume_ml)} · {formatVND(product.price)} / ly
+          </>
+        ) : undefined
+      }
     >
       {product && <ProductForm key={product.id} product={product} onAdd={onAdd} />}
     </BottomSheet>

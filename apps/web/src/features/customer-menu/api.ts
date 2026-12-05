@@ -1,4 +1,5 @@
 import { request, requestWithStatus } from "@/shared/api/http";
+import type { Temperature } from "@/shared/lib/product-badge";
 
 export type Sweet = "less" | "medium" | "sweet";
 export type Ice = "none" | "less" | "normal";
@@ -12,6 +13,15 @@ export interface MenuProduct {
   has_sweet: boolean;
   has_ice: boolean;
   available: boolean;
+  temperature: Temperature;
+  volume_ml: number | null;
+  // Danh mục món thuộc về, theo thứ tự danh mục; rỗng thì món nằm trong nhóm "Khác".
+  category_ids: string[];
+}
+
+export interface MenuCategory {
+  id: string;
+  name: string;
 }
 
 export interface Ordering {
@@ -32,6 +42,8 @@ export interface Menu {
   eta_minutes: number;
   ordering: Ordering;
   products: MenuProduct[];
+  // Chỉ những danh mục có món trong menu này, theo thứ tự người bán đặt.
+  categories: MenuCategory[];
   my_orders: MyOrder[];
   server_time: string;
 }
@@ -39,6 +51,7 @@ export interface Menu {
 // Data của message menu.updated; `revoked` chỉ có khi mã vừa bị thu hồi.
 export interface MenuUpdate {
   products?: MenuProduct[];
+  categories?: MenuCategory[];
   ordering?: Ordering;
   revoked?: boolean;
 }

@@ -1,5 +1,5 @@
 // Dữ liệu giả trong bộ nhớ cho MSW (dev khi chưa chạy API, và test). Hình dạng khớp hợp đồng API.
-import type { Menu, MenuProduct } from "@/features/customer-menu/api";
+import type { Menu, MenuCategory, MenuProduct } from "@/features/customer-menu/api";
 import type { SellerOrder } from "@/shared/api/orders";
 import type { Settings } from "@/shared/api/settings";
 import type { ZaloLinkState, ZaloStatus } from "@/shared/api/zalo";
@@ -8,6 +8,8 @@ export const MOCK_TOKEN = "DEVTEST001";
 
 export interface MockDb {
   products: MenuProduct[];
+  // Danh mục toàn cục theo thứ tự người bán đặt (sort tăng dần).
+  categories: (MenuCategory & { sort: number })[];
   orders: SellerOrder[];
   settings: Settings;
   revokedTokens: Set<string>;
@@ -16,13 +18,33 @@ export interface MockDb {
   zaloLinks: Map<string, ZaloLinkState>;
 }
 
+export const CAT_HOT_PICK = "c-banchay";
+export const CAT_COFFEE = "c-caphe";
+export const CAT_TEA = "c-tra";
+
+const drink: Omit<MenuProduct, "id" | "name" | "price"> = {
+  image_url: null,
+  has_sweet: true,
+  has_ice: true,
+  available: true,
+  temperature: "cold",
+  volume_ml: null,
+  category_ids: [],
+};
+
 function fresh(): MockDb {
   return {
     products: [
-      { id: "p-cfsd", name: "Cà phê sữa đá", price: 25000, image_url: null, has_sweet: true, has_ice: true, available: true },
-      { id: "p-bacxiu", name: "Bạc xỉu", price: 29000, image_url: null, has_sweet: true, has_ice: true, available: true },
-      { id: "p-nuoc", name: "Nước suối", price: 10000, image_url: null, has_sweet: false, has_ice: false, available: true },
-      { id: "p-tradao", name: "Trà đào cam sả", price: 35000, image_url: null, has_sweet: true, has_ice: true, available: false },
+      { ...drink, id: "p-cfsd", name: "Cà phê sữa đá", price: 25000, category_ids: [CAT_HOT_PICK, CAT_COFFEE] },
+      { ...drink, id: "p-bacxiu", name: "Bạc xỉu", price: 29000, volume_ml: 500, category_ids: [CAT_COFFEE] },
+      { ...drink, id: "p-cacao", name: "Cacao bạc hà", price: 30000, has_ice: false, temperature: "hot", volume_ml: 360 },
+      { ...drink, id: "p-nuoc", name: "Nước suối", price: 10000, has_sweet: false, has_ice: false },
+      { ...drink, id: "p-tradao", name: "Trà đào cam sả", price: 35000, available: false, category_ids: [CAT_TEA] },
+    ],
+    categories: [
+      { id: CAT_HOT_PICK, name: "Bán chạy", sort: 0 },
+      { id: CAT_COFFEE, name: "Cà phê", sort: 1 },
+      { id: CAT_TEA, name: "Trà", sort: 2 },
     ],
     orders: [],
     settings: {
@@ -56,6 +78,7 @@ export function mockMenu(clientId: string): Menu {
       ? { enabled: true, reason: null, hours_today: ["00:00–23:59"] }
       : { enabled: false, reason: "paused", hours_today: ["00:00–23:59"] },
     products: db.products,
+    categories: menuCategories(db.products),
     my_orders: db.orders
       .filter((o) => (o as SellerOrder & { client_id?: string }).client_id === clientId && new Date(o.created_at).toDateString() === today)
       .slice(-5)
@@ -63,4 +86,10 @@ export function mockMenu(clientId: string): Menu {
       .map((o) => ({ id: o.id, code: o.code, status: o.status })),
     server_time: new Date().toISOString(),
   };
+}
+
+// menuCategories: như API, chỉ trả danh mục có món trong menu, theo thứ tự danh mục.
+export function menuCategories(products: MenuProduct[]): MenuCategory[] {
+  const used = new Set(products.flatMap((p) => p.category_ids));
+  return db.categories.filter((c) => used.has(c.id)).map(({ id, name }) => ({ id, name }));
 }

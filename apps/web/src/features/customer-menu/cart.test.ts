@@ -13,6 +13,9 @@ const product = (id: string, available = true, price = 15000): MenuProduct => ({
   has_sweet: true,
   has_ice: true,
   available,
+  temperature: "cold",
+  volume_ml: null,
+  category_ids: [],
 });
 
 describe("cartReducer", () => {

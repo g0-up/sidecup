@@ -1,4 +1,5 @@
 import type { RouteObject } from "react-router";
+import { categoriesRoutes } from "@/features/admin-categories/routes";
 import { menusRoutes } from "@/features/admin-menus/routes";
 import { partnersRoutes } from "@/features/admin-partners/routes";
 import { productsRoutes } from "@/features/admin-products/routes";
@@ -15,6 +16,7 @@ export const sellerRoutes: RouteObject[] = [
       { index: true, lazy: () => import("@/features/seller-orders/pages/board") },
       { path: "orders/:id", lazy: () => import("@/features/seller-orders/pages/order-detail") },
       ...productsRoutes,
+      ...categoriesRoutes,
       ...menusRoutes,
       ...partnersRoutes,
       ...settingsRoutes,

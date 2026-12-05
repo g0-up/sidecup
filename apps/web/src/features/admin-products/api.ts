@@ -1,4 +1,5 @@
 import { request } from "@/shared/api/http";
+import type { Temperature } from "@/shared/lib/product-badge";
 
 export interface Product {
   id: string;
@@ -9,7 +10,10 @@ export interface Product {
   has_ice: boolean;
   available: boolean;
   sort: number;
+  temperature: Temperature;
+  volume_ml: number | null;
   menu_ids: string[];
+  category_ids: string[];
   created_at: string;
   updated_at: string;
 }
@@ -22,9 +26,15 @@ export interface ProductInput {
   has_sweet: boolean;
   has_ice: boolean;
   sort: number;
+  // Món nóng luôn được lưu không có đá.
+  temperature: Temperature;
+  // null: không ghi dung tích.
+  volume_ml: number | null;
   available?: boolean;
   // Có thì đặt đúng tập menu chứa món; bỏ qua thì giữ nguyên.
   menu_ids?: string[];
+  // Có thì đặt đúng tập danh mục của món; bỏ qua thì giữ nguyên.
+  category_ids?: string[];
 }
 
 export const productsKey = ["seller", "products"] as const;

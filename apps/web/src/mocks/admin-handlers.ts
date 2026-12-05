@@ -1,4 +1,5 @@
 import { http, HttpResponse, type HttpHandler } from "msw";
+import type { Category, CategoryInput } from "@/features/admin-categories/api";
 import { MENU_PRICE_MAX, type MenuDetail, type MenuInput, type MenuItemInput, type MenuSummary } from "@/features/admin-menus/api";
 import type { Partner, PartnerInput, QrCode } from "@/features/admin-partners/api";
 import type { Product, ProductInput } from "@/features/admin-products/api";
@@ -19,6 +20,8 @@ type MockMenu = Omit<MenuDetail, "partners">;
 interface AdminState {
   // menu_ids của món suy ra từ menus lúc trả về, như API.
   products: Omit<Product, "menu_ids">[];
+  // product_count suy ra từ category_ids của món lúc trả về.
+  categories: Omit<Category, "product_count">[];
   menus: MockMenu[];
   partners: Partner[];
   qrcodes: (QrCode & { partner_id: string })[];
@@ -32,6 +35,7 @@ function fresh(): AdminState {
   const now = new Date().toISOString();
   return {
     products: db.products.map((p, i) => ({ ...p, sort: (i + 1) * 10, created_at: now, updated_at: now })),
+    categories: db.categories.map((c) => ({ ...c, created_at: now, updated_at: now })),
     menus: [
       {
         id: MOCK_MENU_ID,
@@ -79,10 +83,64 @@ const newId = () => crypto.randomUUID();
 const newToken = () => Math.random().toString(36).slice(2, 12).toUpperCase().padEnd(10, "X");
 const view = ({ partner_id: _p, ...q }: AdminState["qrcodes"][number]): QrCode => q;
 
+const byCategoryOrder = (a: { sort: number; name: string }, b: { sort: number; name: string }) =>
+  a.sort - b.sort || a.name.localeCompare(b.name, "vi");
+
 const productView = (p: AdminState["products"][number]): Product => ({
   ...p,
   menu_ids: state.menus.filter((m) => m.items.some((i) => i.product_id === p.id)).map((m) => m.id),
+  category_ids: state.categories
+    .filter((c) => p.category_ids.includes(c.id))
+    .sort(byCategoryOrder)
+    .map((c) => c.id),
 });
+
+const categoryView = (c: AdminState["categories"][number]): Category => ({
+  ...c,
+  product_count: state.products.filter((p) => p.category_ids.includes(c.id)).length,
+});
+
+// Kiểm như API: tên không trống, tối đa 50 ký tự, không trùng (không phân biệt hoa thường), thứ tự -10000..10000.
+function checkCategory(body: CategoryInput, exceptId?: string): CategoryInput | Response {
+  const name = body.name?.trim() ?? "";
+  if (!name) return invalid({ name: "Không được để trống" });
+  if ([...name].length > 50) return invalid({ name: "Tối đa 50 ký tự" });
+  const sort = body.sort ?? 0;
+  if (!Number.isInteger(sort) || sort < -10000 || sort > 10000) return invalid({ sort: "Thứ tự từ -10000 tới 10000" });
+  if (state.categories.some((c) => c.id !== exceptId && c.name.toLowerCase() === name.toLowerCase())) {
+    return invalid({ name: "Đã có danh mục tên này" });
+  }
+  return { name, sort };
+}
+
+const categoryNotFound = () => err(404, "CATEGORY_NOT_FOUND", "Không tìm thấy danh mục");
+
+// Kiểm loại món, dung tích và danh mục như API; món nóng luôn lưu không có đá.
+function checkProduct(body: ProductInput): Response | null {
+  if (!body.name?.trim()) return invalid({ name: "Không được để trống" });
+  if (body.temperature !== undefined && body.temperature !== "hot" && body.temperature !== "cold") {
+    return invalid({ temperature: "Loại món không hợp lệ" });
+  }
+  const v = body.volume_ml;
+  if (v !== null && v !== undefined && (!Number.isInteger(v) || v < 1 || v > 5000)) {
+    return invalid({ volume_ml: "Dung tích từ 1 đến 5000 ml" });
+  }
+  if (body.category_ids?.some((id) => !state.categories.some((c) => c.id === id))) {
+    return invalid({ category_ids: "Có danh mục không tồn tại" });
+  }
+  return null;
+}
+
+function productFields({ menu_ids: _m, category_ids, ...body }: ProductInput) {
+  const temperature = body.temperature ?? "cold";
+  return {
+    ...body,
+    temperature,
+    volume_ml: body.volume_ml ?? null,
+    has_ice: body.has_ice && temperature !== "hot",
+    ...(category_ids ? { category_ids: [...new Set(category_ids)] } : {}),
+  };
+}
 
 function menuDetail(m: MockMenu): MenuDetail {
   const order = (id: string) => state.products.find((p) => p.id === id);
@@ -169,11 +227,13 @@ function commissionRows(url: URL): CommissionLine[] {
 export const adminHandlers: HttpHandler[] = [
   http.get("/api/seller/products", () => HttpResponse.json({ products: state.products.map(productView) })),
   http.post("/api/seller/products", async ({ request }) => {
-    const { menu_ids, ...body } = (await request.json()) as ProductInput;
-    if (!body.name?.trim()) return invalid({ name: "Không được để trống" });
+    const input = (await request.json()) as ProductInput;
+    const { menu_ids } = input;
+    const bad = checkProduct(input);
+    if (bad) return bad;
     if (menu_ids?.some((id) => !state.menus.some((m) => m.id === id))) return invalid({ menu_ids: "Có menu không tồn tại" });
     const now = new Date().toISOString();
-    const p = { id: newId(), available: true, ...body, created_at: now, updated_at: now };
+    const p = { id: newId(), available: true, category_ids: [], ...productFields(input), created_at: now, updated_at: now };
     state.products.push(p);
     syncProductMenus(p.id, menu_ids);
     return HttpResponse.json(productView(p), { status: 201 });
@@ -187,11 +247,10 @@ export const adminHandlers: HttpHandler[] = [
   http.put("/api/seller/products/:id", async ({ params, request }) => {
     const p = state.products.find((x) => x.id === params.id);
     if (!p) return err(404, "PRODUCT_NOT_FOUND", "Không tìm thấy món");
-    const { menu_ids, ...body } = (await request.json()) as ProductInput;
-    if (!body.name?.trim()) return invalid({ name: "Không được để trống" });
-    const bad = syncProductMenus(p.id, menu_ids);
+    const input = (await request.json()) as ProductInput;
+    const bad = checkProduct(input) ?? syncProductMenus(p.id, input.menu_ids);
     if (bad) return bad;
-    Object.assign(p, body, { updated_at: new Date().toISOString() });
+    Object.assign(p, productFields(input), { updated_at: new Date().toISOString() });
     return HttpResponse.json(productView(p));
   }),
   http.patch("/api/seller/products/:id/availability", async ({ params, request }) => {
@@ -200,6 +259,33 @@ export const adminHandlers: HttpHandler[] = [
     const { available } = (await request.json()) as { available: boolean };
     Object.assign(p, { available, updated_at: new Date().toISOString() });
     return HttpResponse.json(productView(p));
+  }),
+
+  http.get("/api/seller/categories", () =>
+    HttpResponse.json({ categories: [...state.categories].sort(byCategoryOrder).map(categoryView) }),
+  ),
+  http.post("/api/seller/categories", async ({ request }) => {
+    const ok = checkCategory((await request.json()) as CategoryInput);
+    if (ok instanceof Response) return ok;
+    const now = new Date().toISOString();
+    const c = { id: newId(), ...ok, created_at: now, updated_at: now };
+    state.categories.push(c);
+    return HttpResponse.json(categoryView(c), { status: 201 });
+  }),
+  http.put("/api/seller/categories/:id", async ({ params, request }) => {
+    const c = state.categories.find((x) => x.id === params.id);
+    if (!c) return categoryNotFound();
+    const ok = checkCategory((await request.json()) as CategoryInput, c.id);
+    if (ok instanceof Response) return ok;
+    Object.assign(c, ok, { updated_at: new Date().toISOString() });
+    return HttpResponse.json(categoryView(c));
+  }),
+  // Xoá danh mục không xoá món, chỉ bỏ món khỏi danh mục đó.
+  http.delete("/api/seller/categories/:id", ({ params }) => {
+    if (!state.categories.some((c) => c.id === params.id)) return categoryNotFound();
+    state.categories = state.categories.filter((c) => c.id !== params.id);
+    for (const p of state.products) p.category_ids = p.category_ids.filter((id) => id !== params.id);
+    return new HttpResponse(null, { status: 204 });
   }),
 
   http.get("/api/seller/menus", () => {

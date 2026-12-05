@@ -69,6 +69,7 @@ export function useMenu(token: string) {
               menu: {
                 ...s.menu,
                 products: upd.products ?? s.menu.products,
+                categories: upd.categories ?? s.menu.categories,
                 ordering: upd.ordering ?? s.menu.ordering,
               },
             }

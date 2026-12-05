@@ -1,9 +1,11 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
+import { Link } from "react-router";
 import { toast } from "sonner";
 import { z } from "zod";
+import { categoriesKey, listCategories } from "@/features/admin-categories/api";
 import { listMenus, menusKey } from "@/features/admin-menus/api";
 import { errorMessage } from "@/shared/api/errors";
 import { Button } from "@/shared/ui/button";
@@ -15,6 +17,13 @@ import { createProduct, productsKey, updateProduct, type Product, type ProductIn
 import { FieldError, FormField } from "../form-field";
 import { ProductImageField } from "./product-image-field";
 import { applyServerErrors } from "../server-errors";
+
+const VOLUME_ERROR = "Dung tích từ 1 đến 5000 ml";
+
+const TEMPERATURES = [
+  { value: "cold", label: "Lạnh" },
+  { value: "hot", label: "Nóng" },
+] as const;
 
 const schema = z.object({
   name: z.string().trim().min(1, "Nhập tên món").max(100, "Tên món tối đa 100 ký tự"),
@@ -36,11 +45,31 @@ const schema = z.object({
     .int("Thứ tự là số nguyên")
     .min(-10000, "Thứ tự từ -10000 tới 10000")
     .max(10000, "Thứ tự từ -10000 tới 10000"),
+  temperature: z.enum(["hot", "cold"]),
+  // Ô trống là null: món không ghi dung tích.
+  volume_ml: z
+    .number({ error: VOLUME_ERROR })
+    .int(VOLUME_ERROR)
+    .min(1, VOLUME_ERROR)
+    .max(5000, VOLUME_ERROR)
+    .nullable(),
   menu_ids: z.array(z.string()),
+  category_ids: z.array(z.string()),
 });
 
 type FormValues = z.infer<typeof schema>;
-const FIELDS = ["name", "price", "image_url", "has_sweet", "has_ice", "sort", "menu_ids"] as const;
+const FIELDS = [
+  "name",
+  "price",
+  "image_url",
+  "has_sweet",
+  "has_ice",
+  "sort",
+  "temperature",
+  "volume_ml",
+  "menu_ids",
+  "category_ids",
+] as const;
 
 interface Props {
   // null: đóng; "new": tạo món; Product: sửa món đó.
@@ -72,6 +101,7 @@ function ProductForm({ product, nextSort, onDone }: { product: Product | null; n
     register,
     control,
     handleSubmit,
+    setValue,
     setError,
     clearErrors,
     formState: { errors },
@@ -84,11 +114,16 @@ function ProductForm({ product, nextSort, onDone }: { product: Product | null; n
       has_sweet: product?.has_sweet ?? true,
       has_ice: product?.has_ice ?? true,
       sort: product?.sort ?? nextSort,
+      temperature: product?.temperature ?? "cold",
+      volume_ml: product?.volume_ml ?? null,
       // Món mới chưa vào menu nào; người bán tự tích.
       menu_ids: product?.menu_ids ?? [],
+      category_ids: product?.category_ids ?? [],
     },
   });
   const menus = useQuery({ queryKey: menusKey, queryFn: ({ signal }) => listMenus(signal) });
+  const categories = useQuery({ queryKey: categoriesKey, queryFn: ({ signal }) => listCategories(signal) });
+  const hot = useWatch({ control, name: "temperature" }) === "hot";
 
   const [uploading, setUploading] = useState(false);
   const onImageError = useCallback(
@@ -98,8 +133,15 @@ function ProductForm({ product, nextSort, onDone }: { product: Product | null; n
   );
 
   const save = useMutation({
-    mutationFn: (v: FormValues) => {
-      const body: ProductInput = { ...v, image_url: v.image_url === "" ? null : v.image_url };
+    mutationFn: ({ category_ids, ...v }: FormValues) => {
+      // Chưa tải được danh sách danh mục thì không gửi category_ids để API giữ nguyên;
+      // đã tải thì bỏ id của danh mục vừa bị xoá ở máy khác.
+      const known = categories.data?.map((c) => c.id);
+      const body: ProductInput = {
+        ...v,
+        image_url: v.image_url === "" ? null : v.image_url,
+        ...(known ? { category_ids: category_ids.filter((id) => known.includes(id)) } : {}),
+      };
       return product ? updateProduct(product.id, body) : createProduct(body);
     },
     onSuccess: (saved) => {
@@ -109,8 +151,9 @@ function ProductForm({ product, nextSort, onDone }: { product: Product | null; n
         return [...rest, saved].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, "vi"));
       });
       void qc.invalidateQueries({ queryKey: productsKey });
-      // Số món và danh sách món của menu đổi theo.
+      // Số món và danh sách món của menu, số món của danh mục đổi theo.
       void qc.invalidateQueries({ queryKey: menusKey });
+      void qc.invalidateQueries({ queryKey: categoriesKey });
       toast.success(product ? "Đã lưu món" : "Đã thêm món");
       onDone();
     },
@@ -165,6 +208,50 @@ function ProductForm({ product, nextSort, onDone }: { product: Product | null; n
           </FormField>
         )}
       />
+      <div className="grid grid-cols-2 gap-3">
+        <Controller
+          control={control}
+          name="temperature"
+          render={({ field }) => (
+            <fieldset className="space-y-1.5">
+              <legend className="mb-1.5 text-sm font-medium">Loại</legend>
+              <div className="flex gap-4">
+                {TEMPERATURES.map((t) => (
+                  <label key={t.value} className="flex min-h-6 cursor-pointer items-center gap-2 text-sm">
+                    <input
+                      type="radio"
+                      name={field.name}
+                      value={t.value}
+                      checked={field.value === t.value}
+                      className="size-4 accent-primary"
+                      onChange={() => {
+                        field.onChange(t.value);
+                        // Món nóng không có đá; đổi lại Lạnh thì người bán tự tích lại nếu cần.
+                        if (t.value === "hot") setValue("has_ice", false);
+                      }}
+                    />
+                    {t.label}
+                  </label>
+                ))}
+              </div>
+              <FieldError message={errors.temperature?.message} />
+            </fieldset>
+          )}
+        />
+        <FormField id="product-volume" label="Dung tích (ml)" error={errors.volume_ml?.message}>
+          <Input
+            id="product-volume"
+            type="number"
+            inputMode="numeric"
+            placeholder="VD: 500"
+            min={1}
+            max={5000}
+            aria-invalid={!!errors.volume_ml}
+            aria-describedby={errors.volume_ml ? "product-volume-error" : undefined}
+            {...register("volume_ml", { setValueAs: (v: string) => (v === "" || v === null ? null : Number(v)) })}
+          />
+        </FormField>
+      </div>
       <div className="flex flex-wrap gap-6">
         <Controller
           control={control}
@@ -180,9 +267,22 @@ function ProductForm({ product, nextSort, onDone }: { product: Product | null; n
           control={control}
           name="has_ice"
           render={({ field }) => (
-            <div className="flex items-center gap-2">
-              <Checkbox id="product-ice" checked={field.value} onCheckedChange={(c) => field.onChange(c === true)} />
-              <Label htmlFor="product-ice" className="min-h-6">Cho chọn đá</Label>
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="product-ice"
+                  checked={field.value}
+                  disabled={hot}
+                  aria-describedby={hot ? "product-ice-hint" : undefined}
+                  onCheckedChange={(c) => field.onChange(c === true)}
+                />
+                <Label htmlFor="product-ice" className="min-h-6">Cho chọn đá</Label>
+              </div>
+              {hot && (
+                <p id="product-ice-hint" className="text-xs text-muted-foreground">
+                  Món nóng không có đá
+                </p>
+              )}
             </div>
           )}
         />
@@ -219,6 +319,46 @@ function ProductForm({ product, nextSort, onDone }: { product: Product | null; n
               </ul>
             )}
             <FieldError message={errors.menu_ids?.message} />
+          </fieldset>
+        )}
+      />
+
+      <Controller
+        control={control}
+        name="category_ids"
+        render={({ field }) => (
+          <fieldset className="space-y-2">
+            <legend className="mb-1 text-sm font-medium">Danh mục</legend>
+            {categories.isPending ? (
+              <p className="text-sm text-muted-foreground">Đang tải danh mục…</p>
+            ) : categories.error ? (
+              <p className="text-sm text-destructive">{errorMessage(categories.error)}</p>
+            ) : categories.data.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Chưa có danh mục.{" "}
+                <Link to="/seller/categories" className="text-primary underline-offset-4 hover:underline">
+                  Thêm danh mục
+                </Link>
+              </p>
+            ) : (
+              <ul className="grid gap-2 sm:grid-cols-2">
+                {categories.data.map((c) => (
+                  <li key={c.id} className="flex items-center gap-2">
+                    <Checkbox
+                      id={`product-category-${c.id}`}
+                      checked={field.value.includes(c.id)}
+                      onCheckedChange={(checked) =>
+                        field.onChange(checked === true ? [...field.value, c.id] : field.value.filter((id) => id !== c.id))
+                      }
+                    />
+                    <Label htmlFor={`product-category-${c.id}`} className="min-h-6 font-normal">
+                      {c.name}
+                    </Label>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <FieldError message={errors.category_ids?.message} />
           </fieldset>
         )}
       />

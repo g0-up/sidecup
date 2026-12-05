@@ -5,6 +5,7 @@ import { delay, http, HttpResponse } from "msw";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MOCK_MENU_ID, resetAdminMock } from "@/mocks/admin-handlers";
+import { CAT_COFFEE, CAT_TEA } from "@/mocks/db";
 import { server } from "@/test/msw-server";
 import type { Product, ProductInput } from "./api";
 import { shrinkImage } from "./image-shrink";
@@ -210,7 +211,10 @@ describe("Trang món", () => {
       has_ice: true,
       available: true,
       sort: 10,
+      temperature: "cold",
+      volume_ml: null,
       menu_ids: [],
+      category_ids: [],
       created_at: now,
       updated_at: now,
     };
@@ -259,5 +263,64 @@ describe("Trang món", () => {
     await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0].menu_ids).toEqual([]);
+  });
+
+  it("chọn Nóng thì bỏ tích và khoá ô đá, gửi loại món", async () => {
+    const saved = captureSave();
+    renderPage();
+
+    await openNewProduct("Cacao nóng");
+    const ice = screen.getByRole("checkbox", { name: "Cho chọn đá" });
+    expect(ice).toBeChecked();
+    await userEvent.click(screen.getByRole("radio", { name: "Nóng" }));
+    expect(ice).not.toBeChecked();
+    expect(ice).toBeDisabled();
+    expect(screen.getByText("Món nóng không có đá")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Dung tích (ml)"), "360");
+    await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ temperature: "hot", volume_ml: 360, has_ice: false });
+  });
+
+  it("dung tích ngoài 1–5000 báo lỗi và không gửi; để trống thì gửi null", async () => {
+    const saved = captureSave();
+    renderPage();
+
+    await openNewProduct();
+    const volume = screen.getByLabelText("Dung tích (ml)");
+    await userEvent.type(volume, "6000");
+    await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
+    expect(await screen.findByText("Dung tích từ 1 đến 5000 ml")).toBeInTheDocument();
+    expect(saved).toHaveLength(0);
+
+    await userEvent.clear(volume);
+    await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ temperature: "cold", volume_ml: null });
+  });
+
+  it("tích danh mục thì gửi category_ids; sửa món thì tích sẵn danh mục của món", async () => {
+    const saved = captureSave();
+    renderPage();
+
+    await openNewProduct();
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Trà" }));
+    await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0].category_ids).toEqual([CAT_TEA]);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Sửa Bạc xỉu" }));
+    expect(await screen.findByRole("checkbox", { name: "Cà phê" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Trà" })).not.toBeChecked();
+    expect(screen.getByLabelText("Dung tích (ml)")).toHaveValue(500);
+    await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(saved[1].category_ids).toEqual([CAT_COFFEE]);
+  });
+
+  it("danh sách món hiện loại món và dung tích dưới tên", async () => {
+    renderPage();
+    expect(await screen.findByText("Nóng · 360ml")).toBeInTheDocument();
+    expect(screen.getByText("Lạnh · 500ml")).toBeInTheDocument();
   });
 });
