@@ -206,17 +206,20 @@ func (h *harness) waitSubscribed(topic string, n int) {
 type fixture struct {
 	PartnerID uuid.UUID
 	MenuID    uuid.UUID
-	Tea       uuid.UUID // 15.000đ, có ngọt/đá
-	Water     uuid.UUID // 10.000đ, không tuỳ chọn
+	Tea       uuid.UUID // một loại lạnh 15.000đ, có ngọt/đá
+	Water     uuid.UUID // một loại lạnh 10.000đ, không tuỳ chọn
 	OffMenu   uuid.UUID // có trong danh mục, không có trong menu của quán này
 	Token     string
 }
 
 func (h *harness) fixture() fixture {
 	f := fixture{PartnerID: testdb.SeedPartner(h.t, h.DB, testdb.PartnerOpts{})}
-	f.Tea = testdb.SeedProduct(h.t, h.DB, testdb.ProductOpts{Name: "Trà đá", Price: 15000, Sort: 1})
-	f.Water = testdb.SeedProduct(h.t, h.DB, testdb.ProductOpts{Name: "Nước suối", Price: 10000, NoSweet: true, NoIce: true, Sort: 2})
-	f.OffMenu = testdb.SeedProduct(h.t, h.DB, testdb.ProductOpts{Name: "Bia", Price: 20000, Sort: 3})
+	f.Tea = testdb.SeedProduct(h.t, h.DB, testdb.ProductOpts{Name: "Trà đá", Sort: 1,
+		Variants: []testdb.VariantOpts{{Price: 15000}}})
+	f.Water = testdb.SeedProduct(h.t, h.DB, testdb.ProductOpts{Name: "Nước suối", NoSweet: true, Sort: 2,
+		Variants: []testdb.VariantOpts{{Price: 10000, NoIce: true}}})
+	f.OffMenu = testdb.SeedProduct(h.t, h.DB, testdb.ProductOpts{Name: "Bia", Sort: 3,
+		Variants: []testdb.VariantOpts{{Price: 20000}}})
 	testdb.ShowProduct(h.t, h.DB, f.PartnerID, f.Tea)
 	testdb.ShowProduct(h.t, h.DB, f.PartnerID, f.Water)
 	f.MenuID = testdb.PartnerMenu(h.t, h.DB, f.PartnerID)

@@ -11,23 +11,31 @@ const (
 	TemperatureCold = "cold"
 )
 
+// Product là một món; giá, dung tích, còn/hết và tuỳ chọn đá nằm ở từng loại phục vụ (Variant).
 type Product struct {
-	ID       uuid.UUID `gorm:"column:id;type:uuid;primaryKey;default:gen_random_uuid()"`
-	Name     string    `gorm:"column:name"`
-	Price    int64     `gorm:"column:price"`
-	ImageURL *string   `gorm:"column:image_url"`
-	HasSweet bool      `gorm:"column:has_sweet"`
-	HasIce   bool      `gorm:"column:has_ice"`
-	// Temperature là TemperatureHot hoặc TemperatureCold; món nóng luôn HasIce = false.
-	Temperature string `gorm:"column:temperature"`
-	// VolumeML là dung tích hiện cho khách (1–5000 ml); nil = không ghi.
-	VolumeML *int `gorm:"column:volume_ml"`
-	// GroupID nối món này với món khác loại thành một cặp (khách thấy một thẻ); nil = không ghép.
-	GroupID   *uuid.UUID `gorm:"column:group_id"`
-	Available bool       `gorm:"column:available"`
-	Sort      int        `gorm:"column:sort"`
-	CreatedAt time.Time  `gorm:"column:created_at;autoCreateTime"`
-	UpdatedAt time.Time  `gorm:"column:updated_at;autoUpdateTime"`
+	ID        uuid.UUID `gorm:"column:id;type:uuid;primaryKey;default:gen_random_uuid()"`
+	Name      string    `gorm:"column:name"`
+	ImageURL  *string   `gorm:"column:image_url"`
+	HasSweet  bool      `gorm:"column:has_sweet"`
+	Sort      int       `gorm:"column:sort"`
+	CreatedAt time.Time `gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt time.Time `gorm:"column:updated_at;autoUpdateTime"`
 }
 
 func (Product) TableName() string { return "products" }
+
+// Variant là một loại phục vụ của món (lạnh hoặc nóng), tối đa một loại mỗi nhiệt độ.
+// Loại nóng luôn HasIce = false.
+type Variant struct {
+	ProductID   uuid.UUID `gorm:"column:product_id;type:uuid;primaryKey"`
+	Temperature string    `gorm:"column:temperature;primaryKey"`
+	// VolumeML là dung tích hiện cho khách (1–5000 ml); nil chỉ có ở loại chuyển từ dữ liệu cũ.
+	VolumeML  *int      `gorm:"column:volume_ml"`
+	Price     int64     `gorm:"column:price"`
+	Available bool      `gorm:"column:available"`
+	HasIce    bool      `gorm:"column:has_ice"`
+	CreatedAt time.Time `gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt time.Time `gorm:"column:updated_at;autoUpdateTime"`
+}
+
+func (Variant) TableName() string { return "product_variants" }

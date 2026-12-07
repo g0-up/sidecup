@@ -15,9 +15,11 @@ type Summary struct {
 	UpdatedAt    time.Time `json:"updated_at"`
 }
 
+// ItemView là một món trong menu với giá riêng từng loại; null = giá gốc của loại đó.
 type ItemView struct {
 	ProductID uuid.UUID `json:"product_id"`
-	Price     *int64    `json:"price"`
+	ColdPrice *int64    `json:"cold_price"`
+	HotPrice  *int64    `json:"hot_price"`
 }
 
 type PartnerRef struct {
@@ -36,8 +38,9 @@ type Detail struct {
 
 type ItemReq struct {
 	ProductID uuid.UUID `json:"product_id" validate:"required"`
-	// Giá riêng của món trong menu; null dùng giá gốc trong danh mục.
-	Price *int64 `json:"price"`
+	// Giá riêng của loại lạnh / nóng trong menu; null dùng giá gốc của loại đó.
+	ColdPrice *int64 `json:"cold_price"`
+	HotPrice  *int64 `json:"hot_price"`
 }
 
 type UpsertReq struct {

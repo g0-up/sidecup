@@ -19,7 +19,8 @@ import (
 
 type menuItem struct {
 	ProductID string `json:"product_id"`
-	Price     *int64 `json:"price"`
+	ColdPrice *int64 `json:"cold_price"`
+	HotPrice  *int64 `json:"hot_price"`
 }
 
 type menuDetail struct {
@@ -34,7 +35,12 @@ type menuDetail struct {
 
 func price(v int64) *int64 { return &v }
 
-func item(id uuid.UUID, p *int64) map[string]any { return map[string]any{"product_id": id, "price": p} }
+// item là một món trong menu chỉ với giá riêng của loại lạnh.
+func item(id uuid.UUID, cold *int64) map[string]any { return itemBoth(id, cold, nil) }
+
+func itemBoth(id uuid.UUID, cold, hot *int64) map[string]any {
+	return map[string]any{"product_id": id, "cold_price": cold, "hot_price": hot}
+}
 
 func (c *client) put(path string, body any) resp { return c.do(http.MethodPut, path, body, nil) }
 
@@ -64,7 +70,7 @@ func TestMenusCRUD(t *testing.T) {
 	var d menuDetail
 	r.JSON(t, &d)
 	assert.Equal(t, "Menu trưa", d.Name)
-	assert.Equal(t, []menuItem{{f.Tea.String(), price(18000)}, {f.Water.String(), nil}}, d.Items, "món trùng giữ dòng sau cùng")
+	assert.Equal(t, []menuItem{{f.Tea.String(), price(18000), nil}, {f.Water.String(), nil, nil}}, d.Items, "món trùng giữ dòng sau cùng")
 	assert.Empty(t, d.Partners)
 
 	r = s.get("/api/seller/menus/" + d.ID)
@@ -109,6 +115,8 @@ func TestMenusCRUD(t *testing.T) {
 	assert.Equal(t, "Giá phải từ 0 đến 10.000.000", fieldErr(t, r)["items"])
 	r = s.put("/api/seller/menus/"+d.ID, map[string]any{"name": "Menu trưa", "items": []any{item(f.Tea, price(10_000_001))}})
 	assert.Equal(t, "Giá phải từ 0 đến 10.000.000", fieldErr(t, r)["items"])
+	r = s.put("/api/seller/menus/"+d.ID, map[string]any{"name": "Menu trưa", "items": []any{itemBoth(f.Tea, nil, price(-5))}})
+	assert.Equal(t, "Giá phải từ 0 đến 10.000.000", fieldErr(t, r)["items"])
 
 	r = s.get("/api/seller/menus/" + d.ID)
 	r.JSON(t, &got)
@@ -118,7 +126,7 @@ func TestMenusCRUD(t *testing.T) {
 	require.Equal(t, http.StatusOK, r.Code, string(r.Body))
 	r.JSON(t, &got)
 	assert.Equal(t, "Menu Trưa mới", got.Name)
-	assert.Equal(t, []menuItem{{f.OffMenu.String(), price(0)}}, got.Items)
+	assert.Equal(t, []menuItem{{f.OffMenu.String(), price(0), nil}}, got.Items)
 
 	r = s.do(http.MethodDelete, "/api/seller/menus/"+f.MenuID.String(), nil, nil)
 	assert.Equal(t, http.StatusConflict, r.Code)
@@ -144,21 +152,21 @@ func TestMenuDuplicate(t *testing.T) {
 	h := newHarness(t)
 	s := h.seller()
 	f := h.fixture()
-	testdb.SetMenuPrice(t, h.DB, f.MenuID, f.Tea, 20000)
+	testdb.SetMenuPrice(t, h.DB, f.MenuID, f.Tea, "cold", 20000)
 
 	r := s.post("/api/seller/menus/"+f.MenuID.String()+"/duplicate", map[string]any{"name": "Menu tối"})
 	require.Equal(t, http.StatusCreated, r.Code, string(r.Body))
 	var cp menuDetail
 	r.JSON(t, &cp)
 	assert.Equal(t, "Menu tối", cp.Name)
-	assert.Equal(t, []menuItem{{f.Tea.String(), price(20000)}, {f.Water.String(), nil}}, cp.Items)
+	assert.Equal(t, []menuItem{{f.Tea.String(), price(20000), nil}, {f.Water.String(), nil, nil}}, cp.Items)
 	assert.Empty(t, cp.Partners, "bản sao không mang theo quán")
 
 	r = s.put("/api/seller/menus/"+cp.ID, map[string]any{"name": "Menu tối", "items": []any{item(f.OffMenu, nil)}})
 	require.Equal(t, http.StatusOK, r.Code, string(r.Body))
 	var src menuDetail
 	s.get("/api/seller/menus/"+f.MenuID.String()).JSON(t, &src)
-	assert.Equal(t, []menuItem{{f.Tea.String(), price(20000)}, {f.Water.String(), nil}}, src.Items, "sửa bản sao không đụng menu gốc")
+	assert.Equal(t, []menuItem{{f.Tea.String(), price(20000), nil}, {f.Water.String(), nil, nil}}, src.Items, "sửa bản sao không đụng menu gốc")
 	require.Len(t, src.Partners, 1)
 	assert.Equal(t, f.PartnerID.String(), src.Partners[0].ID)
 
@@ -189,7 +197,7 @@ func TestPartnerMenuSwitchAndMenuSavePushToCustomer(t *testing.T) {
 	s := h.seller()
 	f := h.fixture()
 	other := testdb.SeedMenu(t, h.DB, "Menu bia")
-	testdb.SetMenuPrice(t, h.DB, other, f.OffMenu, 25000)
+	testdb.SetMenuPrice(t, h.DB, other, f.OffMenu, "cold", 25000)
 
 	_, cid := h.customer()
 	menuWS := h.client(nil).ws("/ws/customer?client_id=" + cid + "&token=" + f.Token)
@@ -205,14 +213,14 @@ func TestPartnerMenuSwitchAndMenuSavePushToCustomer(t *testing.T) {
 	m := next(t, menuWS, realtime.TypeMenuUpdated)
 	var mu struct {
 		Products []struct {
-			ID    string `json:"id"`
-			Price int64  `json:"price"`
+			ID       string        `json:"id"`
+			Variants []variantView `json:"variants"`
 		} `json:"products"`
 	}
 	require.NoError(t, json.Unmarshal(m.Data, &mu))
 	require.Len(t, mu.Products, 1, "đổi menu cho quán thì trang khách đổi ngay")
 	assert.Equal(t, f.OffMenu.String(), mu.Products[0].ID)
-	assert.Equal(t, int64(25000), mu.Products[0].Price)
+	assert.Equal(t, int64(25000), mu.Products[0].Variants[0].Price)
 
 	cust, _ := h.customer()
 	var page struct {
@@ -237,7 +245,7 @@ func TestProductMenuIDs(t *testing.T) {
 	f := h.fixture()
 	other := testdb.SeedMenu(t, h.DB, "Menu khác")
 
-	r := s.post("/api/seller/products", map[string]any{"name": "Cà phê", "price": 25000, "menu_ids": []any{f.MenuID, other, other}})
+	r := s.post("/api/seller/products", map[string]any{"name": "Cà phê", "menu_ids": []any{f.MenuID, other, other}})
 	require.Equal(t, http.StatusCreated, r.Code, string(r.Body))
 	var p struct {
 		ID      string   `json:"id"`
@@ -246,11 +254,11 @@ func TestProductMenuIDs(t *testing.T) {
 	r.JSON(t, &p)
 	assert.ElementsMatch(t, []string{f.MenuID.String(), other.String()}, p.MenuIDs)
 
-	r = s.post("/api/seller/products", map[string]any{"name": "Trà sữa", "price": 25000})
+	r = s.post("/api/seller/products", map[string]any{"name": "Trà sữa"})
 	require.Equal(t, http.StatusCreated, r.Code, string(r.Body))
 	assert.Contains(t, string(r.Body), `"menu_ids":[]`, "món mới không tự vào menu nào")
 
-	r = s.post("/api/seller/products", map[string]any{"name": "Nước cam", "price": 25000, "menu_ids": []string{uuid.NewString()}})
+	r = s.post("/api/seller/products", map[string]any{"name": "Nước cam", "menu_ids": []string{uuid.NewString()}})
 	assert.Equal(t, http.StatusUnprocessableEntity, r.Code)
 	assert.Equal(t, "Có menu không tồn tại", fieldErr(t, r)["menu_ids"])
 	var n int64
@@ -258,8 +266,8 @@ func TestProductMenuIDs(t *testing.T) {
 	assert.Zero(t, n, "lỗi menu thì không tạo món")
 
 	pid := uuid.MustParse(p.ID)
-	testdb.SetMenuPrice(t, h.DB, f.MenuID, pid, 22000)
-	r = s.put("/api/seller/products/"+p.ID, map[string]any{"name": "Cà phê đen", "price": 26000})
+	testdb.SetMenuPrice(t, h.DB, f.MenuID, pid, "cold", 22000)
+	r = s.put("/api/seller/products/"+p.ID, map[string]any{"name": "Cà phê đen"})
 	require.Equal(t, http.StatusOK, r.Code, string(r.Body))
 	r.JSON(t, &p)
 	assert.ElementsMatch(t, []string{f.MenuID.String(), other.String()}, p.MenuIDs, "không gửi menu_ids thì giữ nguyên")
@@ -269,14 +277,14 @@ func TestProductMenuIDs(t *testing.T) {
 		return at
 	}
 	keptBefore, otherBefore := updatedAt(f.MenuID), updatedAt(other)
-	r = s.put("/api/seller/products/"+p.ID, map[string]any{"name": "Cà phê đen", "price": 26000, "menu_ids": []any{f.MenuID}})
+	r = s.put("/api/seller/products/"+p.ID, map[string]any{"name": "Cà phê đen", "menu_ids": []any{f.MenuID}})
 	require.Equal(t, http.StatusOK, r.Code, string(r.Body))
 	r.JSON(t, &p)
 	assert.Equal(t, []string{f.MenuID.String()}, p.MenuIDs)
 	assert.True(t, updatedAt(other).After(otherBefore), "menu bị bỏ món đổi updated_at để trang sửa menu đang mở dựng lại")
 	assert.True(t, keptBefore.Equal(updatedAt(f.MenuID)), "menu không đổi món giữ nguyên updated_at")
 	var kept *int64
-	require.NoError(t, h.DB.Raw("SELECT price FROM menu_items WHERE menu_id = ? AND product_id = ?", f.MenuID, pid).Row().Scan(&kept))
+	require.NoError(t, h.DB.Raw("SELECT cold_price FROM menu_items WHERE menu_id = ? AND product_id = ?", f.MenuID, pid).Row().Scan(&kept))
 	assert.Equal(t, price(22000), kept, "menu giữ lại giữ giá riêng")
 
 	r = s.get("/api/seller/products")
@@ -295,12 +303,12 @@ func TestProductMenuIDs(t *testing.T) {
 	assert.Equal(t, []string{f.MenuID.String()}, byID[p.ID])
 	assert.Equal(t, []string{}, byID[f.OffMenu.String()])
 
-	r = s.put("/api/seller/products/"+p.ID, map[string]any{"name": "Cà phê đen", "price": 26000, "menu_ids": []any{}})
+	r = s.put("/api/seller/products/"+p.ID, map[string]any{"name": "Cà phê đen", "menu_ids": []any{}})
 	require.Equal(t, http.StatusOK, r.Code, string(r.Body))
 	r.JSON(t, &p)
 	assert.Empty(t, p.MenuIDs)
 
-	r = s.do(http.MethodPatch, "/api/seller/products/"+f.Tea.String()+"/availability", map[string]bool{"available": false}, nil)
+	r = s.do(http.MethodPatch, "/api/seller/products/"+f.Tea.String()+"/variants/cold/availability", map[string]bool{"available": false}, nil)
 	require.Equal(t, http.StatusOK, r.Code)
 	assert.Contains(t, string(r.Body), f.MenuID.String(), "view sau khi đổi hết món vẫn có menu_ids")
 }
@@ -310,20 +318,20 @@ func TestCustomerPaysMenuPrice(t *testing.T) {
 	s := h.seller()
 	f := h.fixture()
 	cust, _ := h.customer()
-	testdb.SetMenuPrice(t, h.DB, f.MenuID, f.Tea, 20000)
+	testdb.SetMenuPrice(t, h.DB, f.MenuID, f.Tea, "cold", 20000)
 
 	teaPrice := func() int64 {
 		t.Helper()
 		var page struct {
 			Products []struct {
-				ID    string `json:"id"`
-				Price int64  `json:"price"`
+				ID       string        `json:"id"`
+				Variants []variantView `json:"variants"`
 			} `json:"products"`
 		}
 		cust.get("/api/t/"+f.Token).JSON(t, &page)
 		for _, p := range page.Products {
 			if p.ID == f.Tea.String() {
-				return p.Price
+				return p.Variants[0].Price
 			}
 		}
 		t.Fatal("không thấy Trà đá trên trang khách")
@@ -352,7 +360,7 @@ func TestCustomerPaysMenuPrice(t *testing.T) {
 		WHERE id = ? AND it->>'product_id' = ?`, id, f.Tea.String()).Row().Scan(&stored))
 	assert.Equal(t, int64(20000), stored)
 
-	r = s.put("/api/seller/products/"+f.Tea.String(), map[string]any{"name": "Trà đá", "price": 16000, "has_sweet": true, "has_ice": true, "sort": 1})
+	r = s.put("/api/seller/products/"+f.Tea.String()+"/variants/cold", map[string]any{"volume_ml": 500, "price": 16000, "has_ice": true})
 	require.Equal(t, http.StatusOK, r.Code, string(r.Body))
 	assert.Equal(t, int64(20000), teaPrice(), "đổi giá gốc không đè giá riêng của menu")
 

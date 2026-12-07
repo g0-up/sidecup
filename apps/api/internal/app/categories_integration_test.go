@@ -23,12 +23,20 @@ type categoryView struct {
 	ProductCount int    `json:"product_count"`
 }
 
+type variantView struct {
+	Temperature string `json:"temperature"`
+	VolumeML    *int   `json:"volume_ml"`
+	Price       int64  `json:"price"`
+	Available   bool   `json:"available"`
+	HasIce      bool   `json:"has_ice"`
+}
+
 type productView struct {
-	ID          string   `json:"id"`
-	HasIce      bool     `json:"has_ice"`
-	Temperature string   `json:"temperature"`
-	VolumeML    *int     `json:"volume_ml"`
-	CategoryIDs []string `json:"category_ids"`
+	ID          string        `json:"id"`
+	Name        string        `json:"name"`
+	MenuIDs     []string      `json:"menu_ids"`
+	CategoryIDs []string      `json:"category_ids"`
+	Variants    []variantView `json:"variants"`
 }
 
 func ml(v int) *int { return &v }
@@ -116,62 +124,46 @@ func TestCategoriesCRUD(t *testing.T) {
 	assert.Equal(t, full, tea.Name)
 }
 
-func TestProductTemperatureVolumeAndCategories(t *testing.T) {
+func TestProductCategories(t *testing.T) {
 	h := newHarness(t)
 	s := h.seller()
 	teaCat := testdb.SeedCategory(t, h.DB, "Trà", 1)
 	newCat := testdb.SeedCategory(t, h.DB, "Món mới", 0)
 
 	r := s.post("/api/seller/products", map[string]any{
-		"name": "Cacao bạc hà", "price": 25000, "has_ice": true, "temperature": "hot", "volume_ml": 360,
-		"category_ids": []any{teaCat, newCat, teaCat},
+		"name": "Cacao bạc hà", "category_ids": []any{teaCat, newCat, teaCat},
 	})
 	require.Equal(t, http.StatusCreated, r.Code, string(r.Body))
 	var p productView
 	r.JSON(t, &p)
-	assert.Equal(t, "hot", p.Temperature)
-	assert.Equal(t, ml(360), p.VolumeML)
-	assert.False(t, p.HasIce, "món nóng luôn lưu không có đá")
 	assert.Equal(t, []string{newCat.String(), teaCat.String()}, p.CategoryIDs, "theo thứ tự danh mục, bỏ trùng")
+	assert.Equal(t, []variantView{}, p.Variants)
 
-	r = s.post("/api/seller/products", map[string]any{"name": "Trà đá", "price": 5000, "has_ice": true})
+	r = s.post("/api/seller/products", map[string]any{"name": "Trà đá"})
 	require.Equal(t, http.StatusCreated, r.Code, string(r.Body))
-	var cold productView
-	r.JSON(t, &cold)
-	assert.Equal(t, "cold", cold.Temperature, "mặc định là món lạnh")
-	assert.Nil(t, cold.VolumeML)
-	assert.True(t, cold.HasIce)
-	assert.Equal(t, []string{}, cold.CategoryIDs)
-	assert.Contains(t, string(r.Body), `"volume_ml":null`)
+	var plain productView
+	r.JSON(t, &plain)
+	assert.Equal(t, []string{}, plain.CategoryIDs)
 
-	for _, bad := range []any{0, 5001, 1.5, "360"} {
-		r = s.post("/api/seller/products", map[string]any{"name": "Sai", "price": 1, "volume_ml": bad})
-		assert.Equal(t, http.StatusUnprocessableEntity, r.Code, "volume_ml=%v", bad)
-		assert.Contains(t, fieldErr(t, r), "volume_ml", "volume_ml=%v", bad)
-	}
-	r = s.post("/api/seller/products", map[string]any{"name": "Sai", "price": 1, "temperature": "warm"})
-	assert.Equal(t, http.StatusUnprocessableEntity, r.Code)
-	assert.Equal(t, "Loại món không hợp lệ", fieldErr(t, r)["temperature"])
-	r = s.post("/api/seller/products", map[string]any{"name": "Sai", "price": 1, "category_ids": []string{uuid.NewString()}})
+	r = s.post("/api/seller/products", map[string]any{"name": "Sai", "category_ids": []string{uuid.NewString()}})
 	assert.Equal(t, http.StatusUnprocessableEntity, r.Code)
 	assert.Equal(t, "Có danh mục không tồn tại", fieldErr(t, r)["category_ids"])
+	r = s.post("/api/seller/products", map[string]any{"name": "Sai", "price": 1})
+	assert.Equal(t, http.StatusBadRequest, r.Code, "giá nằm ở loại món, không ở món")
 	var n int64
 	h.DB.Table("products").Where("name = ?", "Sai").Count(&n)
 	assert.Zero(t, n)
 
-	r = s.put("/api/seller/products/"+p.ID, map[string]any{"name": "Cacao bạc hà", "price": 25000, "temperature": "cold", "has_ice": true})
+	r = s.put("/api/seller/products/"+p.ID, map[string]any{"name": "Cacao bạc hà"})
 	require.Equal(t, http.StatusOK, r.Code, string(r.Body))
 	r.JSON(t, &p)
-	assert.Equal(t, "cold", p.Temperature)
-	assert.Nil(t, p.VolumeML, "không gửi volume_ml thì bỏ dung tích")
-	assert.True(t, p.HasIce)
 	assert.Equal(t, []string{newCat.String(), teaCat.String()}, p.CategoryIDs, "không gửi category_ids thì giữ nguyên")
 
-	r = s.put("/api/seller/products/"+p.ID, map[string]any{"name": "Cacao bạc hà", "price": 25000, "category_ids": []any{teaCat}})
+	r = s.put("/api/seller/products/"+p.ID, map[string]any{"name": "Cacao bạc hà", "category_ids": []any{teaCat}})
 	require.Equal(t, http.StatusOK, r.Code, string(r.Body))
 	r.JSON(t, &p)
 	assert.Equal(t, []string{teaCat.String()}, p.CategoryIDs)
-	r = s.put("/api/seller/products/"+p.ID, map[string]any{"name": "Cacao bạc hà", "price": 25000, "category_ids": []any{}})
+	r = s.put("/api/seller/products/"+p.ID, map[string]any{"name": "Cacao bạc hà", "category_ids": []any{}})
 	require.Equal(t, http.StatusOK, r.Code, string(r.Body))
 	r.JSON(t, &p)
 	assert.Equal(t, []string{}, p.CategoryIDs)
@@ -184,20 +176,23 @@ func TestCustomerMenuCategoriesAndBadge(t *testing.T) {
 	teaCat := testdb.SeedCategory(t, h.DB, "Trà", 1)
 	newCat := testdb.SeedCategory(t, h.DB, "món mới", 0)
 	offOnly := testdb.SeedCategory(t, h.DB, "Bia rượu", -5)
+	emptyOnly := testdb.SeedCategory(t, h.DB, "Chưa bán", -8)
 	testdb.SeedCategory(t, h.DB, "Trống", -10)
 	testdb.TagProduct(t, h.DB, f.Tea, teaCat)
 	testdb.TagProduct(t, h.DB, f.Tea, newCat)
 	testdb.TagProduct(t, h.DB, f.OffMenu, offOnly)
-	hot := testdb.SeedProduct(t, h.DB, testdb.ProductOpts{Name: "Cacao", Price: 25000, Hot: true, VolumeML: ml(360), Sort: 0})
+	hot := testdb.SeedProduct(t, h.DB, testdb.ProductOpts{Name: "Cacao", Sort: 0,
+		Variants: []testdb.VariantOpts{{Hot: true, Price: 25000, VolumeML: 360}}})
 	testdb.ShowProduct(t, h.DB, f.PartnerID, hot)
+	noType := testdb.SeedProduct(t, h.DB, testdb.ProductOpts{Name: "Chưa có loại", NoVariants: true})
+	testdb.ShowProduct(t, h.DB, f.PartnerID, noType)
+	testdb.TagProduct(t, h.DB, noType, emptyOnly)
 
 	type page struct {
 		Products []struct {
-			ID          string   `json:"id"`
-			HasIce      bool     `json:"has_ice"`
-			Temperature string   `json:"temperature"`
-			VolumeML    *int     `json:"volume_ml"`
-			CategoryIDs []string `json:"category_ids"`
+			ID          string        `json:"id"`
+			CategoryIDs []string      `json:"category_ids"`
+			Variants    []variantView `json:"variants"`
 		} `json:"products"`
 		Categories []struct {
 			ID   string `json:"id"`
@@ -207,80 +202,89 @@ func TestCustomerMenuCategoriesAndBadge(t *testing.T) {
 	cust, cid := h.customer()
 	var v page
 	cust.get("/api/t/"+f.Token).JSON(t, &v)
-	require.Len(t, v.Products, 3)
+	require.Len(t, v.Products, 3, "món chưa có loại nào không hiện cho khách")
 	assert.Equal(t, hot.String(), v.Products[0].ID)
-	assert.Equal(t, "hot", v.Products[0].Temperature)
-	assert.Equal(t, ml(360), v.Products[0].VolumeML)
-	assert.False(t, v.Products[0].HasIce)
+	assert.Equal(t, []variantView{{Temperature: "hot", VolumeML: ml(360), Price: 25000, Available: true}}, v.Products[0].Variants)
 	assert.Equal(t, []string{}, v.Products[0].CategoryIDs)
-	assert.Equal(t, "cold", v.Products[1].Temperature)
+	assert.Equal(t, "cold", v.Products[1].Variants[0].Temperature)
+	assert.True(t, v.Products[1].Variants[0].HasIce)
 	assert.Equal(t, []string{newCat.String(), teaCat.String()}, v.Products[1].CategoryIDs)
-	require.Len(t, v.Categories, 2, "chỉ danh mục có món trong menu của quán")
+	require.Len(t, v.Categories, 2, "chỉ danh mục có món hiện trong menu của quán")
 	assert.Equal(t, "món mới", v.Categories[0].Name)
 	assert.Equal(t, "Trà", v.Categories[1].Name)
 
 	menuWS := h.client(nil).ws("/ws/customer?client_id=" + cid + "&token=" + f.Token)
 	h.waitSubscribed(realtime.TopicMenu(f.Token), 1)
 	r := s.put("/api/seller/products/"+f.Water.String(), map[string]any{
-		"name": "Nước suối", "price": 10000, "sort": 2, "temperature": "cold", "volume_ml": 500, "category_ids": []any{teaCat},
+		"name": "Nước suối", "sort": 2, "category_ids": []any{teaCat},
 	})
 	require.Equal(t, http.StatusOK, r.Code, string(r.Body))
 	var mu page
 	require.NoError(t, json.Unmarshal(next(t, menuWS, realtime.TypeMenuUpdated).Data, &mu))
 	require.Len(t, mu.Products, 3)
-	assert.Equal(t, ml(500), mu.Products[2].VolumeML)
 	assert.Equal(t, []string{teaCat.String()}, mu.Products[2].CategoryIDs)
 	require.Len(t, mu.Categories, 2)
 	assert.Equal(t, newCat.String(), mu.Categories[0].ID)
+
+	// Thêm loại cho món chưa có loại: món và danh mục của nó hiện ngay qua menu.updated.
+	r = s.put("/api/seller/products/"+noType.String()+"/variants/cold", map[string]any{"volume_ml": 400, "price": 12000})
+	require.Equal(t, http.StatusCreated, r.Code, string(r.Body))
+	require.NoError(t, json.Unmarshal(next(t, menuWS, realtime.TypeMenuUpdated).Data, &mu))
+	require.Len(t, mu.Products, 4)
+	require.Len(t, mu.Categories, 3)
+	assert.Equal(t, emptyOnly.String(), mu.Categories[0].ID)
 }
 
 func TestOrderSnapshotsTemperatureAndVolume(t *testing.T) {
 	h := newHarness(t)
 	s := h.seller()
 	f := h.fixture()
-	hot := testdb.SeedProduct(t, h.DB, testdb.ProductOpts{Name: "Cacao bạc hà", Price: 25000, Hot: true, VolumeML: ml(360)})
-	cold := testdb.SeedProduct(t, h.DB, testdb.ProductOpts{Name: "Cacao bạc hà", Price: 25000, VolumeML: ml(500)})
-	testdb.ShowProduct(t, h.DB, f.PartnerID, hot)
-	testdb.ShowProduct(t, h.DB, f.PartnerID, cold)
+	cacao := testdb.SeedProduct(t, h.DB, testdb.ProductOpts{Name: "Cacao bạc hà", Variants: []testdb.VariantOpts{
+		{Price: 25000, VolumeML: 500}, {Hot: true, Price: 22000, VolumeML: 360},
+	}})
+	testdb.ShowProduct(t, h.DB, f.PartnerID, cacao)
 	cust, _ := h.customer()
 
-	r, _ := cust.placeOrder(f.Token, orderBody(map[string]any{"product_id": hot, "qty": 1, "ice": "less"}))
+	r, _ := cust.placeOrder(f.Token, orderBody(map[string]any{"product_id": cacao, "temperature": "hot", "qty": 1, "ice": "less"}))
 	assert.Equal(t, http.StatusUnprocessableEntity, r.Code)
-	assert.Contains(t, fieldErr(t, r), "items[0].ice", "món nóng không có tuỳ chọn đá")
+	assert.Contains(t, fieldErr(t, r), "items[0].ice", "loại nóng không có tuỳ chọn đá")
 
 	r, id := cust.placeOrder(f.Token, orderBody(
-		map[string]any{"product_id": hot, "qty": 2, "sweet": "less"},
-		map[string]any{"product_id": cold, "qty": 1, "ice": "none"},
+		map[string]any{"product_id": cacao, "temperature": "hot", "qty": 2, "sweet": "less"},
+		map[string]any{"product_id": cacao, "temperature": "cold", "qty": 1, "ice": "none"},
 		line(f.Tea, 1),
 	))
 	require.Equal(t, http.StatusCreated, r.Code, string(r.Body))
 	type item struct {
+		ProductID   string  `json:"product_id"`
 		Name        string  `json:"name"`
 		Temperature *string `json:"temperature"`
 		VolumeML    *int    `json:"volume_ml"`
+		UnitPrice   int64   `json:"unit_price"`
 	}
 	var o struct {
 		Items []item `json:"items"`
 	}
 	r.JSON(t, &o)
 	require.Len(t, o.Items, 3)
-	assert.Equal(t, "hot", *o.Items[0].Temperature)
-	assert.Equal(t, ml(360), o.Items[0].VolumeML)
-	assert.Equal(t, "cold", *o.Items[1].Temperature)
-	assert.Equal(t, ml(500), o.Items[1].VolumeML)
+	assert.Equal(t, item{cacao.String(), "Cacao bạc hà", ptrStr("hot"), ml(360), 22000}, o.Items[0])
+	assert.Equal(t, item{cacao.String(), "Cacao bạc hà", ptrStr("cold"), ml(500), 25000}, o.Items[1])
 	assert.Equal(t, "cold", *o.Items[2].Temperature)
-	assert.Nil(t, o.Items[2].VolumeML)
+	assert.Equal(t, ml(500), o.Items[2].VolumeML)
 
 	var summary string
 	require.NoError(t, h.DB.Raw(`SELECT payload->>'items_summary' FROM notification_outbox WHERE order_id = ?`, id).Row().Scan(&summary))
-	assert.Equal(t, "2 Cacao bạc hà (nóng, 360ml, ít ngọt), 1 Cacao bạc hà (lạnh, 500ml, không đá), 1 Trà đá (lạnh)", summary)
+	assert.Equal(t, "2 Cacao bạc hà (nóng, 360ml, ít ngọt), 1 Cacao bạc hà (lạnh, 500ml, không đá), 1 Trà đá (lạnh, 500ml)", summary)
 
-	r = s.put("/api/seller/products/"+hot.String(), map[string]any{"name": "Cacao bạc hà", "price": 25000, "temperature": "hot", "volume_ml": 500})
+	r = s.put("/api/seller/products/"+cacao.String()+"/variants/hot", map[string]any{"volume_ml": 500, "price": 30000})
 	require.Equal(t, http.StatusOK, r.Code, string(r.Body))
 	var seller struct {
 		Items []item `json:"items"`
 	}
 	s.get("/api/seller/orders/"+id).JSON(t, &seller)
 	require.Len(t, seller.Items, 3)
-	assert.Equal(t, ml(360), seller.Items[0].VolumeML, "sửa món sau khi đặt không đổi đơn đã ghi")
+	assert.Equal(t, ml(360), seller.Items[0].VolumeML, "sửa loại sau khi đặt không đổi đơn đã ghi")
+	assert.Equal(t, int64(22000), seller.Items[0].UnitPrice)
 }
+
+func ptrStr(s string) *string { return &s }

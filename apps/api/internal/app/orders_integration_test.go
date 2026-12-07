@@ -45,7 +45,8 @@ type orderView struct {
 func TestMenuShowsOnlyPartnerMenuAndRecordsPageViews(t *testing.T) {
 	h := newHarness(t)
 	f := h.fixture()
-	smoothie := testdb.SeedProduct(t, h.DB, testdb.ProductOpts{Name: "Sinh tố", Price: 30000, Unavailable: true, Sort: 4})
+	smoothie := testdb.SeedProduct(t, h.DB, testdb.ProductOpts{Name: "Sinh tố", Sort: 4,
+		Variants: []testdb.VariantOpts{{Price: 30000, Unavailable: true}}})
 	testdb.ShowProduct(t, h.DB, f.PartnerID, smoothie)
 	cust, cid := h.customer()
 
@@ -59,9 +60,11 @@ func TestMenuShowsOnlyPartnerMenuAndRecordsPageViews(t *testing.T) {
 			Enabled bool `json:"enabled"`
 		} `json:"ordering"`
 		Products []struct {
-			ID        string `json:"id"`
-			Name      string `json:"name"`
-			Available bool   `json:"available"`
+			ID       string `json:"id"`
+			Name     string `json:"name"`
+			Variants []struct {
+				Available bool `json:"available"`
+			} `json:"variants"`
 		} `json:"products"`
 		MyOrders []map[string]any `json:"my_orders"`
 	}
@@ -72,7 +75,8 @@ func TestMenuShowsOnlyPartnerMenuAndRecordsPageViews(t *testing.T) {
 	assert.True(t, m.Ordering.Enabled)
 	names := map[string]bool{}
 	for _, p := range m.Products {
-		names[p.Name] = p.Available
+		require.Len(t, p.Variants, 1)
+		names[p.Name] = p.Variants[0].Available
 		assert.NotEqual(t, f.OffMenu.String(), p.ID, "món ngoài menu của quán không được hiện")
 	}
 	assert.Equal(t, map[string]bool{"Trà đá": true, "Nước suối": true, "Sinh tố": false}, names)
@@ -199,10 +203,10 @@ func TestCreateOrderRejections(t *testing.T) {
 	assert.Equal(t, "PRODUCT_UNAVAILABLE", r.ErrCode(t))
 	assert.Contains(t, string(r.Body), f.OffMenu.String())
 
-	require.Equal(t, http.StatusOK, s.do(http.MethodPatch, "/api/seller/products/"+f.Tea.String()+"/availability", map[string]bool{"available": false}, nil).Code)
+	require.Equal(t, http.StatusOK, s.do(http.MethodPatch, "/api/seller/products/"+f.Tea.String()+"/variants/cold/availability", map[string]bool{"available": false}, nil).Code)
 	r, _ = cust.placeOrder(f.Token, orderBody(line(f.Tea, 1)))
 	assert.Equal(t, "PRODUCT_UNAVAILABLE", r.ErrCode(t))
-	s.do(http.MethodPatch, "/api/seller/products/"+f.Tea.String()+"/availability", map[string]bool{"available": true}, nil)
+	s.do(http.MethodPatch, "/api/seller/products/"+f.Tea.String()+"/variants/cold/availability", map[string]bool{"available": true}, nil)
 
 	require.Equal(t, http.StatusOK, s.do(http.MethodPut, "/api/seller/settings", map[string]bool{"accepting_orders": false}, nil).Code)
 	r, _ = cust.placeOrder(f.Token, orderBody(line(f.Tea, 1)))

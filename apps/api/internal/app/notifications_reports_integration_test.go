@@ -55,7 +55,7 @@ func TestOutboxClaimSoftLockAndAck(t *testing.T) {
 	require.NoError(t, json.Unmarshal(first.Notifications[0].Payload, &payload))
 	assert.Equal(t, "Quán test", payload["partner_name"])
 	assert.Contains(t, payload["seller_url"], "http://sidecup.test/seller/orders/")
-	assert.Equal(t, "1 Trà đá (lạnh)", payload["items_summary"], "món mới đặt ghi loại món")
+	assert.Equal(t, "1 Trà đá (lạnh, 500ml)", payload["items_summary"], "món mới đặt ghi loại món")
 
 	var empty pending
 	n.get("/internal/notifications/pending").JSON(t, &empty)

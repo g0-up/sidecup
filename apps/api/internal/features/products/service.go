@@ -13,12 +13,15 @@ import (
 	"sidecup/api/internal/platform/db"
 )
 
-// MenuBroadcaster: món hoặc menu của món đổi thì mọi trang menu đang mở cần biết.
+// MenuBroadcaster: món, loại hoặc menu của món đổi thì mọi trang menu đang mở cần biết.
 type MenuBroadcaster interface {
 	BroadcastAll(ctx context.Context)
 }
 
-var errNotFound = apperr.NotFound("PRODUCT_NOT_FOUND", "Không tìm thấy món")
+var (
+	errNotFound        = apperr.NotFound("PRODUCT_NOT_FOUND", "Không tìm thấy món")
+	errVariantNotFound = apperr.NotFound("VARIANT_NOT_FOUND", "Món chưa có loại này")
+)
 
 const (
 	minVolumeML = 1
@@ -47,46 +50,25 @@ func (s *Service) List(ctx context.Context) ([]View, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Món ghép của mỗi món lấy từ danh sách vừa đọc: nhóm → các món trong nhóm.
-	groups := map[uuid.UUID][]uuid.UUID{}
-	for _, p := range ps {
-		if p.GroupID != nil {
-			groups[*p.GroupID] = append(groups[*p.GroupID], p.ID)
-		}
+	variants, err := variantsByProduct(ctx, s.db)
+	if err != nil {
+		return nil, err
 	}
 	out := make([]View, len(ps))
 	for i, p := range ps {
-		var paired *uuid.UUID
-		if p.GroupID != nil {
-			for _, id := range groups[*p.GroupID] {
-				if id != p.ID {
-					paired = &id
-				}
-			}
-		}
-		out[i] = ToView(p, menus[p.ID], cats[p.ID], paired)
+		out[i] = ToView(p, menus[p.ID], cats[p.ID], variants[p.ID])
 	}
 	return out, nil
 }
 
+// Create tạo món chưa có loại nào; khách chỉ thấy món sau khi thêm ít nhất một loại.
 func (s *Service) Create(ctx context.Context, req UpsertReq) (View, error) {
-	// Đặt id trước để kiểm tra ghép món (không ghép với chính nó) trước khi INSERT.
-	p := Product{ID: uuid.New(), Available: true}
+	var p Product
 	if err := apply(&p, req); err != nil {
 		return View{}, err
 	}
 	var view View
 	err := db.WithTx(ctx, s.db, func(tx *gorm.DB) error {
-		var plan pairPlan
-		if req.PairedProductID.Set && req.PairedProductID.ID != nil {
-			rows, err := lockPair(ctx, tx, p.ID, req.PairedProductID)
-			if err != nil {
-				return err
-			}
-			if plan, err = planPair(rows, p.ID, p.Temperature, req.PairedProductID); err != nil {
-				return err
-			}
-		}
 		if err := tx.WithContext(ctx).Create(&p).Error; err != nil {
 			return err
 		}
@@ -94,9 +76,6 @@ func (s *Service) Create(ctx context.Context, req UpsertReq) (View, error) {
 			return err
 		}
 		var err error
-		if p.GroupID, err = joinPair(ctx, tx, p.ID, plan); err != nil {
-			return err
-		}
 		view, err = s.view(ctx, tx, p)
 		return err
 	})
@@ -110,14 +89,6 @@ func (s *Service) Create(ctx context.Context, req UpsertReq) (View, error) {
 func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpsertReq) (View, error) {
 	var view View
 	err := db.WithTx(ctx, s.db, func(tx *gorm.DB) error {
-		// Khoá món, món ghép mới và món đang ghép trước mọi lệnh ghi (xem lockPairRows).
-		rows, err := lockPair(ctx, tx, id, req.PairedProductID)
-		if err != nil {
-			return err
-		}
-		if _, ok := rows[id]; !ok {
-			return errNotFound
-		}
 		p, err := s.get(ctx, tx, id)
 		if err != nil {
 			return err
@@ -125,25 +96,13 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpsertReq) (View
 		if err := apply(&p, req); err != nil {
 			return err
 		}
-		plan, err := planPair(rows, p.ID, p.Temperature, req.PairedProductID)
-		if err != nil {
-			return err
-		}
-		if err := releasePair(ctx, tx, plan); err != nil {
-			return err
-		}
 		err = tx.WithContext(ctx).Model(&p).Updates(map[string]any{
-			"name": p.Name, "price": p.Price, "image_url": p.ImageURL, "has_sweet": p.HasSweet,
-			"has_ice": p.HasIce, "available": p.Available, "sort": p.Sort,
-			"temperature": p.Temperature, "volume_ml": p.VolumeML,
+			"name": p.Name, "image_url": p.ImageURL, "has_sweet": p.HasSweet, "sort": p.Sort,
 		}).Error
 		if err != nil {
 			return err
 		}
 		if err := s.syncLinks(ctx, tx, p.ID, req); err != nil {
-			return err
-		}
-		if p.GroupID, err = joinPair(ctx, tx, p.ID, plan); err != nil {
 			return err
 		}
 		view, err = s.view(ctx, tx, p)
@@ -152,9 +111,104 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpsertReq) (View
 	if err != nil {
 		return View{}, err
 	}
-	// Món ghép đổi cùng transaction nên một lần broadcast đủ cho cả hai món.
 	s.menu.BroadcastAll(ctx)
 	return view, nil
+}
+
+// PutVariant thêm (created = true) hoặc sửa một loại của món.
+func (s *Service) PutVariant(ctx context.Context, id uuid.UUID, temperature string, req VariantReq) (View, bool, error) {
+	if err := checkTemperature(temperature); err != nil {
+		return View{}, false, err
+	}
+	if req.VolumeML == nil || *req.VolumeML < minVolumeML || *req.VolumeML > maxVolumeML {
+		return View{}, false, apperr.Field("volume_ml", "Dung tích từ 1 đến 5000 ml")
+	}
+	var (
+		view    View
+		created bool
+	)
+	err := db.WithTx(ctx, s.db, func(tx *gorm.DB) error {
+		p, err := s.get(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		// Loại nóng không có đá: ép thay vì báo lỗi, form web không hiện ô đá cho loại nóng.
+		v := Variant{ProductID: id, Temperature: temperature, VolumeML: req.VolumeML, Price: req.Price,
+			HasIce: req.HasIce && temperature == TemperatureCold}
+		if created, err = upsertVariant(ctx, tx, v, req.Available); err != nil {
+			return err
+		}
+		// Loại vừa thêm (lại) bắt đầu từ giá Bảng giá: bỏ giá riêng còn sót, ví dụ do một tab menu cũ lưu lại
+		// sau khi loại đã bị bỏ.
+		if created {
+			if err := clearMenuPrices(ctx, tx, id, temperature); err != nil {
+				return err
+			}
+		}
+		view, err = s.view(ctx, tx, p)
+		return err
+	})
+	if err != nil {
+		return View{}, false, err
+	}
+	s.menu.BroadcastAll(ctx)
+	return view, created, nil
+}
+
+// SetVariantAvailability là thao tác nóng giờ trưa: một cột của một loại, không đụng phần còn lại.
+func (s *Service) SetVariantAvailability(ctx context.Context, id uuid.UUID, temperature string, available bool) (View, error) {
+	return s.changeVariant(ctx, id, temperature, func(tx *gorm.DB) (int64, error) {
+		res := tx.WithContext(ctx).Model(&Variant{}).Where("product_id = ? AND temperature = ?", id, temperature).
+			Update("available", available)
+		return res.RowsAffected, res.Error
+	})
+}
+
+// DeleteVariant bỏ một loại và giá riêng của loại đó ở mọi menu.
+func (s *Service) DeleteVariant(ctx context.Context, id uuid.UUID, temperature string) (View, error) {
+	return s.changeVariant(ctx, id, temperature, func(tx *gorm.DB) (int64, error) {
+		res := tx.WithContext(ctx).Where("product_id = ? AND temperature = ?", id, temperature).Delete(&Variant{})
+		if res.Error != nil || res.RowsAffected == 0 {
+			return res.RowsAffected, res.Error
+		}
+		return res.RowsAffected, clearMenuPrices(ctx, tx, id, temperature)
+	})
+}
+
+// changeVariant chạy một thay đổi trên loại có sẵn; không có dòng nào đổi thì báo không tìm thấy loại.
+func (s *Service) changeVariant(ctx context.Context, id uuid.UUID, temperature string,
+	change func(tx *gorm.DB) (int64, error)) (View, error) {
+	if err := checkTemperature(temperature); err != nil {
+		return View{}, err
+	}
+	var view View
+	err := db.WithTx(ctx, s.db, func(tx *gorm.DB) error {
+		p, err := s.get(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		n, err := change(tx)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return errVariantNotFound
+		}
+		view, err = s.view(ctx, tx, p)
+		return err
+	})
+	if err != nil {
+		return View{}, err
+	}
+	s.menu.BroadcastAll(ctx)
+	return view, nil
+}
+
+func checkTemperature(t string) error {
+	if t != TemperatureCold && t != TemperatureHot {
+		return errVariantNotFound
+	}
+	return nil
 }
 
 // syncLinks đồng bộ menu và danh mục của món theo các trường request có gửi (nil = giữ nguyên).
@@ -192,7 +246,7 @@ func (s *Service) syncLinks(ctx context.Context, tx *gorm.DB, productID uuid.UUI
 	return nil
 }
 
-// view dựng view của một món kèm menu, danh mục và món ghép hiện tại.
+// view dựng view của một món kèm menu, danh mục và các loại hiện tại.
 func (s *Service) view(ctx context.Context, tx *gorm.DB, p Product) (View, error) {
 	menus, err := menusByProduct(ctx, tx, p.ID)
 	if err != nil {
@@ -202,13 +256,11 @@ func (s *Service) view(ctx context.Context, tx *gorm.DB, p Product) (View, error
 	if err != nil {
 		return View{}, err
 	}
-	var paired *uuid.UUID
-	if p.GroupID != nil {
-		if paired, err = partnerOf(ctx, tx, *p.GroupID, p.ID); err != nil {
-			return View{}, err
-		}
+	variants, err := variantsByProduct(ctx, tx, p.ID)
+	if err != nil {
+		return View{}, err
 	}
-	return ToView(p, menus[p.ID], cats[p.ID], paired), nil
+	return ToView(p, menus[p.ID], cats[p.ID], variants[p.ID]), nil
 }
 
 func dedupe(ids []uuid.UUID) []uuid.UUID {
@@ -221,24 +273,6 @@ func dedupe(ids []uuid.UUID) []uuid.UUID {
 		}
 	}
 	return out
-}
-
-// SetAvailability là thao tác nóng giờ trưa: một cột, không đụng phần còn lại.
-func (s *Service) SetAvailability(ctx context.Context, id uuid.UUID, available bool) (View, error) {
-	p, err := s.get(ctx, s.db, id)
-	if err != nil {
-		return View{}, err
-	}
-	if err := s.db.WithContext(ctx).Model(&p).Update("available", available).Error; err != nil {
-		return View{}, err
-	}
-	p.Available = available
-	view, err := s.view(ctx, s.db, p)
-	if err != nil {
-		return View{}, err
-	}
-	s.menu.BroadcastAll(ctx)
-	return view, nil
 }
 
 func (s *Service) get(ctx context.Context, tx *gorm.DB, id uuid.UUID) (Product, error) {
@@ -266,27 +300,9 @@ func apply(p *Product, req UpsertReq) error {
 			image = &v
 		}
 	}
-	temperature := req.Temperature
-	if temperature == "" {
-		temperature = TemperatureCold
-	}
-	if temperature != TemperatureHot && temperature != TemperatureCold {
-		return apperr.Field("temperature", "Loại món không hợp lệ")
-	}
-	if req.VolumeML != nil && (*req.VolumeML < minVolumeML || *req.VolumeML > maxVolumeML) {
-		return apperr.Field("volume_ml", "Dung tích từ 1 đến 5000 ml")
-	}
 	p.Name = name
-	p.Price = req.Price
 	p.ImageURL = image
 	p.HasSweet = req.HasSweet
-	// Món nóng không có đá: ép thay vì báo lỗi, form web đã khoá ô "Có đá".
-	p.HasIce = req.HasIce && temperature != TemperatureHot
-	p.Temperature = temperature
-	p.VolumeML = req.VolumeML
 	p.Sort = req.Sort
-	if req.Available != nil {
-		p.Available = *req.Available
-	}
 	return nil
 }

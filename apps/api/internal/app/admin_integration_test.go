@@ -55,21 +55,25 @@ func TestProductsAndPartnersCRUD(t *testing.T) {
 	h := newHarness(t)
 	s := h.seller()
 
-	r := s.post("/api/seller/products", map[string]any{"name": "Trà đá", "price": 15000, "has_sweet": true, "has_ice": true, "sort": 1})
+	r := s.post("/api/seller/products", map[string]any{"name": "Trà đá", "has_sweet": true, "sort": 1})
 	require.Equal(t, http.StatusCreated, r.Code, string(r.Body))
 	var tea struct {
-		ID        string `json:"id"`
-		Available bool   `json:"available"`
+		ID       string           `json:"id"`
+		Variants []map[string]any `json:"variants"`
 	}
 	r.JSON(t, &tea)
-	assert.True(t, tea.Available)
+	assert.Empty(t, tea.Variants, "món mới chưa có loại nào")
 
-	r = s.post("/api/seller/products", map[string]any{"name": " ", "price": -1})
+	r = s.post("/api/seller/products", map[string]any{"name": " "})
 	assert.Equal(t, http.StatusUnprocessableEntity, r.Code)
 
-	r = s.do(http.MethodPatch, "/api/seller/products/"+tea.ID+"/availability", map[string]bool{"available": false}, nil)
+	r = s.put("/api/seller/products/"+tea.ID+"/variants/cold", map[string]any{"volume_ml": 500, "price": 15000, "has_ice": true})
+	require.Equal(t, http.StatusCreated, r.Code, string(r.Body))
+	r = s.do(http.MethodPatch, "/api/seller/products/"+tea.ID+"/variants/cold/availability", map[string]bool{"available": false}, nil)
 	require.Equal(t, http.StatusOK, r.Code)
-	assert.Equal(t, false, r.Map(t)["available"])
+	r.JSON(t, &tea)
+	require.Len(t, tea.Variants, 1)
+	assert.Equal(t, false, tea.Variants[0]["available"])
 
 	menuA := testdb.SeedMenu(t, h.DB, "Menu trưa")
 	menuB := testdb.SeedMenu(t, h.DB, "Menu tối")
@@ -292,7 +296,7 @@ func TestProductImageUpload(t *testing.T) {
 	assert.Equal(t, "image/webp", store.puts[0].contentType)
 	assert.Equal(t, "https://img.sidecup.test/"+store.puts[0].key, out.URL)
 
-	r = s.post("/api/seller/products", map[string]any{"name": "Trà đào", "price": 25000, "image_url": out.URL})
+	r = s.post("/api/seller/products", map[string]any{"name": "Trà đào", "image_url": out.URL})
 	require.Equal(t, http.StatusCreated, r.Code, string(r.Body))
 	assert.Equal(t, out.URL, r.Map(t)["image_url"])
 

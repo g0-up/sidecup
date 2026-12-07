@@ -28,7 +28,13 @@ type Table struct {
 	QR       qrcodes.QRCode
 	Partner  partners.Partner
 	Settings settings.Settings
-	Products []products.Product // món trong menu của quán, giá đã áp giá menu, sắp theo sort
+	Products []MenuProduct // món có ít nhất một loại trong menu của quán, sắp theo sort, tên
+}
+
+// MenuProduct là một món trong menu của quán với các loại (lạnh trước nóng), giá đã áp giá riêng của menu.
+type MenuProduct struct {
+	products.Product
+	Variants []products.Variant
 }
 
 // LoadQR trả lỗi 404 khi token không tồn tại; caller tự quyết xử lý QR đã thu hồi.
@@ -61,17 +67,41 @@ func LoadTable(ctx context.Context, tx *gorm.DB, qr qrcodes.QRCode) (Table, erro
 	return t, nil
 }
 
-// VisibleProducts trả món trong menu của quán; Price là giá riêng của menu nếu có, không thì giá gốc.
-func VisibleProducts(ctx context.Context, tx *gorm.DB, partnerID uuid.UUID) ([]products.Product, error) {
-	ps := []products.Product{}
-	err := tx.WithContext(ctx).Table("products AS p").
-		Select(`p.id, p.name, COALESCE(mi.price, p.price) AS price, p.image_url, p.has_sweet, p.has_ice, p.available,
-			p.temperature, p.volume_ml, p.group_id, p.sort, p.created_at, p.updated_at`).
+// VisibleProducts trả món trong menu của quán có ít nhất một loại. Giá mỗi loại là giá riêng của menu
+// cho loại đó nếu có, không thì giá gốc của loại. Hai câu truy vấn, không N+1.
+func VisibleProducts(ctx context.Context, tx *gorm.DB, partnerID uuid.UUID) ([]MenuProduct, error) {
+	tx = tx.WithContext(ctx)
+	var ps []products.Product
+	err := tx.Table("products AS p").Select("p.*").
 		Joins("JOIN menu_items mi ON mi.product_id = p.id").
 		Joins("JOIN partners pa ON pa.menu_id = mi.menu_id").
 		Where("pa.id = ?", partnerID).
 		Order("p.sort, p.name").Scan(&ps).Error
-	return ps, err
+	if err != nil {
+		return nil, err
+	}
+	var vs []products.Variant
+	err = tx.Table("product_variants AS v").
+		Select(`v.product_id, v.temperature, v.volume_ml, v.available, v.has_ice, v.created_at, v.updated_at,
+			COALESCE(CASE v.temperature WHEN 'cold' THEN mi.cold_price ELSE mi.hot_price END, v.price) AS price`).
+		Joins("JOIN menu_items mi ON mi.product_id = v.product_id").
+		Joins("JOIN partners pa ON pa.menu_id = mi.menu_id").
+		Where("pa.id = ?", partnerID).
+		Order("v.product_id, v.temperature").Scan(&vs).Error
+	if err != nil {
+		return nil, err
+	}
+	byProduct := map[uuid.UUID][]products.Variant{}
+	for _, v := range vs {
+		byProduct[v.ProductID] = append(byProduct[v.ProductID], v)
+	}
+	out := make([]MenuProduct, 0, len(ps))
+	for _, p := range ps {
+		if variants := byProduct[p.ID]; len(variants) > 0 {
+			out = append(out, MenuProduct{Product: p, Variants: variants})
+		}
+	}
+	return out, nil
 }
 
 type categoryLink struct {

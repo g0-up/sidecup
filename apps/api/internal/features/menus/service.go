@@ -131,7 +131,7 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
-// Duplicate tạo menu mới cùng món và giá riêng với menu nguồn; không quán nào được gán vào bản sao.
+// Duplicate tạo menu mới cùng món và giá riêng (cả hai loại) với menu nguồn; không quán nào được gán vào bản sao.
 func (s *Service) Duplicate(ctx context.Context, id uuid.UUID, req DuplicateReq) (Detail, error) {
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
@@ -207,18 +207,21 @@ func normalize(req UpsertReq) (string, []Item, error) {
 	idx := map[uuid.UUID]int{}
 	items := make([]Item, 0, len(req.Items))
 	for _, it := range req.Items {
-		if it.Price != nil && (*it.Price < 0 || *it.Price > maxPrice) {
+		if !validPrice(it.ColdPrice) || !validPrice(it.HotPrice) {
 			return "", nil, apperr.Field("items", "Giá phải từ 0 đến 10.000.000")
 		}
+		item := Item{ProductID: it.ProductID, ColdPrice: it.ColdPrice, HotPrice: it.HotPrice}
 		if i, ok := idx[it.ProductID]; ok {
-			items[i].Price = it.Price
+			items[i] = item
 			continue
 		}
 		idx[it.ProductID] = len(items)
-		items = append(items, Item{ProductID: it.ProductID, Price: it.Price})
+		items = append(items, item)
 	}
 	return name, items, nil
 }
+
+func validPrice(p *int64) bool { return p == nil || (*p >= 0 && *p <= maxPrice) }
 
 func withMenu(items []Item, menuID uuid.UUID) []Item {
 	for i := range items {

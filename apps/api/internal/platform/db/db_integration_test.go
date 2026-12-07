@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -40,7 +41,7 @@ func TestMigrateRoundTrip(t *testing.T) {
 	require.NoError(t, db.Migrate(url, db.Up))
 	v, _, err = db.Version(url)
 	require.NoError(t, err)
-	assert.Equal(t, uint(9), v)
+	assert.Equal(t, uint(10), v)
 }
 
 // Chuyển món ẩn theo quán sang menu: mỗi quán vẫn hiện đúng các món như trước, tên menu không trùng.
@@ -194,36 +195,159 @@ func TestProductTemperatureMigrationKeepsProducts(t *testing.T) {
 	assert.Equal(t, "2 Trà đá (ít ngọt, không đá)", o.Items.Summary())
 }
 
-// Một nhóm có tối đa một món mỗi loại; món không ghép (group_id NULL) không bao giờ đụng nhau.
-func TestProductGroupAllowsOneProductPerTemperature(t *testing.T) {
+// Gộp cặp món nóng–lạnh thành một món hai loại: món lạnh còn lại mang ảnh (thiếu thì lấy của món nóng),
+// hợp menu (kèm giá nóng riêng) và hợp danh mục; món đơn thành món một loại giữ nguyên giá, dung tích, còn/hết.
+func TestProductVariantsMigrationMergesPairs(t *testing.T) {
 	gdb := testdb.Open(t)
-	coldA := testdb.SeedProduct(t, gdb, testdb.ProductOpts{Name: "Cacao lạnh"})
-	coldB := testdb.SeedProduct(t, gdb, testdb.ProductOpts{Name: "Cacao lạnh 2"})
-	hot := testdb.SeedProduct(t, gdb, testdb.ProductOpts{Name: "Cacao nóng", Hot: true})
+	url := testdb.URL()
+	t.Cleanup(func() { require.NoError(t, db.Migrate(url, db.Up)) })
+	require.NoError(t, db.MigrateTo(url, 9))
 
-	var nulls int
-	require.NoError(t, gdb.Raw(`SELECT count(*) FROM products WHERE id IN (?, ?, ?) AND group_id IS NULL`,
-		coldA, coldB, hot).Row().Scan(&nulls))
-	assert.Equal(t, 3, nulls, "món mới tạo không ghép")
+	product := func(cols string, args ...any) string {
+		var id string
+		require.NoError(t, gdb.Raw(`INSERT INTO products `+cols+` RETURNING id`, args...).Row().Scan(&id))
+		return id
+	}
+	id := func(q string, args ...any) string {
+		var v string
+		require.NoError(t, gdb.Raw(q, args...).Row().Scan(&v))
+		return v
+	}
+	pair, soloCold, soloHot := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	cold := product(`(name, price, has_sweet, has_ice, sort, temperature, volume_ml, group_id)
+		VALUES ('Cacao', 25000, false, true, 5, 'cold', 500, ?)`, pair)
+	hot := product(`(name, price, image_url, has_sweet, has_ice, sort, temperature, volume_ml, group_id)
+		VALUES ('Cacao nóng', 22000, 'https://img.test/hot.webp', true, false, 2, 'hot', 360, ?)`, pair)
+	soda := product(`(name, price, temperature, group_id) VALUES ('Soda', 20000, 'cold', ?)`, soloCold)
+	ginger := product(`(name, price, has_ice, temperature, group_id) VALUES ('Gừng nóng', 15000, true, 'hot', ?)`, soloHot)
+	tea := product(`(name, price, available, volume_ml) VALUES ('Trà đá', 5000, false, 400)`)
 
-	group := testdb.PairProducts(t, gdb, coldA, hot)
-	err := gdb.Exec(`UPDATE products SET group_id = ? WHERE id = ?`, group, coldB).Error
+	shared := id(`INSERT INTO menus (name) VALUES ('Menu chung test') RETURNING id`)
+	hotOnly := id(`INSERT INTO menus (name) VALUES ('Menu nóng') RETURNING id`)
+	for _, it := range []struct {
+		menu, product string
+		price         any
+	}{{shared, cold, 30000}, {shared, hot, 23000}, {hotOnly, hot, 21000}, {shared, tea, 7000}, {shared, soda, nil}} {
+		require.NoError(t, gdb.Exec(`INSERT INTO menu_items (menu_id, product_id, price) VALUES (?, ?, ?)`,
+			it.menu, it.product, it.price).Error)
+	}
+	catCold := id(`INSERT INTO categories (name) VALUES ('Cacao') RETURNING id`)
+	catHot := id(`INSERT INTO categories (name) VALUES ('Đồ nóng') RETURNING id`)
+	require.NoError(t, gdb.Exec(`INSERT INTO product_categories (product_id, category_id) VALUES (?, ?), (?, ?), (?, ?)`,
+		cold, catCold, hot, catHot, hot, catCold).Error)
+
+	partnerID := id(`INSERT INTO partners (name, menu_id) VALUES ('Quán 1', ?) RETURNING id`, shared)
+	oldItems := `[{"product_id":"` + hot + `","name":"Cacao nóng","unit_price":23000,"qty":1,"sweet":"less","temperature":"hot","volume_ml":360,"line_total":23000}]`
+	require.NoError(t, gdb.Exec(`INSERT INTO orders (code, qr_token, partner_id, partner_name, table_label, items, total, status,
+		client_id, idempotency_key) VALUES ('A1', 't', ?, 'Quán 1', 'Bàn 1', ?::jsonb, 23000, 'sent', 'c', 'k')`,
+		partnerID, oldItems).Error)
+
+	require.NoError(t, db.MigrateTo(url, 10))
+
+	type productRow struct {
+		ID, Name string
+		ImageURL *string
+		HasSweet bool
+		Sort     int
+	}
+	var ps []productRow
+	require.NoError(t, gdb.Raw(`SELECT id, name, image_url, has_sweet, sort FROM products ORDER BY name`).Scan(&ps).Error)
+	img := "https://img.test/hot.webp"
+	assert.Equal(t, []productRow{
+		{ID: cold, Name: "Cacao", ImageURL: &img, HasSweet: true, Sort: 2},
+		{ID: ginger, Name: "Gừng nóng", HasSweet: true},
+		{ID: soda, Name: "Soda", HasSweet: true},
+		{ID: tea, Name: "Trà đá", HasSweet: true},
+	}, ps, "món nóng của cặp bị xoá, món lạnh mang ảnh, độ ngọt và thứ tự gộp")
+
+	type variantRow struct {
+		ProductID, Temperature string
+		VolumeML               *int
+		Price                  int64
+		Available, HasIce      bool
+	}
+	var vs []variantRow
+	require.NoError(t, gdb.Raw(`SELECT product_id, temperature, volume_ml, price, available, has_ice FROM product_variants
+		ORDER BY product_id, temperature`).Scan(&vs).Error)
+	ml := func(v int) *int { return &v }
+	want := []variantRow{
+		{cold, "cold", ml(500), 25000, true, true},
+		{cold, "hot", ml(360), 22000, true, false},
+		{soda, "cold", nil, 20000, true, true},
+		{ginger, "hot", nil, 15000, true, false},
+		{tea, "cold", ml(400), 5000, false, true},
+	}
+	sort.Slice(want, func(i, j int) bool {
+		return want[i].ProductID+want[i].Temperature < want[j].ProductID+want[j].Temperature
+	})
+	assert.Equal(t, want, vs)
+
+	type itemRow struct {
+		MenuID, ProductID   string
+		ColdPrice, HotPrice *int64
+	}
+	var items []itemRow
+	require.NoError(t, gdb.Raw(`SELECT menu_id, product_id, cold_price, hot_price FROM menu_items ORDER BY menu_id, product_id`).
+		Scan(&items).Error)
+	price := func(v int64) *int64 { return &v }
+	wantItems := []itemRow{
+		{shared, cold, price(30000), price(23000)},
+		{shared, tea, price(7000), nil},
+		{shared, soda, nil, nil},
+		{hotOnly, cold, nil, price(21000)},
+	}
+	sort.Slice(wantItems, func(i, j int) bool {
+		return wantItems[i].MenuID+wantItems[i].ProductID < wantItems[j].MenuID+wantItems[j].ProductID
+	})
+	assert.Equal(t, wantItems, items)
+
+	var cats []string
+	require.NoError(t, gdb.Raw(`SELECT category_id FROM product_categories WHERE product_id = ? ORDER BY category_id`, cold).
+		Scan(&cats).Error)
+	wantCats := []string{catCold, catHot}
+	sort.Strings(wantCats)
+	assert.Equal(t, wantCats, cats)
+
+	var o orders.Order
+	require.NoError(t, gdb.First(&o, "code = 'A1'").Error)
+	require.Len(t, o.Items, 1)
+	assert.Equal(t, hot, o.Items[0].ProductID.String(), "đơn cũ giữ id món nóng đã xoá")
+	assert.Equal(t, "1 Cacao nóng (nóng, 360ml, ít ngọt)", o.Items.Summary(), "đơn cũ in như trước khi gộp")
+
+	// Lùi rồi lên lại không lỗi; lùi giữ một loại mỗi món (lạnh trước).
+	require.NoError(t, db.MigrateTo(url, 9))
+	var back struct {
+		Price       int64
+		Temperature string
+		Available   bool
+	}
+	require.NoError(t, gdb.Raw(`SELECT price, temperature, available FROM products WHERE id = ?`, cold).
+		Row().Scan(&back.Price, &back.Temperature, &back.Available))
+	assert.Equal(t, int64(25000), back.Price)
+	assert.Equal(t, "cold", back.Temperature)
+	require.NoError(t, db.MigrateTo(url, 10))
+}
+
+// Loại nóng không bao giờ có đá; mỗi món tối đa một loại mỗi nhiệt độ.
+func TestProductVariantConstraints(t *testing.T) {
+	gdb := testdb.Open(t)
+	p := testdb.SeedProduct(t, gdb, testdb.ProductOpts{Name: "Cacao", NoVariants: true})
+	err := gdb.Exec(`INSERT INTO product_variants (product_id, temperature, price, has_ice) VALUES (?, 'hot', 1, true)`, p).Error
 	var pgErr *pgconn.PgError
 	require.ErrorAs(t, err, &pgErr)
-	assert.Equal(t, "23505", pgErr.Code)
-	assert.Equal(t, "products_group_temperature_key", pgErr.ConstraintName)
+	assert.Equal(t, "23514", pgErr.Code)
 
-	// Món lạnh thứ hai vẫn ghép được ở nhóm khác: ràng buộc chỉ tính trong từng nhóm.
-	hot2 := testdb.SeedProduct(t, gdb, testdb.ProductOpts{Name: "Trà gừng nóng", Hot: true})
-	other := testdb.PairProducts(t, gdb, coldB, hot2)
-	assert.NotEqual(t, group, other)
+	testdb.SeedVariant(t, gdb, p, testdb.VariantOpts{})
+	err = gdb.Exec(`INSERT INTO product_variants (product_id, temperature, price) VALUES (?, 'cold', 1)`, p).Error
+	require.ErrorAs(t, err, &pgErr)
+	assert.Equal(t, "23505", pgErr.Code)
 }
 
 // TestModelsMatchSchema bắt lệch giữa struct GORM và migration (không dùng AutoMigrate).
 func TestModelsMatchSchema(t *testing.T) {
 	gdb := testdb.Open(t)
 	models := []any{
-		&partners.Partner{}, &menus.Menu{}, &menus.Item{}, &products.Product{}, &qrcodes.QRCode{},
+		&partners.Partner{}, &menus.Menu{}, &menus.Item{}, &products.Product{}, &products.Variant{}, &qrcodes.QRCode{},
 		&categories.Category{}, &categories.ProductCategory{},
 		&orders.Order{}, &orders.Event{}, &reports.Adjustment{}, &menu.PageView{},
 		&settings.Settings{}, &notifications.Outbox{}, &notifications.Heartbeat{}, &zalo.Account{},

@@ -126,11 +126,13 @@ func (s *Service) Create(ctx context.Context, token, clientID, idemKey string, r
 		if err := menu.OrderingGate(table.Partner, table.Settings, now, s.clock.Location()).Err(); err != nil {
 			return err
 		}
-		catalog := make(map[uuid.UUID]Priced, len(table.Products))
+		catalog := make(Catalog, len(table.Products))
 		for _, p := range table.Products {
-			catalog[p.ID] = Priced{
-				ID: p.ID, Name: p.Name, Price: p.Price, HasSweet: p.HasSweet, HasIce: p.HasIce, Available: p.Available,
-				Temperature: p.Temperature, VolumeML: p.VolumeML,
+			for _, v := range p.Variants {
+				catalog.Add(Priced{
+					ProductID: p.ID, Name: p.Name, Temperature: v.Temperature, VolumeML: v.VolumeML, Price: v.Price,
+					HasSweet: p.HasSweet, HasIce: v.HasIce, Available: v.Available,
+				})
 			}
 		}
 		items, total, err := MergeLines(req.Items, catalog)

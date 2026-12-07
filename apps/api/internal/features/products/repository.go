@@ -120,46 +120,61 @@ func lockCategories(ctx context.Context, tx *gorm.DB, ids []uuid.UUID) (int64, e
 	return int64(len(found)), err
 }
 
-type pairRow struct {
-	ID          uuid.UUID
-	GroupID     *uuid.UUID
-	Temperature string
-}
-
-// lockPairRows khoá (FOR UPDATE) các món ids cùng món đang ghép với selfID, theo thứ tự id:
-// hai tab ghép chéo các món này thì khoá theo cùng một thứ tự, không deadlock.
-func lockPairRows(ctx context.Context, tx *gorm.DB, selfID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]pairRow, error) {
-	var rows []pairRow
-	err := tx.WithContext(ctx).Raw(`SELECT id, group_id, temperature FROM products
-		WHERE id IN ? OR (group_id IS NOT NULL AND group_id = (SELECT group_id FROM products WHERE id = ?))
-		ORDER BY id FOR UPDATE`, ids, selfID).Scan(&rows).Error
-	if err != nil {
+// variantsByProduct trả map món → các loại của món, lạnh trước nóng; ids rỗng nghĩa là mọi món.
+func variantsByProduct(ctx context.Context, tx *gorm.DB, ids ...uuid.UUID) (map[uuid.UUID][]Variant, error) {
+	var rows []Variant
+	q := tx.WithContext(ctx).Order("product_id, temperature")
+	if len(ids) > 0 {
+		q = q.Where("product_id IN ?", ids)
+	}
+	if err := q.Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	out := make(map[uuid.UUID]pairRow, len(rows))
-	for _, r := range rows {
-		out[r.ID] = r
+	out := map[uuid.UUID][]Variant{}
+	for _, v := range rows {
+		out[v.ProductID] = append(out[v.ProductID], v)
 	}
 	return out, nil
 }
 
-// clearGroup bỏ ghép mọi món trong nhóm (cả hai món của cặp).
-func clearGroup(ctx context.Context, tx *gorm.DB, group uuid.UUID) error {
-	return tx.WithContext(ctx).Exec(`UPDATE products SET group_id = NULL, updated_at = now() WHERE group_id = ?`, group).Error
+// upsertVariant thêm hoặc sửa một loại; available nil giữ nguyên (loại mới thì đang bán).
+// Trả created = true khi loại vừa được tạo.
+func upsertVariant(ctx context.Context, tx *gorm.DB, v Variant, available *bool) (bool, error) {
+	var created bool
+	err := tx.WithContext(ctx).Raw(`INSERT INTO product_variants (product_id, temperature, volume_ml, price, available, has_ice)
+		VALUES (?, ?, ?, ?, COALESCE(?, true), ?)
+		ON CONFLICT (product_id, temperature) DO UPDATE SET
+			volume_ml = EXCLUDED.volume_ml, price = EXCLUDED.price, has_ice = EXCLUDED.has_ice,
+			available = COALESCE(?, product_variants.available), updated_at = now()
+		RETURNING xmax = 0`, v.ProductID, v.Temperature, v.VolumeML, v.Price, available, v.HasIce, available).
+		Row().Scan(&created)
+	return created, err
 }
 
-// setGroup ghép các món ids vào một nhóm. Raw SQL nên tự đặt updated_at (autoUpdateTime chỉ chạy với GORM model).
-func setGroup(ctx context.Context, tx *gorm.DB, group uuid.UUID, ids []uuid.UUID) error {
-	return tx.WithContext(ctx).Exec(`UPDATE products SET group_id = ?, updated_at = now() WHERE id IN ?`, group, ids).Error
-}
-
-// partnerOf trả món còn lại trong nhóm của món id; nil khi nhóm không còn món nào khác.
-func partnerOf(ctx context.Context, tx *gorm.DB, group, id uuid.UUID) (*uuid.UUID, error) {
-	var ids []uuid.UUID
-	err := tx.WithContext(ctx).Raw(`SELECT id FROM products WHERE group_id = ? AND id <> ? LIMIT 1`, group, id).
-		Scan(&ids).Error
-	if err != nil || len(ids) == 0 {
-		return nil, err
+// clearMenuPrices bỏ giá riêng của một loại ở mọi menu có món, để loại thêm lại sau bắt đầu từ giá gốc.
+// Khoá menu theo thứ tự id như syncMenus; menu nào đổi giá thì đổi updated_at để trang sửa menu đang mở
+// dựng lại thay vì lưu đè giá cũ.
+func clearMenuPrices(ctx context.Context, tx *gorm.DB, productID uuid.UUID, temperature string) error {
+	tx = tx.WithContext(ctx)
+	col := "cold_price"
+	if temperature == TemperatureHot {
+		col = "hot_price"
 	}
-	return &ids[0], nil
+	var locked []uuid.UUID
+	if err := tx.Raw(`SELECT id FROM menus WHERE id IN (SELECT menu_id FROM menu_items WHERE product_id = ? AND `+col+` IS NOT NULL)
+		ORDER BY id FOR NO KEY UPDATE`, productID).Scan(&locked).Error; err != nil {
+		return err
+	}
+	if len(locked) == 0 {
+		return nil
+	}
+	var changed []uuid.UUID
+	if err := tx.Raw(`UPDATE menu_items SET `+col+` = NULL WHERE product_id = ? AND menu_id IN ? AND `+col+` IS NOT NULL
+		RETURNING menu_id`, productID, locked).Scan(&changed).Error; err != nil {
+		return err
+	}
+	if len(changed) == 0 {
+		return nil
+	}
+	return tx.Exec(`UPDATE menus SET updated_at = now() WHERE id IN ?`, changed).Error
 }

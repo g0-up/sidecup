@@ -19,57 +19,102 @@ const (
 // LineReq là một dòng khách gửi lên; giá luôn do server tra.
 type LineReq struct {
 	ProductID uuid.UUID `json:"product_id" validate:"required"`
-	Qty       int       `json:"qty" validate:"gte=1,lte=20"`
-	Sweet     *string   `json:"sweet" validate:"omitempty,oneof=less medium sweet"`
-	Ice       *string   `json:"ice" validate:"omitempty,oneof=none less normal"`
+	// Bỏ trống chỉ được khi món có đúng một loại (client cũ trước khi món có hai loại).
+	Temperature *string `json:"temperature" validate:"omitempty,oneof=cold hot"`
+	Qty         int     `json:"qty" validate:"gte=1,lte=20"`
+	Sweet       *string `json:"sweet" validate:"omitempty,oneof=less medium sweet"`
+	Ice         *string `json:"ice" validate:"omitempty,oneof=none less normal"`
 }
 
-// Priced là món trong menu của quán, giá đã áp giá menu (món ngoài menu không có trong map).
+// Priced là một loại của món trong menu của quán, giá đã áp giá menu.
 type Priced struct {
-	ID        uuid.UUID
-	Name      string
-	Price     int64
-	HasSweet  bool
-	HasIce    bool
-	Available bool
-	// Temperature, VolumeML cố định theo món nên không vào khoá gộp dòng.
+	ProductID   uuid.UUID
+	Name        string
 	Temperature string
 	VolumeML    *int
+	Price       int64
+	HasSweet    bool
+	HasIce      bool
+	Available   bool
 }
 
-// MergeLines kiểm món, gán tuỳ chọn mặc định, gộp dòng cùng (món, ngọt, đá) và tính tiền.
-// Món không có (ẩn, không tồn tại) hoặc hết được gom hết vào một lỗi PRODUCT_UNAVAILABLE.
-func MergeLines(lines []LineReq, products map[uuid.UUID]Priced) (OrderItems, int64, error) {
-	var unavailable []string
-	for _, l := range lines {
-		p, ok := products[l.ProductID]
-		if (!ok || !p.Available) && !slices.Contains(unavailable, l.ProductID.String()) {
-			unavailable = append(unavailable, l.ProductID.String())
+// Catalog là các loại món khách đặt được, theo món; mỗi món có một hoặc hai loại.
+type Catalog map[uuid.UUID]map[string]Priced
+
+// Add thêm một loại vào catalog.
+func (c Catalog) Add(p Priced) {
+	if c[p.ProductID] == nil {
+		c[p.ProductID] = map[string]Priced{}
+	}
+	c[p.ProductID][p.Temperature] = p
+}
+
+type unavailableItem struct {
+	ProductID   string  `json:"product_id"`
+	Temperature *string `json:"temperature"`
+}
+
+// MergeLines kiểm loại món, gán tuỳ chọn mặc định, gộp dòng cùng (món, loại, ngọt, đá) và tính tiền.
+// Món hoặc loại không có (ẩn, không tồn tại) hoặc hết được gom hết vào một lỗi PRODUCT_UNAVAILABLE.
+func MergeLines(lines []LineReq, catalog Catalog) (OrderItems, int64, error) {
+	fields := map[string]string{}
+	var (
+		unavailableIDs []string
+		unavailable    []unavailableItem
+	)
+	resolved := make([]Priced, len(lines))
+	for i, l := range lines {
+		variants, ok := catalog[l.ProductID]
+		var (
+			v     Priced
+			found bool
+		)
+		switch {
+		case !ok:
+		case l.Temperature != nil:
+			v, found = variants[*l.Temperature]
+		case len(variants) == 1:
+			for _, only := range variants {
+				v, found = only, true
+			}
+		default:
+			fields[fmt.Sprintf("items[%d].temperature", i)] = "Chọn loại lạnh hoặc nóng"
+			continue
 		}
+		if !found || !v.Available {
+			if !slices.Contains(unavailableIDs, l.ProductID.String()) {
+				unavailableIDs = append(unavailableIDs, l.ProductID.String())
+			}
+			unavailable = append(unavailable, unavailableItem{ProductID: l.ProductID.String(), Temperature: l.Temperature})
+			continue
+		}
+		resolved[i] = v
 	}
 	if len(unavailable) > 0 {
 		return nil, 0, apperr.Conflict("PRODUCT_UNAVAILABLE", "Có món vừa hết, vui lòng bỏ khỏi giỏ").
-			With("product_ids", unavailable)
+			With("product_ids", unavailableIDs).With("items", unavailable)
+	}
+	if len(fields) > 0 {
+		return nil, 0, apperr.Validation(fields)
 	}
 
-	fields := map[string]string{}
 	type key struct {
-		id         uuid.UUID
-		sweet, ice string
+		id                      uuid.UUID
+		temperature, sweet, ice string
 	}
 	index := map[key]int{}
 	var items OrderItems
 	for i, l := range lines {
-		p := products[l.ProductID]
-		sweet, err := option(p.HasSweet, l.Sweet, DefaultSweet)
+		v := resolved[i]
+		sweet, err := option(v.HasSweet, l.Sweet, DefaultSweet)
 		if err != nil {
 			fields[fmt.Sprintf("items[%d].sweet", i)] = "Món này không có tuỳ chọn độ ngọt"
 		}
-		ice, err := option(p.HasIce, l.Ice, DefaultIce)
+		ice, err := option(v.HasIce, l.Ice, DefaultIce)
 		if err != nil {
 			fields[fmt.Sprintf("items[%d].ice", i)] = "Món này không có tuỳ chọn đá"
 		}
-		k := key{id: p.ID, sweet: deref(sweet), ice: deref(ice)}
+		k := key{id: v.ProductID, temperature: v.Temperature, sweet: deref(sweet), ice: deref(ice)}
 		if at, ok := index[k]; ok {
 			items[at].Qty += l.Qty
 			if items[at].Qty > MaxQtyPerLine {
@@ -78,9 +123,10 @@ func MergeLines(lines []LineReq, products map[uuid.UUID]Priced) (OrderItems, int
 			continue
 		}
 		index[k] = len(items)
+		temperature := v.Temperature
 		items = append(items, OrderItem{
-			ProductID: p.ID, Name: p.Name, UnitPrice: p.Price, Qty: l.Qty, Sweet: sweet, Ice: ice,
-			Temperature: nonEmpty(p.Temperature), VolumeML: copyInt(p.VolumeML),
+			ProductID: v.ProductID, Name: v.Name, UnitPrice: v.Price, Qty: l.Qty, Sweet: sweet, Ice: ice,
+			Temperature: &temperature, VolumeML: copyInt(v.VolumeML),
 		})
 	}
 	if len(fields) > 0 {
@@ -105,13 +151,6 @@ func option(supported bool, v *string, def string) (*string, error) {
 		return &def, nil
 	}
 	return v, nil
-}
-
-func nonEmpty(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
 }
 
 func copyInt(v *int) *int {

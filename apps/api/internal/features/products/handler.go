@@ -24,7 +24,9 @@ func (h *Handler) RegisterSeller(g *gin.RouterGroup) {
 	g.POST("/products", h.create)
 	g.POST("/products/images", h.uploadImage)
 	g.PUT("/products/:id", h.update)
-	g.PATCH("/products/:id/availability", h.availability)
+	g.PUT("/products/:id/variants/:temperature", h.putVariant)
+	g.DELETE("/products/:id/variants/:temperature", h.deleteVariant)
+	g.PATCH("/products/:id/variants/:temperature/availability", h.variantAvailability)
 }
 
 func (h *Handler) list(c *gin.Context) {
@@ -69,7 +71,30 @@ func (h *Handler) update(c *gin.Context) {
 	httpx.OK(c, v)
 }
 
-func (h *Handler) availability(c *gin.Context) {
+func (h *Handler) putVariant(c *gin.Context) {
+	id, err := httpx.ParamUUID(c, "id", errNotFound.Code, errNotFound.Message)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	var req VariantReq
+	if err := httpx.BindJSON(c, &req); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	v, created, err := h.svc.PutVariant(c.Request.Context(), id, c.Param("temperature"), req)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if created {
+		httpx.Created(c, v)
+		return
+	}
+	httpx.OK(c, v)
+}
+
+func (h *Handler) variantAvailability(c *gin.Context) {
 	id, err := httpx.ParamUUID(c, "id", errNotFound.Code, errNotFound.Message)
 	if err != nil {
 		httpx.Fail(c, err)
@@ -80,7 +105,21 @@ func (h *Handler) availability(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	v, err := h.svc.SetAvailability(c.Request.Context(), id, *req.Available)
+	v, err := h.svc.SetVariantAvailability(c.Request.Context(), id, c.Param("temperature"), *req.Available)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, v)
+}
+
+func (h *Handler) deleteVariant(c *gin.Context) {
+	id, err := httpx.ParamUUID(c, "id", errNotFound.Code, errNotFound.Message)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	v, err := h.svc.DeleteVariant(c.Request.Context(), id, c.Param("temperature"))
 	if err != nil {
 		httpx.Fail(c, err)
 		return

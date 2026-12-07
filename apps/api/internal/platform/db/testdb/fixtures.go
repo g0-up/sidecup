@@ -66,22 +66,31 @@ func ShowProduct(t testing.TB, gdb *gorm.DB, partnerID, productID uuid.UUID) {
 		SELECT menu_id, ? FROM partners WHERE id = ?`, productID, partnerID).Error)
 }
 
-// SetMenuPrice đặt giá riêng của món trong menu (thêm món vào menu nếu chưa có).
-func SetMenuPrice(t testing.TB, gdb *gorm.DB, menuID, productID uuid.UUID, price int64) {
+// SetMenuPrice đặt giá riêng của một loại ("cold" hoặc "hot") trong menu (thêm món vào menu nếu chưa có).
+func SetMenuPrice(t testing.TB, gdb *gorm.DB, menuID, productID uuid.UUID, temperature string, price int64) {
 	t.Helper()
-	require.NoError(t, gdb.Exec(`INSERT INTO menu_items (menu_id, product_id, price) VALUES (?, ?, ?)
-		ON CONFLICT (menu_id, product_id) DO UPDATE SET price = EXCLUDED.price`, menuID, productID, price).Error)
+	col := map[string]string{"cold": "cold_price", "hot": "hot_price"}[temperature]
+	require.NotEmpty(t, col, "loại không hợp lệ: %q", temperature)
+	require.NoError(t, gdb.Exec(`INSERT INTO menu_items (menu_id, product_id, `+col+`) VALUES (?, ?, ?)
+		ON CONFLICT (menu_id, product_id) DO UPDATE SET `+col+` = EXCLUDED.`+col, menuID, productID, price).Error)
 }
 
 type ProductOpts struct {
-	Name        string
+	Name    string
+	NoSweet bool
+	Sort    int
+	// Variants rỗng = một loại lạnh mặc định (VariantOpts{}); NoVariants = món chưa có loại nào.
+	Variants   []VariantOpts
+	NoVariants bool
+}
+
+// VariantOpts mặc định: loại lạnh, 500 ml, giá 0, đang bán, có đá.
+type VariantOpts struct {
+	Hot         bool // loại nóng: luôn không có đá
 	Price       int64
-	NoSweet     bool
+	VolumeML    int // 0 = 500
 	NoIce       bool
 	Unavailable bool
-	Sort        int
-	Hot         bool // món nóng: luôn không có đá
-	VolumeML    *int
 }
 
 func SeedProduct(t testing.TB, gdb *gorm.DB, o ProductOpts) uuid.UUID {
@@ -89,23 +98,33 @@ func SeedProduct(t testing.TB, gdb *gorm.DB, o ProductOpts) uuid.UUID {
 	if o.Name == "" {
 		o.Name = "Trà đá"
 	}
-	temperature := "cold"
-	if o.Hot {
-		temperature = "hot"
-	}
 	var id uuid.UUID
-	require.NoError(t, gdb.Raw(`INSERT INTO products (name, price, has_sweet, has_ice, available, sort, temperature, volume_ml)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`, o.Name, o.Price, !o.NoSweet, !o.NoIce && !o.Hot, !o.Unavailable, o.Sort,
-		temperature, o.VolumeML).Row().Scan(&id))
+	require.NoError(t, gdb.Raw(`INSERT INTO products (name, has_sweet, sort) VALUES (?, ?, ?) RETURNING id`,
+		o.Name, !o.NoSweet, o.Sort).Row().Scan(&id))
+	if o.NoVariants {
+		return id
+	}
+	if len(o.Variants) == 0 {
+		o.Variants = []VariantOpts{{}}
+	}
+	for _, v := range o.Variants {
+		SeedVariant(t, gdb, id, v)
+	}
 	return id
 }
 
-// PairProducts ghép hai món thành một cặp (cùng group_id mới) và trả group_id đó.
-func PairProducts(t testing.TB, gdb *gorm.DB, a, b uuid.UUID) uuid.UUID {
+// SeedVariant thêm một loại cho món có sẵn.
+func SeedVariant(t testing.TB, gdb *gorm.DB, productID uuid.UUID, v VariantOpts) {
 	t.Helper()
-	group := uuid.New()
-	require.NoError(t, gdb.Exec(`UPDATE products SET group_id = ? WHERE id IN (?, ?)`, group, a, b).Error)
-	return group
+	temperature := "cold"
+	if v.Hot {
+		temperature = "hot"
+	}
+	if v.VolumeML == 0 {
+		v.VolumeML = 500
+	}
+	require.NoError(t, gdb.Exec(`INSERT INTO product_variants (product_id, temperature, volume_ml, price, available, has_ice)
+		VALUES (?, ?, ?, ?, ?, ?)`, productID, temperature, v.VolumeML, v.Price, !v.Unavailable, !v.NoIce && !v.Hot).Error)
 }
 
 func SeedCategory(t testing.TB, gdb *gorm.DB, name string, sort int) uuid.UUID {

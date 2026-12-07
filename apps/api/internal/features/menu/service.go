@@ -13,21 +13,14 @@ import (
 )
 
 type ProductView struct {
-	ID        uuid.UUID `json:"id"`
-	Name      string    `json:"name"`
-	Price     int64     `json:"price"`
-	ImageURL  *string   `json:"image_url"`
-	HasSweet  bool      `json:"has_sweet"`
-	HasIce    bool      `json:"has_ice"`
-	Available bool      `json:"available"`
-	// "hot" hoặc "cold"; volume_ml null = không ghi dung tích.
-	Temperature string `json:"temperature"`
-	VolumeML    *int   `json:"volume_ml"`
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	ImageURL *string   `json:"image_url"`
+	HasSweet bool      `json:"has_sweet"`
 	// Danh mục của món theo thứ tự danh mục; luôn là mảng.
 	CategoryIDs []uuid.UUID `json:"category_ids"`
-	// Hai món cùng group_id là một cặp nóng–lạnh, web hiện thành một thẻ có chọn Lạnh/Nóng;
-	// null = không ghép. Món còn lại của cặp có thể không nằm trong menu này.
-	GroupID *uuid.UUID `json:"group_id"`
+	// Các loại của món, lạnh trước nóng, giá đã áp giá menu; luôn có ít nhất một loại.
+	Variants []products.VariantView `json:"variants"`
 }
 
 // CategoryView là danh mục hiện trên thanh danh mục của trang khách.
@@ -58,7 +51,7 @@ type UpdatePayload struct {
 
 // catalogViews dựng món kèm danh mục và danh sách danh mục có ít nhất một món trong ps (theo sort, tên).
 // GET menu và menu.updated dùng chung để hai đường không lệch nhau.
-func catalogViews(ctx context.Context, tx *gorm.DB, ps []products.Product) ([]ProductView, []CategoryView, error) {
+func catalogViews(ctx context.Context, tx *gorm.DB, ps []MenuProduct) ([]ProductView, []CategoryView, error) {
 	out := make([]ProductView, len(ps))
 	cats := []CategoryView{}
 	if len(ps) == 0 {
@@ -86,10 +79,12 @@ func catalogViews(ctx context.Context, tx *gorm.DB, ps []products.Product) ([]Pr
 		if catIDs == nil {
 			catIDs = []uuid.UUID{}
 		}
+		variants := make([]products.VariantView, len(p.Variants))
+		for j, v := range p.Variants {
+			variants[j] = products.ToVariantView(v)
+		}
 		out[i] = ProductView{
-			ID: p.ID, Name: p.Name, Price: p.Price, ImageURL: p.ImageURL, HasSweet: p.HasSweet, HasIce: p.HasIce,
-			Available: p.Available, Temperature: p.Temperature, VolumeML: p.VolumeML, CategoryIDs: catIDs,
-			GroupID: p.GroupID,
+			ID: p.ID, Name: p.Name, ImageURL: p.ImageURL, HasSweet: p.HasSweet, CategoryIDs: catIDs, Variants: variants,
 		}
 	}
 	return out, cats, nil
