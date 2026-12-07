@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mẫu A · Một món hai loại</title>
+<meta name="description" content="Mẫu A: một món có loại Lạnh và Nóng trong cùng một form; khách chạm nút loại ngay trên thẻ món.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: light;
+    /* Token lấy từ apps/web/src/index.css */
+    --navy-900: #0a0d53; --navy-700: #233c65;
+    --accent-orange: #f45d29; --accent-crimson: #f2295b;
+    --background: #ffffff; --foreground: var(--navy-900);
+    --primary: var(--navy-700); --primary-foreground: #fff;
+    --secondary: #e8edf7; --muted: #f2f2f2; --muted-foreground: #555555;
+    --border: #d8d8d8; --input: #8a8a8a; --destructive: #c8102e; --success: #15803d;
+    --temp-cold: #1d4ed8; --temp-cold-bg: #eef3ff;
+    --temp-hot: #c2410c; --temp-hot-bg: #fff3ec;
+    --gradient-accent: linear-gradient(260deg, var(--accent-orange) 0%, var(--accent-crimson) 100%);
+    --radius: 3px;
+    --shadow-card: 0 0 7px 0 rgb(0 0 0 / 0.15);
+    --shadow-float: 0 5px 15px 0 rgb(0 0 0 / 0.15);
+    --duration: 180ms; --ease-out: cubic-bezier(0.2, 0, 0, 1);
+    /* Khung trang duyệt */
+    --page-bg: #eef0f4; --note-bg: #fff8e6; --note-border: #f0d48a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page-bg); color: var(--foreground);
+    font-family: "Inter Tight", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    letter-spacing: .3px; -webkit-font-smoothing: antialiased; }
+  button, input, select { font: inherit; color: inherit; letter-spacing: inherit; }
+  button { cursor: pointer; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+
+  /* ---------- Trang duyệt ---------- */
+  .page { max-width: 1240px; margin: 0 auto; padding: 20px 16px 48px; }
+  .switcher { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .switcher a { min-height: 40px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 999px;
+    border: 1px solid var(--border); background: #fff; color: var(--foreground); text-decoration: none; font-size: 14px; font-weight: 600; }
+  .switcher a[aria-current="page"] { background: var(--primary); border-color: var(--primary); color: #fff; }
+  h1 { margin: 0 0 6px; font-size: 24px; letter-spacing: -.2px; }
+  .lead { margin: 0; color: var(--muted-foreground); font-size: 15px; line-height: 1.55; max-width: 75ch; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; margin-top: 20px; }
+  @media (min-width: 1180px) { .layout { grid-template-columns: 340px minmax(0, 1fr); align-items: start; } .notes { position: sticky; top: 16px; } }
+  .notes { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 18px; font-size: 14px; line-height: 1.55; }
+  .notes h2 { font-size: 15px; margin: 18px 0 6px; } .notes h2:first-child { margin-top: 0; }
+  .notes ul, .notes ol { margin: 0; padding-left: 18px; } .notes li { margin: 3px 0; }
+  .notes code { background: var(--muted); padding: 1px 4px; border-radius: 3px; font-size: 12.5px; }
+  .taps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .tap { background: var(--secondary); border-radius: 6px; padding: 10px; }
+  .tap b { display: block; font-size: 24px; line-height: 1.1; }
+  .tap span { font-size: 12px; color: var(--muted-foreground); }
+  .callout { margin-top: 12px; background: var(--note-bg); border: 1px solid var(--note-border); border-radius: 6px; padding: 10px 12px; font-size: 13px; }
+  .devices { display: flex; flex-wrap: wrap; gap: 28px; justify-content: center; align-items: flex-start; }
+  .device { width: 360px; max-width: 100%; }
+  .device-label { display: flex; justify-content: space-between; align-items: baseline; margin: 0 4px 8px; font-weight: 700; }
+  .device-label small { font-weight: 500; color: var(--muted-foreground); font-size: 12px; }
+  .phone { position: relative; height: 740px; border: 10px solid #141414; border-radius: 38px; overflow: hidden; background: #fff; box-shadow: 0 20px 40px -18px rgb(0 0 0 / .45); }
+  .screen { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; scrollbar-width: none; }
+
+  /* ---------- Thành phần chung trong điện thoại ---------- */
+  .app-head { padding: 14px 16px 10px; border-bottom: 1px solid var(--border); }
+  .app-head .t { font-weight: 700; font-size: 17px; }
+  .app-head .s { font-size: 12.5px; color: var(--muted-foreground); margin-top: 2px; }
+  .sticky { position: sticky; top: 0; z-index: 5; background: rgb(255 255 255 / .96); backdrop-filter: blur(6px); border-bottom: 1px solid var(--border); }
+  .search { position: relative; padding: 10px 16px 6px; }
+  .search input { width: 100%; height: 44px; border: 1px solid var(--input); border-radius: var(--radius); padding: 0 40px 0 36px; font-size: 15px; background: #fff; }
+  .search input:focus { outline: 2px solid var(--primary); outline-offset: -1px; }
+  .search .ico { position: absolute; left: 28px; top: 50%; transform: translateY(-35%); color: var(--muted-foreground); font-size: 14px; pointer-events: none; }
+  .search .clear { position: absolute; right: 16px; top: 10px; width: 44px; height: 44px; border: 0; background: none; color: var(--muted-foreground); }
+  .chips { display: flex; gap: 8px; overflow-x: auto; padding: 6px 16px 10px; scrollbar-width: none; }
+  .chip { flex: none; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border); background: #fff; font-size: 14px; font-weight: 500; white-space: nowrap; transition: background var(--duration) var(--ease-out); }
+  .chip[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .chip .n { opacity: .65; margin-left: 4px; font-size: 12px; }
+  .list { list-style: none; margin: 0; padding: 0; }
+  .card { display: flex; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+  .thumb { flex: none; width: 64px; height: 64px; border-radius: 6px; display: grid; place-items: center; font-size: 26px; color: #fff; font-weight: 700; }
+  .card .body { min-width: 0; flex: 1; }
+  .card .name { font-weight: 600; font-size: 15.5px; line-height: 1.3; background: none; border: 0; padding: 0; text-align: left; min-height: 24px; }
+  .card.out { opacity: .5; }
+  .muted { color: var(--muted-foreground); font-size: 13px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .pill { min-height: 44px; padding: 4px 12px; border-radius: var(--radius); border: 1.5px solid; font-size: 13.5px; font-weight: 600; line-height: 1.2; text-align: left; display: inline-flex; align-items: center; gap: 6px; transition: transform var(--duration) var(--ease-out); }
+  .pill:active { transform: scale(.97); }
+  .pill .ml { font-weight: 500; opacity: .85; }
+  .pill.cold { color: var(--temp-cold); border-color: var(--temp-cold); background: var(--temp-cold-bg); }
+  .pill.hot { color: var(--temp-hot); border-color: var(--temp-hot); background: var(--temp-hot-bg); }
+  .pill[disabled] { color: var(--muted-foreground); border: 1.5px dashed var(--border); background: #fff; text-decoration: line-through; cursor: default; }
+  .empty { padding: 32px 16px; text-align: center; color: var(--muted-foreground); font-size: 14px; }
+  .linkbtn { border: 0; background: none; color: var(--primary); font-weight: 600; text-decoration: underline; min-height: 44px; padding: 0 4px; }
+  .spacer { flex: 1; min-height: 80px; }
+
+  .cartbar { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 8; min-height: 52px; border: 0; border-radius: 999px; background: var(--gradient-accent); color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; box-shadow: var(--shadow-float); }
+  .cartbar[hidden] { display: none; }
+  .toast { position: absolute; left: 12px; right: 12px; top: 12px; z-index: 20; background: var(--navy-900); color: #fff; border-radius: 8px; padding: 12px 14px; font-size: 13.5px; box-shadow: var(--shadow-float); opacity: 0; transform: translateY(-8px); pointer-events: none; transition: opacity var(--duration), transform var(--duration) var(--ease-out); }
+  .toast.show { opacity: 1; transform: none; }
+
+  .backdrop { position: absolute; inset: 0; z-index: 10; background: rgb(10 13 83 / .45); opacity: 0; pointer-events: none; transition: opacity var(--duration); }
+  .backdrop.show { opacity: 1; pointer-events: auto; }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 11; max-height: 88%; overflow-y: auto; background: #fff; border-radius: 14px 14px 0 0; padding: 8px 16px 16px; transform: translateY(100%); transition: transform 260ms var(--ease-out); scrollbar-width: none; }
+  .sheet.show { transform: none; }
+  .grab { width: 40px; height: 4px; border-radius: 4px; background: var(--border); margin: 0 auto 10px; }
+  .sheet h3 { margin: 0; font-size: 19px; }
+  .sheet .sub { margin-top: 4px; font-size: 14px; }
+  .group { margin-top: 16px; }
+  .group > .lbl { font-size: 13px; font-weight: 600; color: var(--muted-foreground); margin-bottom: 6px; }
+  .opts { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+  .opt { min-height: 48px; border: 1px solid var(--input); border-radius: var(--radius); background: #fff; font-weight: 500; font-size: 14px; line-height: 1.2; padding: 4px 6px; }
+  .opt[aria-pressed="true"] { border-width: 2px; font-weight: 700; color: var(--tone, var(--primary)); background: var(--tone-bg, var(--secondary)); border-color: var(--tone, var(--primary)); }
+  .opt[disabled] { border-style: dashed; color: var(--muted-foreground); text-decoration: line-through; background: #fff; }
+  .opt small { display: block; font-weight: 500; font-size: 12px; margin-top: 2px; }
+  .tone-cold { --tone: var(--temp-cold); --tone-bg: var(--temp-cold-bg); }
+  .tone-hot { --tone: var(--temp-hot); --tone-bg: var(--temp-hot-bg); }
+  .row-between { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .stepper { display: inline-flex; align-items: center; border: 1px solid var(--input); border-radius: var(--radius); }
+  .stepper button { width: 44px; height: 44px; border: 0; background: none; font-size: 20px; }
+  .stepper span { min-width: 28px; text-align: center; font-weight: 700; }
+  .btn { min-height: 48px; border-radius: 999px; border: 0; padding: 0 20px; font-weight: 700; background: var(--primary); color: #fff; width: 100%; }
+  .btn.ghost { background: #fff; color: var(--primary); border: 1px solid var(--input); }
+  .btn.accent { background: var(--gradient-accent); }
+  .cart-line { padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+  .t-cold { color: var(--temp-cold); font-weight: 600; } .t-hot { color: var(--temp-hot); font-weight: 600; }
+
+  /* ---------- Màn người bán ---------- */
+  .seller-tabs { display: flex; border-bottom: 1px solid var(--border); }
+  .seller-tabs button { flex: 1; min-height: 46px; border: 0; background: none; font-weight: 600; font-size: 14px; color: var(--muted-foreground); border-bottom: 2px solid transparent; }
+  .seller-tabs button[aria-selected="true"] { color: var(--foreground); border-bottom-color: var(--primary); }
+  .s-row { padding: 12px 16px; border-bottom: 1px solid var(--border); }
+  .s-row .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .s-row .nm { font-weight: 600; }
+  .vline { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-size: 13.5px; }
+  .vline .lab { flex: 1; }
+  .switch { position: relative; flex: none; width: 46px; height: 28px; border-radius: 999px; border: 0; background: #b9b9b9; transition: background var(--duration); padding: 0; }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform var(--duration) var(--ease-out); box-shadow: 0 1px 2px rgb(0 0 0 / .25); }
+  .switch[aria-checked="true"] { background: var(--success); }
+  .switch[aria-checked="true"]::after { transform: translateX(18px); }
+  .switch-wrap { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 12.5px; }
+  .form { padding: 12px 16px 24px; display: grid; gap: 14px; }
+  .field label, .field .lbl { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  .field input[type="text"], .field input[type="number"], .field select { width: 100%; height: 44px; border: 1px solid var(--input); border-radius: var(--radius); padding: 0 10px; font-size: 15px; background: #fff; }
+  .field .hint { font-size: 12px; color: var(--muted-foreground); margin-top: 4px; }
+  .check-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .typebox { border: 1.5px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+  .typebox.on.cold { border-color: var(--temp-cold); background: var(--temp-cold-bg); }
+  .typebox.on.hot { border-color: var(--temp-hot); background: var(--temp-hot-bg); }
+  .typebox .head { display: flex; align-items: center; justify-content: space-between; min-height: 44px; font-weight: 700; }
+  .typebox .grid2 { display: grid; grid-template-columns: 1fr 1.3fr; gap: 10px; margin-top: 6px; }
+  .typebox .off { font-size: 13px; color: var(--muted-foreground); }
+  .inline-check { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; }
+  .inline-check input { width: 20px; height: 20px; }
+  .err { color: var(--destructive); font-size: 13px; font-weight: 600; }
+  .fab { margin: 12px 16px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <nav class="switcher" aria-label="Các mẫu thiết kế">
+    <a href="drink-a-one-form-two-types.html" aria-current="page">Mẫu A · Một form hai loại</a>
+    <a href="drink-b-temperature-first.html">Mẫu B · Chọn Nóng/Lạnh trước</a>
+    <a href="drink-c-category-steppers.html">Mẫu C · Danh mục trước, cộng ly trên thẻ</a>
+  </nav>
+  <h1>Mẫu A · Một món, hai loại trong cùng một form</h1>
+  <p class="lead">Người bán tạo <b>một món</b> và tích loại Lạnh/Nóng ngay trong form, mỗi loại có ml, giá, công tắc hết món riêng. Khách thấy một thẻ cho mỗi món, chạm thẳng vào nút loại muốn uống, rồi bấm Thêm.</p>
+
+  <div class="layout">
+    <aside class="notes">
+      <h2>Thao tác</h2>
+      <div class="taps">
+        <div class="tap"><b>2</b><span>chạm cho 1 ly (nút loại → Thêm)</span></div>
+        <div class="tap"><b>1</b><span>form cho 1 món có cả nóng và lạnh</span></div>
+      </div>
+      <h2>Người bán</h2>
+      <ol>
+        <li>Bấm <b>+ Thêm món</b>, nhập tên, ảnh, danh mục.</li>
+        <li>Phần <b>Loại phục vụ</b>: bật Lạnh và/hoặc Nóng, mỗi loại nhập ml và giá.</li>
+        <li>Danh sách món có công tắc <b>Đang bán/Hết</b> cho từng loại.</li>
+      </ol>
+      <h2>Khách</h2>
+      <ul>
+        <li>Chip danh mục <b>lọc</b> danh sách. Ô tìm chỉ tìm trong danh mục đang chọn, nếu không thấy thì gợi ý tìm trong tất cả.</li>
+        <li>Thẻ có sẵn nút <span class="t-cold">❄️ Lạnh 500ml · 29k</span> và <span class="t-hot">🔥 Nóng 250ml · 25k</span>. Chạm nút nào thì mở sheet đã chọn đúng loại đó.</li>
+        <li>Không chọn sẵn loại nào thay khách, nên khách không bỏ qua bước chọn loại.</li>
+      </ul>
+      <h2>Ưu điểm</h2>
+      <ul>
+        <li>Form quen thuộc, gần với form hiện tại. Bỏ được bước ghép món.</li>
+        <li>Khách luôn tự chọn loại, nên ít đặt nhầm.</li>
+      </ul>
+      <h2>Nhược điểm</h2>
+      <ul>
+        <li>Vẫn nhập ml cho từng món, dù phần lớn món dùng chung cỡ ly.</li>
+        <li>Thẻ món cao hơn một chút vì có hai nút.</li>
+      </ul>
+      <h2>Dữ liệu</h2>
+      <p>Bảng <code>product_variants(product_id, temperature, volume_ml, price, available, has_ice)</code>. Mỗi món có 1–2 dòng. Giá theo menu được đặt riêng cho từng loại. Dòng đơn gửi thêm <code>temperature</code>. Cột <code>group_id</code> bị bỏ, các cặp đã ghép được gộp thành một món khi migrate.</p>
+      <div class="callout">Thử bên người bán: tắt "🔥 Nóng" của <b>Cà phê sữa</b> hoặc sửa giá rồi Lưu, bên khách sẽ đổi ngay.</div>
+    </aside>
+
+    <div class="devices">
+      <section class="device" aria-label="Màn khách">
+        <div class="device-label">Khách <small>quét QR tại bàn</small></div>
+        <div class="phone" id="buyer">
+          <div class="screen" id="b-screen"></div>
+          <div class="toast" id="b-toast" role="status"></div>
+          <button class="cartbar" id="b-cartbar" hidden></button>
+          <div class="backdrop" id="b-backdrop"></div>
+          <div class="sheet" id="b-sheet" role="dialog" aria-modal="true" aria-label="Chọn món"></div>
+        </div>
+      </section>
+      <section class="device" aria-label="Màn người bán">
+        <div class="device-label">Người bán <small>quản lý món</small></div>
+        <div class="phone" id="seller">
+          <div class="screen" id="s-screen"></div>
+          <div class="toast" id="s-toast" role="status"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script>
+const CATS = [
+  { id: "cf", name: "Cà phê" }, { id: "tea", name: "Trà" },
+  { id: "coco", name: "Cacao & Socola" }, { id: "juice", name: "Nước ép" },
+];
+const P = [
+  { id: "p1", name: "Cà phê sữa", cats: ["cf"], color: "#7c4a2d", sweet: true, v: { cold: { ml: 500, price: 29000, on: true, ice: true }, hot: { ml: 250, price: 25000, on: true } } },
+  { id: "p2", name: "Bạc xỉu", cats: ["cf"], color: "#a06a3f", sweet: true, v: { cold: { ml: 500, price: 32000, on: true, ice: true }, hot: { ml: 250, price: 28000, on: true } } },
+  { id: "p3", name: "Cà phê đen", cats: ["cf"], color: "#3b2418", sweet: true, v: { cold: { ml: 400, price: 25000, on: true, ice: true }, hot: { ml: 200, price: 22000, on: true } } },
+  { id: "p4", name: "Trà đào cam sả", cats: ["tea"], color: "#e0803a", sweet: true, v: { cold: { ml: 500, price: 35000, on: true, ice: true }, hot: null } },
+  { id: "p5", name: "Trà gừng mật ong", cats: ["tea"], color: "#c2902a", sweet: true, v: { cold: null, hot: { ml: 360, price: 25000, on: true } } },
+  { id: "p6", name: "Trà sen vàng", cats: ["tea"], color: "#7a9a3a", sweet: true, v: { cold: { ml: 500, price: 35000, on: true, ice: true }, hot: { ml: 360, price: 32000, on: false } } },
+  { id: "p7", name: "Cacao bạc hà", cats: ["coco"], color: "#2f7d6b", sweet: true, v: { cold: { ml: 500, price: 32000, on: true, ice: true }, hot: { ml: 360, price: 30000, on: true } } },
+  { id: "p8", name: "Socola nóng", cats: ["coco"], color: "#5a2e1c", sweet: true, v: { cold: null, hot: { ml: 360, price: 30000, on: true } } },
+  { id: "p9", name: "Nước cam", cats: ["juice"], color: "#f29a1d", sweet: false, v: { cold: { ml: 400, price: 30000, on: true, ice: true }, hot: null } },
+  { id: "p10", name: "Ép dưa hấu", cats: ["juice"], color: "#d6455a", sweet: false, v: { cold: { ml: 400, price: 28000, on: false, ice: true }, hot: null } },
+];
+const T = { cold: { icon: "❄️", text: "Lạnh" }, hot: { icon: "🔥", text: "Nóng" } };
+const SWEET = { it: "Ít ngọt", vua: "Vừa", nhieu: "Ngọt" };
+const ICE = { it: "Ít đá", vua: "Vừa", nhieu: "Nhiều đá" };
+const SWEET_T = { it: "ít ngọt", vua: "vừa ngọt", nhieu: "ngọt" };
+const ICE_T = { it: "ít đá", vua: "vừa đá", nhieu: "nhiều đá" };
+const vnd = (n) => n.toLocaleString("vi-VN") + "đ";
+const k = (n) => (n % 1000 ? (n / 1000).toFixed(1) : n / 1000) + "k";
+const norm = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/\s+/g, "");
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const types = (p) => ["cold", "hot"].filter((t) => p.v[t]);
+const avail = (p) => types(p).some((t) => p.v[t].on);
+const byId = (id) => P.find((p) => p.id === id);
+function toast(el, msg) { el.textContent = msg; el.classList.add("show"); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("show"), 2600); }
+
+/* ================= KHÁCH ================= */
+const B = { cat: "all", q: "", cart: [], sheet: null };
+const bScreen = document.getElementById("b-screen");
+const bSheet = document.getElementById("b-sheet");
+const bBackdrop = document.getElementById("b-backdrop");
+const bCartbar = document.getElementById("b-cartbar");
+
+function inCat(p, cat) { return cat === "all" || p.cats.includes(cat); }
+function hit(p, q) { return !q || norm(p.name + " " + types(p).map((t) => T[t].text).join(" ")).includes(norm(q)); }
+
+function renderBuyer() {
+  const listed = P.filter((p) => inCat(p, B.cat) && hit(p, B.q));
+  const elsewhere = B.q && B.cat !== "all" ? P.filter((p) => !inCat(p, B.cat) && hit(p, B.q)).length : 0;
+  const catName = B.cat === "all" ? "" : CATS.find((c) => c.id === B.cat).name;
+  if (!document.getElementById("b-q")) {
+    bScreen.innerHTML = `
+    <header class="app-head"><div class="t">Bàn 5 · Cơm Tấm Ba Ghiền</div><div class="s">Nước tới bàn khoảng 10 phút · Trả khi nhận</div></header>
+    <div class="sticky">
+      <div class="search"><span class="ico" aria-hidden="true">🔍</span>
+        <input id="b-q" type="search" aria-label="Tìm món" autocomplete="off">
+        <button class="clear" data-clear aria-label="Xoá tìm kiếm" hidden>✕</button>
+      </div>
+      <div class="chips" id="b-chips" role="group" aria-label="Lọc danh mục"></div>
+    </div>
+    <div id="b-body"></div>`;
+  }
+  const q = document.getElementById("b-q");
+  q.placeholder = catName ? "Tìm trong " + catName + "…" : "Tìm món…";
+  if (q.value !== B.q) q.value = B.q;
+  bScreen.querySelector("[data-clear]").hidden = !B.q;
+  document.getElementById("b-chips").innerHTML = [{ id: "all", name: "Tất cả" }, ...CATS].map((c) => `<button class="chip" data-cat="${c.id}" aria-pressed="${B.cat === c.id}">${c.name}<span class="n">${P.filter((p) => inCat(p, c.id)).length}</span></button>`).join("");
+  document.getElementById("b-body").innerHTML = `
+    ${listed.length ? `<ul class="list">${listed.map(cardHtml).join("")}</ul>` : `<div class="empty">Không có món phù hợp${catName ? " trong " + esc(catName) : ""}.
+      ${elsewhere ? `<br><button class="linkbtn" data-cat="all">Có ${elsewhere} món ở danh mục khác · Tìm trong tất cả</button>` : ""}</div>`}
+    <div class="spacer"></div>`;
+  renderCartbar();
+}
+
+function cardHtml(p) {
+  const out = !avail(p);
+  return `<li class="card ${out ? "out" : ""}">
+    <div class="thumb" style="background:${p.color}" aria-hidden="true">${p.name[0]}</div>
+    <div class="body">
+      <button class="name" ${out ? "disabled" : `data-open="${p.id}"`}>${esc(p.name)}</button>
+      ${out ? '<div class="muted">Hết món</div>' : ""}
+      <div class="pills">${types(p).map((t) => {
+        const v = p.v[t];
+        return v.on
+          ? `<button class="pill ${t}" data-open="${p.id}" data-t="${t}" aria-label="${esc(p.name)} ${T[t].text} ${v.ml}ml ${vnd(v.price)}"><span aria-hidden="true">${T[t].icon}</span>${T[t].text} <span class="ml">${v.ml}ml · ${k(v.price)}</span></button>`
+          : `<button class="pill" disabled>${T[t].icon} ${T[t].text} · Hết</button>`;
+      }).join("")}</div>
+    </div></li>`;
+}
+
+function openSheet(pid, t) {
+  const p = byId(pid);
+  const first = types(p).find((x) => p.v[x].on);
+  B.sheet = { pid, t: t || (types(p).length === 1 ? first : null), sweet: "vua", ice: "vua", qty: 1, err: false };
+  renderSheet();
+  bBackdrop.classList.add("show"); bSheet.classList.add("show");
+}
+function closeSheet() { B.sheet = null; bBackdrop.classList.remove("show"); bSheet.classList.remove("show"); }
+
+function renderSheet() {
+  const s = B.sheet; if (!s) return;
+  const p = byId(s.pid); const v = s.t ? p.v[s.t] : null;
+  const tone = s.t ? "tone-" + s.t : "";
+  bSheet.className = "sheet show " + tone;
+  bSheet.innerHTML = `<div class="grab"></div>
+    <h3>${esc(p.name)}</h3>
+    <div class="sub ${s.t ? "t-" + s.t : "muted"}">${v ? `${T[s.t].icon} ${T[s.t].text} · ${v.ml}ml · ${vnd(v.price)} / ly` : "Chọn Lạnh hoặc Nóng"}</div>
+    ${types(p).length > 1 ? `<div class="group"><div class="lbl">Loại ${s.err ? '<span class="err">· Chọn một loại</span>' : ""}</div><div class="opts">
+      ${types(p).map((t) => `<button class="opt tone-${t}" data-t="${t}" aria-pressed="${s.t === t}" ${p.v[t].on ? "" : "disabled"}>${T[t].icon} ${T[t].text}<small>${p.v[t].on ? p.v[t].ml + "ml · " + vnd(p.v[t].price) : "Hết"}</small></button>`).join("")}
+    </div></div>` : ""}
+    ${p.sweet ? optGroup("Độ ngọt", "sweet", SWEET, s.sweet) : ""}
+    ${v && v.ice ? optGroup("Đá", "ice", ICE, s.ice) : ""}
+    ${s.t === "hot" ? '<p class="muted" style="margin:10px 0 0">Món nóng không có đá.</p>' : ""}
+    <div class="group row-between"><div class="lbl" style="margin:0">Số ly</div>
+      <div class="stepper"><button data-qty="-1" aria-label="Bớt một ly">−</button><span>${s.qty}</span><button data-qty="1" aria-label="Thêm một ly">+</button></div></div>
+    <div class="group"><button class="btn accent" data-add>${v ? `Thêm ${s.qty} ly · ${vnd(v.price * s.qty)}` : "Thêm vào giỏ"}</button></div>`;
+}
+function optGroup(label, key, map, val) {
+  return `<div class="group"><div class="lbl">${label}</div><div class="opts">${Object.entries(map).map(([id, l]) => `<button class="opt" data-${key}="${id}" aria-pressed="${val === id}">${l}</button>`).join("")}</div></div>`;
+}
+
+function addLine(pid, t, sweet, ice, qty) {
+  const p = byId(pid); const v = p.v[t];
+  const key = [pid, t, p.sweet ? sweet : "", v.ice ? ice : ""].join("|");
+  const line = B.cart.find((l) => l.key === key);
+  if (line) line.qty += qty; else B.cart.push({ key, pid, t, sweet: p.sweet ? sweet : null, ice: v.ice ? ice : null, qty });
+  toast(document.getElementById("b-toast"), `Đã thêm ${qty} ${p.name} (${T[t].text.toLowerCase()} · ${v.ml}ml)`);
+  renderCartbar();
+}
+function cartTotal() { return B.cart.reduce((a, l) => { const v = byId(l.pid).v[l.t]; return v ? { n: a.n + l.qty, sum: a.sum + l.qty * v.price } : a; }, { n: 0, sum: 0 }); }
+function renderCartbar() {
+  const { n, sum } = cartTotal();
+  bCartbar.hidden = n === 0;
+  bCartbar.innerHTML = `<span>🛒 ${n} ly · ${vnd(sum)}</span><span>Xem giỏ ›</span>`;
+}
+function openCart() {
+  B.sheet = null;
+  bSheet.className = "sheet show";
+  bSheet.innerHTML = `<div class="grab"></div><h3>Giỏ của bạn</h3>
+    ${B.cart.map((l) => { const p = byId(l.pid); const v = p.v[l.t];
+      return `<div class="cart-line row-between"><div><b>${l.qty} × ${esc(p.name)}</b><div><span class="t-${l.t}">${T[l.t].icon} ${T[l.t].text.toLowerCase()} · ${v.ml}ml</span>${l.sweet ? " · " + SWEET_T[l.sweet] : ""}${l.ice ? " · " + ICE_T[l.ice] : ""}</div></div><b>${vnd(v.price * l.qty)}</b></div>`; }).join("")}
+    <div class="group"><button class="btn accent" disabled>Đặt nước · ${vnd(cartTotal().sum)}</button></div>`;
+  bBackdrop.classList.add("show");
+}
+
+bScreen.addEventListener("input", (e) => { if (e.target.id === "b-q") { B.q = e.target.value; renderBuyer(); } });
+bScreen.addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.cat) { B.cat = b.dataset.cat; renderBuyer(); }
+  else if (b.dataset.clear !== undefined) { B.q = ""; renderBuyer(); }
+  else if (b.dataset.open) openSheet(b.dataset.open, b.dataset.t);
+});
+bSheet.addEventListener("click", (e) => {
+  const b = e.target.closest("button"); const s = B.sheet; if (!b || !s) return;
+  if (b.dataset.t) { s.t = b.dataset.t; s.err = false; }
+  else if (b.dataset.sweet) s.sweet = b.dataset.sweet;
+  else if (b.dataset.ice) s.ice = b.dataset.ice;
+  else if (b.dataset.qty) s.qty = Math.max(1, Math.min(20, s.qty + +b.dataset.qty));
+  else if (b.dataset.add !== undefined) {
+    if (!s.t) { s.err = true; renderSheet(); return; }
+    addLine(s.pid, s.t, s.sweet, s.ice, s.qty); closeSheet(); return;
+  }
+  renderSheet();
+});
+bBackdrop.addEventListener("click", closeSheet);
+bCartbar.addEventListener("click", openCart);
+
+/* ================= NGƯỜI BÁN ================= */
+const S = { tab: "list", edit: null, draft: null };
+const sScreen = document.getElementById("s-screen");
+
+function renderSeller() {
+  sScreen.innerHTML = `
+    <header class="app-head"><div class="t">Món</div><div class="s">${P.length} món · ${P.reduce((a, p) => a + types(p).length, 0)} loại đang có</div></header>
+    <div class="seller-tabs" role="tablist">
+      <button role="tab" data-tab="list" aria-selected="${S.tab === "list"}">Danh sách</button>
+      <button role="tab" data-tab="form" aria-selected="${S.tab === "form"}">${S.edit === "new" ? "Món mới" : "Sửa món"}</button>
+    </div>
+    ${S.tab === "list" ? sellerList() : sellerForm()}`;
+}
+function sellerList() {
+  return `<div class="fab"><button class="btn" data-new>+ Thêm món</button></div>
+    ${P.map((p) => `<div class="s-row">
+      <div class="top"><div><div class="nm">${esc(p.name)}</div><div class="muted">${p.cats.map((c) => CATS.find((x) => x.id === c).name).join(", ") || "Chưa có danh mục"}</div></div>
+        <button class="linkbtn" data-edit="${p.id}" aria-label="Sửa ${esc(p.name)}">Sửa</button></div>
+      ${types(p).map((t) => { const v = p.v[t]; return `<div class="vline"><span class="lab t-${t}">${T[t].icon} ${T[t].text} · ${v.ml}ml · ${vnd(v.price)}</span>
+        <span class="switch-wrap">${v.on ? "Đang bán" : "Hết"}<button class="switch" role="switch" aria-checked="${v.on}" data-toggle="${p.id}" data-t="${t}" aria-label="${esc(p.name)} ${T[t].text}: ${v.on ? "đang bán" : "hết"}"></button></span></div>`; }).join("")}
+    </div>`).join("")}`;
+}
+function blankDraft() { return { name: "", cats: [], sweet: true, v: { cold: { on: true, ml: 500, price: "", ice: true }, hot: { on: false, ml: 360, price: "" } }, err: "" }; }
+function draftOf(p) {
+  return { name: p.name, cats: [...p.cats], sweet: p.sweet,
+    v: { cold: p.v.cold ? { on: true, ml: p.v.cold.ml, price: p.v.cold.price, ice: p.v.cold.ice } : { on: false, ml: 500, price: "", ice: true },
+         hot: p.v.hot ? { on: true, ml: p.v.hot.ml, price: p.v.hot.price } : { on: false, ml: 360, price: "" } }, err: "" };
+}
+function sellerForm() {
+  if (!S.draft) { S.edit = "p1"; S.draft = draftOf(byId("p1")); }
+  const d = S.draft;
+  return `<div class="form">
+    <div class="field"><label for="f-name">Tên món</label><input id="f-name" type="text" value="${esc(d.name)}" placeholder="VD: Cà phê sữa"></div>
+    <div class="field"><span class="lbl">Ảnh</span><button class="btn ghost" type="button">📷 Chọn ảnh</button></div>
+    <div class="field"><span class="lbl">Danh mục</span><div class="check-chips">
+      ${CATS.map((c) => `<button class="chip" data-fcat="${c.id}" aria-pressed="${d.cats.includes(c.id)}">${c.name}</button>`).join("")}</div></div>
+    <label class="inline-check"><input type="checkbox" data-fsweet ${d.sweet ? "checked" : ""}> Khách chọn độ ngọt</label>
+    <div class="field"><span class="lbl">Loại phục vụ</span>
+      <div style="display:grid;gap:10px">
+      ${["cold", "hot"].map((t) => { const v = d.v[t]; return `<div class="typebox ${t} ${v.on ? "on" : ""}">
+        <div class="head"><span class="t-${t}">${T[t].icon} Bán ${T[t].text.toLowerCase()}</span>
+          <button class="switch" role="switch" aria-checked="${v.on}" data-ftype="${t}" aria-label="Bán ${T[t].text.toLowerCase()}"></button></div>
+        ${v.on ? `<div class="grid2">
+          <div class="field"><label>Dung tích (ml)</label><input type="number" inputmode="numeric" data-fml="${t}" value="${v.ml}"></div>
+          <div class="field"><label>Giá (đ)</label><input type="number" inputmode="numeric" data-fprice="${t}" value="${v.price}" placeholder="0"></div></div>
+          ${t === "cold" ? `<label class="inline-check"><input type="checkbox" data-fice ${v.ice ? "checked" : ""}> Khách chọn lượng đá</label>` : '<div class="off">Món nóng không có đá.</div>'}`
+        : `<div class="off">Không bán ${T[t].text.toLowerCase()}.</div>`}
+      </div>`; }).join("")}
+      </div>
+      <div class="hint">Bật ít nhất một loại. Giá riêng theo từng menu sửa ở màn Menu, mỗi loại một giá.</div>
+    </div>
+    <label class="inline-check" style="min-height:auto"><span class="muted">Menu: ☑ Menu chung · ☐ Menu quán Ba Ghiền</span></label>
+    ${d.err ? `<div class="err" role="alert">${d.err}</div>` : ""}
+    <button class="btn" data-save>Lưu món</button>
+    <button class="btn ghost" data-cancel>Huỷ</button>
+  </div>`;
+}
+function readDraft() {
+  const d = S.draft; const q = (s) => sScreen.querySelector(s);
+  if (q("#f-name")) d.name = q("#f-name").value;
+  for (const t of ["cold", "hot"]) {
+    const ml = q(`[data-fml="${t}"]`), pr = q(`[data-fprice="${t}"]`);
+    if (ml) d.v[t].ml = ml.value === "" ? "" : +ml.value;
+    if (pr) d.v[t].price = pr.value === "" ? "" : +pr.value;
+  }
+  const ice = q("[data-fice]"); if (ice) d.v.cold.ice = ice.checked;
+  const sw = q("[data-fsweet]"); if (sw) d.sweet = sw.checked;
+}
+function saveDraft() {
+  readDraft(); const d = S.draft;
+  if (!d.name.trim()) return (d.err = "Nhập tên món");
+  if (!d.v.cold.on && !d.v.hot.on) return (d.err = "Bật ít nhất một loại: Lạnh hoặc Nóng");
+  for (const t of ["cold", "hot"]) {
+    const v = d.v[t]; if (!v.on) continue;
+    if (!(v.ml >= 1 && v.ml <= 5000)) return (d.err = `${T[t].text}: dung tích từ 1 đến 5000 ml`);
+    if (v.price === "" || v.price < 0) return (d.err = `${T[t].text}: nhập giá`);
+  }
+  const old = S.edit === "new" ? null : byId(S.edit);
+  const mk = (t) => d.v[t].on ? { ml: d.v[t].ml, price: d.v[t].price, on: old && old.v[t] ? old.v[t].on : true, ...(t === "cold" ? { ice: d.v.cold.ice } : {}) } : null;
+  if (old) Object.assign(old, { name: d.name.trim(), cats: d.cats, sweet: d.sweet, v: { cold: mk("cold"), hot: mk("hot") } });
+  else P.unshift({ id: "n" + Date.now(), name: d.name.trim(), cats: d.cats, color: "#233c65", sweet: d.sweet, v: { cold: mk("cold"), hot: mk("hot") } });
+  toast(document.getElementById("s-toast"), "Đã lưu " + d.name.trim());
+  S.tab = "list"; S.draft = null; S.edit = null; d.err = "";
+  renderBuyer(); if (B.sheet) renderSheet();
+  return "";
+}
+sScreen.addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.tab) { if (b.dataset.tab === "form" && !S.draft) { S.edit = "p1"; S.draft = draftOf(byId("p1")); } S.tab = b.dataset.tab; }
+  else if (b.dataset.new !== undefined) { S.edit = "new"; S.draft = blankDraft(); S.tab = "form"; }
+  else if (b.dataset.edit) { S.edit = b.dataset.edit; S.draft = draftOf(byId(b.dataset.edit)); S.tab = "form"; }
+  else if (b.dataset.toggle) { const v = byId(b.dataset.toggle).v[b.dataset.t]; v.on = !v.on; renderBuyer(); if (B.sheet) renderSheet(); }
+  else if (b.dataset.fcat) { readDraft(); const c = S.draft.cats; const i = c.indexOf(b.dataset.fcat); i < 0 ? c.push(b.dataset.fcat) : c.splice(i, 1); }
+  else if (b.dataset.ftype) { readDraft(); const v = S.draft.v[b.dataset.ftype]; v.on = !v.on; S.draft.err = ""; }
+  else if (b.dataset.save !== undefined) { saveDraft(); }
+  else if (b.dataset.cancel !== undefined) { S.tab = "list"; S.draft = null; S.edit = null; }
+  else return;
+  renderSeller();
+});
+
+renderBuyer();
+renderSeller();
+</script>
+</body>
+</html>

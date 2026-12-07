@@ -1,0 +1,666 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chọn Nóng Lạnh</title>
+<meta name="description" content="Bản duyệt giao diện khách: món có cả nóng và lạnh hiện một thẻ, khách chọn loại khi đặt.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: light;
+    /* Token lấy từ apps/web/src/index.css */
+    --navy-900: #0a0d53;
+    --navy-700: #233c65;
+    --accent-orange: #f45d29;
+    --accent-crimson: #f2295b;
+    --gray-600: #555555;
+    --gray-200: #d8d8d8;
+    --surface-100: #f2f2f2;
+    --surface-blue-50: #e8edf7;
+    --background: #ffffff;
+    --foreground: var(--navy-900);
+    --primary: var(--navy-700);
+    --muted: var(--surface-100);
+    --muted-foreground: var(--gray-600);
+    --secondary: var(--surface-blue-50);
+    --border: var(--gray-200);
+    --input: #8a8a8a;
+    --destructive: #c8102e;
+    --gradient-accent: linear-gradient(260deg, var(--accent-orange) 0%, var(--accent-crimson) 100%);
+    --radius: 3px;
+    --shadow-float: 0 5px 15px 0 rgb(0 0 0 / 0.15);
+    --duration-fast: 150ms;
+    --duration-base: 220ms;
+    --ease-out: cubic-bezier(0.2, 0, 0, 1);
+
+    /* Màu chữ nổi bật cho lựa chọn loại (đề xuất mới) */
+    --cold-fg: #1d4ed8;   /* 6.7:1 trên trắng */
+    --cold-bg: #eef3ff;
+    --hot-fg: #c2410c;    /* 5.2:1 trên trắng */
+    --hot-bg: #fff3ec;
+
+    /* Khung trang duyệt (ngoài điện thoại) */
+    --page-bg: #eef0f4;
+    --panel: #ffffff;
+    --note-bg: #fff8e6;
+    --note-border: #f0d48a;
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--page-bg);
+    color: var(--foreground);
+    font-family: "Inter Tight", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    letter-spacing: 0.3px;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; color: inherit; letter-spacing: inherit; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+
+  /* ---------- Bố cục trang duyệt ---------- */
+  .page { max-width: 1120px; margin: 0 auto; padding: 24px 16px 48px; }
+  .page-head h1 { margin: 0 0 6px; font-size: 22px; font-weight: 700; letter-spacing: -0.2px; }
+  .page-head p { margin: 0; color: var(--muted-foreground); font-size: 14px; line-height: 1.5; max-width: 70ch; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 32px; margin-top: 20px; align-items: start; }
+  @media (max-width: 860px) {
+    .layout { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+    .device-col { order: -1; }
+  }
+
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 18px; }
+  .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .steps button {
+    width: 100%; text-align: left; display: flex; gap: 10px; align-items: flex-start;
+    border: 1px solid transparent; background: none; border-radius: 6px; padding: 8px 10px; cursor: pointer;
+    min-height: 44px; color: var(--muted-foreground); font-size: 14px; line-height: 1.4;
+  }
+  .steps button:hover { background: var(--muted); }
+  .steps button[aria-current="step"] { background: var(--secondary); border-color: #c7d3ea; color: var(--foreground); font-weight: 600; }
+  .steps .num {
+    flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 12px; font-weight: 700; background: var(--muted); color: var(--muted-foreground);
+  }
+  .steps button[aria-current="step"] .num { background: var(--primary); color: #fff; }
+
+  .detail { margin-top: 16px; }
+  .detail h2 { margin: 0 0 8px; font-size: 18px; font-weight: 700; }
+  .detail p, .detail li { font-size: 14px; line-height: 1.55; }
+  .detail ul { margin: 8px 0 0; padding-left: 18px; }
+  .detail .rule { margin-top: 12px; background: var(--note-bg); border: 1px solid var(--note-border); border-radius: 6px; padding: 10px 12px; font-size: 13px; line-height: 1.5; }
+  .detail .rule b { font-weight: 700; }
+  .nav { display: flex; gap: 8px; margin-top: 16px; align-items: center; }
+  .nav button {
+    min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--input); background: #fff; cursor: pointer; font-weight: 600; font-size: 14px;
+  }
+  .nav button.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .nav button:disabled { opacity: .4; cursor: default; }
+  .nav .count { margin-left: auto; font-size: 13px; color: var(--muted-foreground); }
+  .hint { margin-top: 10px; font-size: 12px; color: var(--muted-foreground); }
+
+  .legend { margin-top: 16px; display: grid; gap: 8px; font-size: 13px; }
+  .legend-row { display: flex; gap: 10px; align-items: center; }
+  .swatch { flex: none; width: 92px; height: 32px; border-radius: var(--radius); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+
+  /* ---------- Điện thoại ---------- */
+  .device-col { position: sticky; top: 16px; display: flex; justify-content: center; }
+  @media (max-width: 860px) { .device-col { position: static; } }
+  .device-col { flex-direction: column; align-items: center; gap: 10px; }
+  .mnav { display: none; width: 100%; max-width: 375px; align-items: center; gap: 8px; }
+  .mnav p { flex: 1; margin: 0; font-size: 14px; font-weight: 600; line-height: 1.35; }
+  .mnav button { flex: none; width: 44px; height: 44px; border-radius: 999px; border: 1px solid var(--input); background: #fff; cursor: pointer; font-weight: 700; }
+  .mnav button:disabled { opacity: .4; }
+  @media (max-width: 860px) { .mnav { display: flex; } }
+  .phone {
+    width: 375px; max-width: 100%; height: 760px; max-height: calc(100vh - 32px); min-height: 600px;
+    border-radius: 36px; background: #111; padding: 10px; box-shadow: 0 20px 50px rgb(0 0 0 / 0.25);
+  }
+  .screen { position: relative; height: 100%; border-radius: 28px; overflow: hidden; background: var(--background); }
+  .scroll { position: absolute; inset: 0; overflow-y: auto; padding-bottom: 96px; }
+  .statusbar { height: 26px; display: flex; justify-content: space-between; align-items: center; padding: 0 22px; font-size: 12px; font-weight: 600; }
+
+  /* Trang menu khách (theo customer-menu hiện có) */
+  .m-head { padding: 12px 16px 12px; display: grid; gap: 8px; }
+  .brand { display: flex; align-items: center; gap: 8px; font-size: 14px; min-width: 0; }
+  .brand .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gradient-accent); flex: none; }
+  .brand .seller { font-weight: 600; color: var(--primary); }
+  .brand .place { color: var(--muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .m-head h1 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.3px; }
+  .meta { display: grid; gap: 4px; font-size: 14px; color: var(--muted-foreground); }
+  .meta span { display: inline-flex; align-items: center; gap: 8px; }
+  .meta svg { width: 16px; height: 16px; }
+  .search { margin: 4px 16px 8px; height: 44px; border: 1px solid var(--input); border-radius: var(--radius); display: flex; align-items: center; gap: 8px; padding: 0 12px; color: var(--muted-foreground); font-size: 14px; }
+  .search svg { width: 16px; height: 16px; }
+  .chips { position: sticky; top: 0; z-index: 3; background: rgb(255 255 255 / 0.95); border-bottom: 1px solid var(--border); display: flex; gap: 8px; padding: 6px 16px; overflow-x: auto; scrollbar-width: none; }
+  .chip { flex: none; display: inline-flex; align-items: center; min-height: 44px; border-radius: 999px; border: 1px solid var(--border); padding: 0 16px; font-size: 14px; font-weight: 500; background: #fff; }
+  .chip.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .sec-title { margin: 0; padding: 16px 16px 4px; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted-foreground); }
+  .list { list-style: none; margin: 0; padding: 0; }
+  .list li + li { border-top: 1px solid var(--border); }
+  .item {
+    width: 100%; display: flex; gap: 12px; align-items: center; padding: 12px 16px; text-align: left; background: none; border: 0; cursor: pointer;
+    transition: background-color var(--duration-fast) var(--ease-out);
+  }
+  .item:active { background: var(--secondary); }
+  .item:disabled { opacity: .5; cursor: default; }
+  .tile { flex: none; width: 56px; height: 56px; border-radius: var(--radius); background: var(--secondary); color: var(--primary); display: grid; place-items: center; font-size: 20px; font-weight: 600; }
+  .item-body { flex: 1; min-width: 0; display: grid; gap: 1px; }
+  .item-name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item-sub { font-size: 14px; color: var(--muted-foreground); }
+  .item-sub .t-cold { color: var(--cold-fg); }
+  .item-sub .t-hot { color: var(--hot-fg); }
+  .add-pill { flex: none; border-radius: 999px; background: var(--primary); color: #fff; font-size: 14px; font-weight: 500; padding: 4px 12px; }
+
+  /* Thanh giỏ */
+  .cartbar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; padding: 12px; border-top: 1px solid var(--border); background: rgb(255 255 255 / 0.95); }
+  .cta {
+    width: 100%; height: 48px; border: 0; border-radius: 999px; background: var(--gradient-accent); color: #fff; font-size: 16px; font-weight: 600;
+    display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 22px; cursor: pointer;
+  }
+  .cta.split { justify-content: space-between; }
+  .cta:disabled { opacity: .5; cursor: default; }
+  .cta svg { width: 16px; height: 16px; }
+  .tabnum { font-variant-numeric: tabular-nums; }
+
+  /* Bottom sheet */
+  .backdrop { position: absolute; inset: 0; z-index: 8; background: rgb(0 0 0 / 0.45); opacity: 0; pointer-events: none; transition: opacity var(--duration-base) var(--ease-out); }
+  .sheet {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 9; max-height: 88%; overflow-y: auto; background: #fff;
+    border-radius: 12px 12px 0 0; box-shadow: var(--shadow-float); transform: translateY(100%);
+    transition: transform var(--duration-base) var(--ease-out);
+  }
+  .screen.sheet-open .backdrop { opacity: 1; pointer-events: auto; }
+  .screen.sheet-open .sheet { transform: translateY(0); }
+  .sheet-inner { display: grid; gap: 16px; padding-bottom: 16px; }
+  .sheet-head { display: flex; justify-content: space-between; gap: 8px; padding: 16px 16px 0; }
+  .sheet-head h2 { margin: 0; font-size: 18px; font-weight: 600; }
+  .sheet-head p { margin: 4px 0 0; font-size: 14px; color: var(--muted-foreground); }
+  .x { flex: none; width: 44px; height: 44px; margin: -8px -8px 0 0; border: 0; background: none; display: grid; place-items: center; color: var(--muted-foreground); cursor: pointer; border-radius: var(--radius); }
+  .x svg { width: 18px; height: 18px; }
+  .sheet-body { display: grid; gap: 20px; padding: 0 16px; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  legend { padding: 0; margin-bottom: 8px; font-weight: 500; }
+  .opts { display: flex; flex-wrap: wrap; gap: 8px; }
+
+  /* Ô Độ ngọt / Đá: giữ nguyên như app hiện tại (nền navy khi chọn) */
+  .opt {
+    flex: 1 1 auto; height: 44px; border-radius: var(--radius); border: 1px solid var(--input); background: #fff; padding: 0 8px;
+    font-size: 14px; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 4px; cursor: pointer;
+    transition: background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+  }
+  .opt[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+  .opt svg { width: 16px; height: 16px; }
+
+  /* Ô Loại (mới): nổi bật bằng màu chữ, viền cùng màu, nền nhạt */
+  .opts.temps { flex-wrap: nowrap; }
+  .temp {
+    flex: 1 1 0; min-width: 0; min-height: 60px; border-radius: var(--radius); border: 1px solid var(--input); background: #fff; padding: 8px 10px;
+    display: grid; gap: 2px; justify-items: center; align-content: center; cursor: pointer; color: var(--foreground);
+    transition: background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
+  }
+  .temp .t-main { display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: 14px; white-space: nowrap; }
+  .temp .t-main .lbl { white-space: nowrap; }
+  .temp .t-sub { font-size: 12px; color: var(--muted-foreground); }
+  .temp { position: relative; }
+  .temp .ck { position: absolute; top: 4px; right: 4px; width: 14px; height: 14px; display: none; }
+  .temp[aria-pressed="true"] { border-width: 2px; padding: 7px 9px; font-weight: 700; }
+  .temp[aria-pressed="true"] .ck { display: inline-block; }
+  .temp.cold[aria-pressed="true"] { color: var(--cold-fg); border-color: var(--cold-fg); background: var(--cold-bg); }
+  .temp.hot[aria-pressed="true"] { color: var(--hot-fg); border-color: var(--hot-fg); background: var(--hot-bg); }
+  .temp[aria-pressed="true"] .t-sub { color: inherit; font-weight: 600; }
+  .temp:disabled { cursor: default; color: var(--muted-foreground); background: var(--muted); border-style: dashed; }
+  .temp:disabled .t-main span.lbl { text-decoration: line-through; }
+  .temp .sold { color: var(--destructive); font-weight: 600; font-size: 12px; }
+
+  .row { display: flex; align-items: center; justify-content: space-between; }
+  .stepper { display: inline-flex; align-items: center; gap: 4px; }
+  .stepper button { width: 44px; height: 44px; border-radius: 999px; border: 1px solid var(--input); background: #fff; display: grid; place-items: center; cursor: pointer; }
+  .stepper button svg { width: 16px; height: 16px; }
+  .stepper button:disabled { opacity: .4; cursor: default; }
+  .stepper span { width: 32px; text-align: center; font-variant-numeric: tabular-nums; }
+  .sheet-foot { padding: 0 16px; }
+
+  /* Giỏ */
+  .cart-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); }
+  .cart-list li { padding: 12px; display: grid; gap: 8px; }
+  .cart-list li + li { border-top: 1px solid var(--border); }
+  .cart-top { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+  .cart-top p { margin: 0; }
+  .cart-name { font-weight: 500; }
+  .cart-opts { font-size: 14px; color: var(--muted-foreground); }
+  .cart-opts .t-cold { color: var(--cold-fg); font-weight: 600; }
+  .cart-opts .t-hot { color: var(--hot-fg); font-weight: 600; }
+  .ghost { min-height: 44px; min-width: 44px; border: 0; background: none; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; font-size: 14px; font-weight: 500; cursor: pointer; }
+  .ghost svg { width: 16px; height: 16px; }
+
+  /* Vùng đang nói tới trong bước */
+  .spot:not(.cartbar) { position: relative; }
+  .spot::after {
+    content: ""; position: absolute; inset: -6px; border: 2px dashed var(--accent-crimson); border-radius: 6px; pointer-events: none;
+    animation: spot 1.6s var(--ease-out) infinite;
+  }
+  .item.spot::after, .cartbar.spot::after { inset: 2px; }
+  @keyframes spot { 50% { opacity: .35; } }
+  .toast {
+    position: absolute; left: 12px; right: 12px; top: 34px; z-index: 12; background: var(--navy-900); color: #fff; font-size: 13px; line-height: 1.4;
+    padding: 8px 12px; border-radius: 6px; box-shadow: var(--shadow-float); opacity: 0; transform: translateY(-6px);
+    transition: opacity var(--duration-base) var(--ease-out), transform var(--duration-base) var(--ease-out); pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: none; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="page-head">
+    <h1>Bản duyệt: khách chọn Nóng/Lạnh khi đặt món</h1>
+    <p>Admin vẫn có hai món riêng (ví dụ "Cacao bạc hà" Lạnh 500ml 30.000đ và Nóng 360ml 25.000đ) và ghép chúng thành cặp. Khách thấy một thẻ, chọn loại trong màn chọn món. Bấm từng bước bên dưới, hoặc bấm trực tiếp trong điện thoại để thử.</p>
+  </header>
+
+  <div class="layout">
+    <section aria-label="Các bước">
+      <div class="panel">
+        <ol class="steps" id="steps"></ol>
+        <div class="detail" id="detail" aria-live="polite"></div>
+        <div class="nav">
+          <button type="button" id="prev">← Trước</button>
+          <button type="button" id="next" class="primary">Tiếp →</button>
+          <span class="count" id="count"></span>
+        </div>
+        <p class="hint">Phím ← → cũng chuyển bước.</p>
+
+        <div class="legend" aria-label="Chú thích màu">
+          <div class="legend-row"><span class="swatch" style="color:var(--cold-fg);background:var(--cold-bg);border:2px solid var(--cold-fg)">❄️ Lạnh</span>Lạnh đang chọn: chữ xanh dương, chữ đậm, viền và dấu tích cùng màu.</div>
+          <div class="legend-row"><span class="swatch" style="color:var(--hot-fg);background:var(--hot-bg);border:2px solid var(--hot-fg)">🔥 Nóng</span>Nóng đang chọn: chữ cam đỏ, chữ đậm, viền và dấu tích cùng màu.</div>
+          <div class="legend-row"><span class="swatch" style="color:#fff;background:var(--primary)">Vừa</span>Độ ngọt và Đá giữ kiểu hiện tại (nền navy).</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="device-col">
+      <div class="mnav"><button type="button" id="mprev" aria-label="Bước trước">←</button><p id="mtitle" aria-live="polite"></p><button type="button" id="mnext" aria-label="Bước tiếp">→</button></div>
+      <div class="phone">
+        <div class="screen" id="screen">
+          <div class="scroll" id="scroll"></div>
+          <div class="cartbar" id="cartbar" hidden></div>
+          <div class="backdrop" id="backdrop"></div>
+          <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title"></div>
+          <div class="toast" id="toast" role="status"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const ICON = {
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+    minus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>',
+    x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+    bag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
+    wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>',
+    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
+  };
+  const T_TEXT = { cold: "Lạnh", hot: "Nóng" };
+  const T_ICON = { cold: "❄️", hot: "🔥" };
+  const SWEET = { less: "Ít ngọt", medium: "Vừa", sweet: "Ngọt" };
+  const ICE = { none: "Không đá", less: "Ít đá", normal: "Đá bình thường" };
+  const fmt = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "đ";
+
+  // Mỗi nhóm là một thẻ khách thấy. Nhóm hai món = hai món admin đã ghép; nhóm một món = món đơn.
+  const GROUPS = [
+    { id: "cfden", name: "Cà phê đen", cat: "Cà phê", v: {
+      cold: { price: 20000, ml: 400, available: true, sweet: true, ice: true },
+      hot:  { price: 20000, ml: 200, available: true, sweet: true, ice: false } } },
+    { id: "bacxiu", name: "Bạc xỉu", cat: "Cà phê", v: {
+      cold: { price: 29000, ml: 450, available: false, sweet: true, ice: true },
+      hot:  { price: 29000, ml: 300, available: true, sweet: true, ice: false } } },
+    { id: "cacao", name: "Cacao bạc hà", cat: "Cacao", v: {
+      cold: { price: 30000, ml: 500, available: true, sweet: true, ice: true },
+      hot:  { price: 25000, ml: 360, available: true, sweet: true, ice: false } } },
+    { id: "tragung", name: "Trà gừng", cat: "Trà", v: {
+      hot:  { price: 22000, ml: 300, available: true, sweet: true, ice: false } } },
+    { id: "trada", name: "Trà đá", cat: "Trà", v: {
+      cold: { price: 5000, ml: null, available: true, sweet: false, ice: false } } },
+    { id: "matcha", name: "Matcha latte", cat: "Trà", v: {
+      cold: { price: 35000, ml: 500, available: false, sweet: true, ice: true },
+      hot:  { price: 32000, ml: 360, available: false, sweet: true, ice: false } } },
+  ];
+  const CATS = ["Cà phê", "Cacao", "Trà"];
+  const byId = Object.fromEntries(GROUPS.map((g) => [g.id, g]));
+  const temps = (g) => ["cold", "hot"].filter((t) => g.v[t]);
+  const anyAvailable = (g) => temps(g).some((t) => g.v[t].available);
+  // Chọn sẵn Lạnh; Lạnh hết thì chọn sẵn Nóng.
+  const defaultTemp = (g) => temps(g).find((t) => g.v[t].available) || temps(g)[0];
+  const volText = (t, ml) => (ml ? `${ml}ml` : T_TEXT[t]);
+  const badge = (t, ml) => [T_TEXT[t], ml ? `${ml}ml` : null].filter(Boolean).join(" · ");
+
+  function cardSub(g) {
+    const ts = temps(g);
+    if (ts.length === 1) {
+      const t = ts[0];
+      return `<span class="t-${t}"><span aria-hidden="true">${T_ICON[t]} </span>${badge(t, g.v[t].ml)}</span>`;
+    }
+    return ts.map((t) => `<span class="t-${t}"><span aria-hidden="true">${T_ICON[t]} </span>${volText(t, g.v[t].ml)}</span>`).join(" · ");
+  }
+  function cardPrice(g) {
+    if (!anyAvailable(g)) return "Hết món";
+    const ps = temps(g).filter((t) => g.v[t].available).map((t) => g.v[t].price);
+    const lo = Math.min(...ps), hi = Math.max(...ps);
+    return lo === hi ? fmt(lo) : `từ ${fmt(lo)}`;
+  }
+
+  // ---------- Trạng thái ----------
+  let state = { sheet: null, view: "menu", cart: [], spot: null, toast: "" };
+
+  const screen = document.getElementById("screen");
+  const scroll = document.getElementById("scroll");
+  const sheetEl = document.getElementById("sheet");
+  const backdrop = document.getElementById("backdrop");
+  const cartbar = document.getElementById("cartbar");
+  const toast = document.getElementById("toast");
+
+  function renderMenu() {
+    const sections = CATS.map((c) => {
+      const items = GROUPS.filter((g) => g.cat === c).map((g) => {
+        const ok = anyAvailable(g);
+        return `<li><button type="button" class="item${state.spot === "card-" + g.id ? " spot" : ""}" data-open="${g.id}" id="card-${g.id}" ${ok ? "" : "disabled"}>
+          <span class="tile" aria-hidden="true">${g.name.charAt(0)}</span>
+          <span class="item-body">
+            <span class="item-name">${g.name}</span>
+            <span class="item-sub">${cardSub(g)}</span>
+            <span class="item-sub">${cardPrice(g)}</span>
+          </span>
+          ${ok ? '<span class="add-pill">Thêm</span>' : ""}
+        </button></li>`;
+      }).join("");
+      return `<h3 class="sec-title" id="sec-${c}">${c}</h3><ul class="list">${items}</ul>`;
+    }).join("");
+    return `
+      <div class="statusbar" aria-hidden="true"><span>9:41</span><span>5G ▮▮▮</span></div>
+      <header class="m-head">
+        <p class="brand" style="margin:0"><span class="dot" aria-hidden="true"></span><span class="seller">Tiệm Đồ Uống</span><span class="place">· Quán Cơm Tấm Sài Gòn</span></p>
+        <h1>Bàn 5</h1>
+        <div class="meta"><span>${ICON.clock} Giao trong khoảng 10 phút</span><span>${ICON.wallet} Trả tiền khi nhận, tiền mặt hoặc chuyển khoản</span></div>
+      </header>
+      <div class="search">${ICON.search} Tìm món…</div>
+      <nav class="chips" aria-label="Danh mục">${CATS.map((c, i) => `<span class="chip${i === 0 ? " on" : ""}">${c}</span>`).join("")}</nav>
+      ${sections}`;
+  }
+
+  function renderCartView() {
+    const lines = state.cart.map((l, i) => {
+      const g = byId[l.gid];
+      const v = g.v[l.temp];
+      const multi = temps(g).length > 1;
+      const tPart = `<span class="${multi ? "t-" + l.temp : ""}">${badge(l.temp, v.ml)}</span>`;
+      const rest = [l.sweet ? (l.sweet === "medium" ? "Ngọt vừa" : SWEET[l.sweet]) : null, l.ice ? ICE[l.ice] : null].filter(Boolean);
+      return `<li>
+        <div class="cart-top">
+          <div><p class="cart-name">${g.name}</p><p class="cart-opts">${[tPart, ...rest].join(" · ")}</p></div>
+          <span class="tabnum">${fmt(v.price * l.qty)}</span>
+        </div>
+        <div class="row">
+          <div class="stepper" role="group" aria-label="Số ly ${g.name} ${badge(l.temp, v.ml)}">
+            <button type="button" data-qty="${i}:-1" aria-label="Bớt một ly" ${l.qty <= 1 ? "disabled" : ""}>${ICON.minus}</button>
+            <span>${l.qty}</span>
+            <button type="button" data-qty="${i}:1" aria-label="Thêm một ly">${ICON.plus}</button>
+          </div>
+          <button type="button" class="ghost" data-remove="${i}">${ICON.trash} Bỏ</button>
+        </div>
+      </li>`;
+    }).join("");
+    return `<div class="sheet-inner">
+      <div class="sheet-head"><div><h2 id="sheet-title">Giỏ của bạn</h2><p>Kiểm tra món rồi bấm Đặt nước</p></div>
+        <button type="button" class="x" data-close aria-label="Đóng">${ICON.x}</button></div>
+      <div class="sheet-body">
+        ${state.cart.length ? `<ul class="cart-list${state.spot === "cart-lines" ? " spot" : ""}">${lines}</ul>` : '<p class="item-sub">Giỏ đang trống</p>'}
+      </div>
+      <div class="sheet-foot"><button type="button" class="cta split" ${state.cart.length ? "" : "disabled"}><span>Đặt nước</span><span class="tabnum">${fmt(total())}</span></button></div>
+    </div>`;
+  }
+
+  function renderProductSheet() {
+    const s = state.sheet;
+    const g = byId[s.gid];
+    const ts = temps(g);
+    const v = g.v[s.temp];
+    const multi = ts.length > 1;
+    const pricesDiffer = multi && new Set(ts.map((t) => g.v[t].price)).size > 1;
+
+    const tempField = !multi ? "" : `
+      <fieldset class="${state.spot === "temp" ? "spot" : ""}">
+        <legend>Loại</legend>
+        <div class="opts temps">
+          ${ts.map((t) => {
+            const tv = g.v[t];
+            const on = s.temp === t;
+            const sub = !tv.available ? '<span class="sold">Hết</span>' : pricesDiffer ? `<span class="t-sub">${fmt(tv.price)}</span>` : "";
+            return `<button type="button" class="temp ${t}" data-temp="${t}" aria-pressed="${on}" ${tv.available ? "" : "disabled"}>
+              ${ICON.check.replace("<svg", '<svg class="ck"')}<span class="t-main"><span aria-hidden="true">${T_ICON[t]}</span><span class="lbl">${badge(t, tv.ml)}</span></span>${sub}
+            </button>`;
+          }).join("")}
+        </div>
+      </fieldset>`;
+
+    const choice = (key, label, opts, val) => `
+      <fieldset class="${state.spot === key ? "spot" : ""}">
+        <legend>${label}</legend>
+        <div class="opts">${Object.entries(opts).map(([k, text]) => {
+          const on = val === k;
+          return `<button type="button" class="opt" data-${key}="${k}" aria-pressed="${on}">${on ? ICON.check : ""}${text}</button>`;
+        }).join("")}</div>
+      </fieldset>`;
+
+    return `<div class="sheet-inner">
+      <div class="sheet-head">
+        <div><h2 id="sheet-title">${g.name}</h2><p><span aria-hidden="true">${T_ICON[s.temp]} </span>${badge(s.temp, v.ml)} · ${fmt(v.price)} / ly</p></div>
+        <button type="button" class="x" data-close aria-label="Đóng">${ICON.x}</button>
+      </div>
+      <div class="sheet-body">
+        ${tempField}
+        ${v.sweet ? choice("sweet", "Độ ngọt", SWEET, s.sweet) : ""}
+        ${v.ice ? choice("ice", "Đá", ICE, s.ice) : ""}
+        <div class="row"><span style="font-weight:500">Số ly</span>
+          <div class="stepper" role="group" aria-label="Số ly">
+            <button type="button" data-sqty="-1" aria-label="Bớt một ly" ${s.qty <= 1 ? "disabled" : ""}>${ICON.minus}</button>
+            <span>${s.qty}</span>
+            <button type="button" data-sqty="1" aria-label="Thêm một ly" ${s.qty >= 20 ? "disabled" : ""}>${ICON.plus}</button>
+          </div>
+        </div>
+      </div>
+      <div class="sheet-foot"><button type="button" class="cta${state.spot === "add" ? " spot" : ""}" data-add>Thêm vào giỏ · ${fmt(v.price * s.qty)}</button></div>
+    </div>`;
+  }
+
+  const total = () => state.cart.reduce((n, l) => n + byId[l.gid].v[l.temp].price * l.qty, 0);
+  const count = () => state.cart.reduce((n, l) => n + l.qty, 0);
+
+  function render() {
+    scroll.innerHTML = renderMenu();
+    const open = state.sheet || state.view === "cart";
+    screen.classList.toggle("sheet-open", !!open);
+    if (state.view === "cart") sheetEl.innerHTML = renderCartView();
+    else if (state.sheet) sheetEl.innerHTML = renderProductSheet();
+    cartbar.hidden = count() === 0;
+    cartbar.className = "cartbar" + (state.spot === "cartbar" ? " spot" : "");
+    cartbar.innerHTML = `<button type="button" class="cta split" data-cart><span style="display:inline-flex;align-items:center;gap:8px">${ICON.bag} Xem giỏ · ${count()} ly</span><span class="tabnum">${fmt(total())}</span></button>`;
+    toast.textContent = state.toast;
+    toast.classList.toggle("show", !!state.toast);
+    if (state.scrollTo) {
+      const el = document.getElementById(state.scrollTo);
+      if (el) scroll.scrollTop = Math.max(0, el.offsetTop - 120);
+    }
+  }
+
+  function openSheet(gid, temp) {
+    const g = byId[gid];
+    const t = temp || defaultTemp(g);
+    state.sheet = { gid, temp: t, sweet: "medium", ice: "normal", qty: 1 };
+    state.view = "menu";
+  }
+
+  function addLine(line) {
+    const g = byId[line.gid];
+    const v = g.v[line.temp];
+    const norm = { gid: line.gid, temp: line.temp, sweet: v.sweet ? line.sweet : null, ice: v.ice ? line.ice : null, qty: line.qty };
+    // Gộp dòng theo (món thật = nhóm + loại, ngọt, đá), giống khoá theo product_id hiện tại.
+    const i = state.cart.findIndex((l) => l.gid === norm.gid && l.temp === norm.temp && l.sweet === norm.sweet && l.ice === norm.ice);
+    if (i === -1) state.cart.push(norm);
+    else state.cart[i].qty = Math.min(20, state.cart[i].qty + norm.qty);
+  }
+
+  // ---------- Tương tác trong điện thoại ----------
+  screen.addEventListener("click", (e) => {
+    const b = e.target.closest("button, .backdrop");
+    if (!b) return;
+    state.spot = null; state.toast = ""; state.scrollTo = null;
+    const d = b.dataset;
+    const keepScroll = scroll.scrollTop;
+    if (b === backdrop || "close" in d) { state.sheet = null; state.view = "menu"; }
+    else if (d.open) openSheet(d.open);
+    else if (d.temp) state.sheet.temp = d.temp;
+    else if (d.sweet) state.sheet.sweet = d.sweet;
+    else if (d.ice) state.sheet.ice = d.ice;
+    else if (d.sqty) state.sheet.qty = Math.max(1, Math.min(20, state.sheet.qty + Number(d.sqty)));
+    else if ("add" in d) {
+      const s = state.sheet;
+      addLine(s);
+      const g = byId[s.gid];
+      state.toast = `Đã thêm ${s.qty} ${g.name} (${badge(s.temp, g.v[s.temp].ml).toLowerCase()})`;
+      state.sheet = null;
+    }
+    else if ("cart" in d) { state.view = "cart"; state.sheet = null; }
+    else if (d.qty) { const [i, n] = d.qty.split(":").map(Number); state.cart[i].qty = Math.max(1, Math.min(20, state.cart[i].qty + n)); }
+    else if (d.remove) { state.cart.splice(Number(d.remove), 1); if (!state.cart.length) state.view = "menu"; }
+    else return;
+    render();
+    scroll.scrollTop = keepScroll;
+  });
+
+  // ---------- Các bước ----------
+  const hotCacao = { gid: "cacao", temp: "hot", sweet: "medium", ice: null, qty: 1 };
+  const STEPS = [
+    {
+      title: "Menu: món có cả nóng và lạnh là một thẻ",
+      body: `<p>"Cacao bạc hà" là hai món của admin (Lạnh 500ml, Nóng 360ml) đã ghép cặp, nên khách chỉ thấy <b>một thẻ</b>.</p>
+        <ul><li>Dòng phụ ghi cả hai loại kèm ml: <b>❄️ 500ml · 🔥 360ml</b>.</li>
+        <li>Hai món khác giá thì ghi <b>từ 25.000đ</b>; cùng giá (Cà phê đen) thì ghi một giá.</li>
+        <li>Trà gừng (chỉ nóng) và Trà đá (chỉ lạnh) hiện như hiện nay.</li></ul>`,
+      rule: "Ghép cặp do admin làm trong form món; hệ thống không tự đoán theo tên.",
+      set: () => { state = { sheet: null, view: "menu", cart: [], spot: "card-cacao", scrollTo: "sec-Cacao" }; },
+    },
+    {
+      title: "Mở món: Lạnh được chọn sẵn",
+      body: `<p>Bấm thẻ Cacao bạc hà. Nhóm <b>Loại</b> đứng đầu, có hai ô <b>❄️ Lạnh · 500ml</b> và <b>🔥 Nóng · 360ml</b>, giá ghi dưới mỗi ô vì hai món khác giá.</p>
+        <ul><li>Lạnh được chọn sẵn và nổi bật bằng <b style="color:var(--cold-fg)">chữ xanh dương</b>, chữ đậm, viền và dấu tích cùng màu.</li>
+        <li>Dòng mô tả dưới tên món và nút "Thêm vào giỏ" theo đúng giá của Lạnh.</li></ul>`,
+      rule: "Quyết định của bạn: chọn sẵn Lạnh, làm nổi bật bằng màu chữ.",
+      set: () => { state = { sheet: null, view: "menu", cart: [], spot: "temp" }; openSheet("cacao"); state.spot = "temp"; },
+    },
+    {
+      title: "Đổi sang Nóng",
+      body: `<p>Bấm ô Nóng:</p>
+        <ul><li>Ô Nóng chuyển sang <b style="color:var(--hot-fg)">chữ cam đỏ</b>, ô Lạnh về kiểu thường.</li>
+        <li>Phần <b>Đá</b> biến mất vì món nóng không có đá.</li>
+        <li>Dòng mô tả và nút thêm đổi sang giá 25.000đ.</li></ul>`,
+      rule: "Độ ngọt, Đá và giá luôn đi theo món đang chọn trong cặp.",
+      set: () => { state = { sheet: null, view: "menu", cart: [], spot: "temp" }; openSheet("cacao", "hot"); state.spot = "temp"; },
+    },
+    {
+      title: "Thêm vào giỏ",
+      body: `<p>Sau khi bấm "Thêm vào giỏ · 25.000đ", sheet đóng lại và thanh giỏ hiện <b>Xem giỏ · 1 ly</b>.</p>
+        <p>Bên dưới, web gửi <code>product_id</code> của món <b>Nóng</b>, nên API đặt đơn không đổi.</p>`,
+      rule: "Thông báo ngắn ở đầu màn ghi rõ loại vừa thêm, để khách kịp nhận ra nếu bấm nhầm.",
+      set: () => { state = { sheet: null, view: "menu", cart: [], spot: "cartbar", toast: "Đã thêm 1 Cacao bạc hà (nóng · 360ml)", scrollTo: "sec-Cacao" }; addLine(hotCacao); },
+    },
+    {
+      title: "Thêm một ly Lạnh",
+      body: `<p>Mở lại Cacao bạc hà: Lạnh vẫn được chọn sẵn. Giữ Lạnh, chọn "Ít đá" rồi bấm thêm.</p>`,
+      rule: "Mỗi lần mở món đều chọn sẵn Lạnh, không nhớ lần chọn trước.",
+      set: () => { state = { sheet: null, view: "menu", cart: [], spot: "add" }; addLine(hotCacao); openSheet("cacao"); state.sheet.ice = "less"; state.spot = "add"; },
+    },
+    {
+      title: "Giỏ: hai dòng tách theo loại",
+      body: `<p>Cùng tên Cacao bạc hà nhưng là <b>hai dòng</b>:</p>
+        <ul><li><span style="color:var(--hot-fg);font-weight:600">Nóng · 360ml</span> · Ngọt vừa: 25.000đ</li>
+        <li><span style="color:var(--cold-fg);font-weight:600">Lạnh · 500ml</span> · Ngọt vừa · Ít đá: 30.000đ</li></ul>
+        <p>Chữ loại tô cùng màu để khách soát nhanh. Bảng đơn người bán và tin Zalo vẫn in "(nóng, 360ml)" như bây giờ.</p>`,
+      rule: "Chỉ tô màu chữ loại cho món đã ghép cặp; món một loại (Trà đá) giữ chữ xám như hiện nay.",
+      set: () => { state = { sheet: null, view: "cart", cart: [], spot: "cart-lines" }; addLine(hotCacao); addLine({ gid: "cacao", temp: "cold", sweet: "medium", ice: "less", qty: 1 }); },
+    },
+    {
+      title: "Một loại hết: chọn sẵn loại còn lại",
+      body: `<p>Bạc xỉu Lạnh đang hết, Nóng còn:</p>
+        <ul><li>Thẻ vẫn hiện bình thường, giá theo loại còn bán.</li>
+        <li>Mở món thì <b>Nóng được chọn sẵn</b>. Ô Lạnh bị khoá, viền đứt, chữ gạch ngang và ghi <b style="color:var(--destructive)">Hết</b>.</li></ul>`,
+      rule: "Không ẩn ô hết món, để khách biết quán có bán loại đó nhưng đang hết.",
+      set: () => { state = { sheet: null, view: "menu", cart: [], spot: "temp" }; openSheet("bacxiu"); state.spot = "temp"; },
+    },
+    {
+      title: "Món chỉ có một loại: như hiện nay",
+      body: `<p>Trà gừng chỉ có Nóng nên <b>không có nhóm Loại</b>. Loại và ml chỉ ghi ở dòng mô tả. Món chỉ có Lạnh (Trà đá) cũng vậy.</p>`,
+      rule: "Món đã ghép nhưng menu của quán chỉ có một món trong cặp cũng hiện như thế này.",
+      set: () => { state = { sheet: null, view: "menu", cart: [] }; openSheet("tragung"); },
+    },
+    {
+      title: "Cả hai loại cùng hết",
+      body: `<p>Matcha latte hết cả Lạnh lẫn Nóng: thẻ mờ, ghi "Hết món" và không bấm được, giống món hết hiện nay.</p>`,
+      rule: "Đây là bước cuối. Bạn có thể bấm trực tiếp trong điện thoại để thử thêm.",
+      set: () => { state = { sheet: null, view: "menu", cart: [], spot: "card-matcha", scrollTo: "card-matcha" }; },
+    },
+  ];
+
+  const stepsEl = document.getElementById("steps");
+  const detailEl = document.getElementById("detail");
+  const prevBtn = document.getElementById("prev");
+  const nextBtn = document.getElementById("next");
+  const countEl = document.getElementById("count");
+  let cur = 0;
+
+  stepsEl.innerHTML = STEPS.map((s, i) => `<li><button type="button" data-step="${i}"><span class="num">${i + 1}</span><span>${s.title}</span></button></li>`).join("");
+  stepsEl.addEventListener("click", (e) => { const b = e.target.closest("[data-step]"); if (b) go(Number(b.dataset.step)); });
+  prevBtn.addEventListener("click", () => go(cur - 1));
+  document.getElementById("mprev").addEventListener("click", () => go(cur - 1));
+  document.getElementById("mnext").addEventListener("click", () => go(cur + 1));
+  nextBtn.addEventListener("click", () => go(cur + 1));
+  document.addEventListener("keydown", (e) => {
+    if (e.target.closest && e.target.closest("input, textarea")) return;
+    if (e.key === "ArrowRight") go(cur + 1);
+    if (e.key === "ArrowLeft") go(cur - 1);
+  });
+
+  function go(i) {
+    if (i < 0 || i >= STEPS.length) return;
+    cur = i;
+    const s = STEPS[i];
+    s.set();
+    render();
+    stepsEl.querySelectorAll("[data-step]").forEach((b, j) => {
+      if (j === i) b.setAttribute("aria-current", "step");
+      else b.removeAttribute("aria-current");
+    });
+    detailEl.innerHTML = `<h2>${i + 1}. ${s.title}</h2>${s.body}<div class="rule"><b>Quy tắc:</b> ${s.rule}</div>`;
+    prevBtn.disabled = i === 0;
+    nextBtn.disabled = i === STEPS.length - 1;
+    countEl.textContent = `Bước ${i + 1}/${STEPS.length}`;
+    document.getElementById("mtitle").textContent = `${i + 1}/${STEPS.length} · ${s.title}`;
+    document.getElementById("mprev").disabled = i === 0;
+    document.getElementById("mnext").disabled = i === STEPS.length - 1;
+    sheetEl.scrollTop = 0;
+  }
+
+  go(0);
+})();
+</script>
+</body>
+</html>
