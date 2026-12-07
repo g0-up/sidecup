@@ -1,70 +1,83 @@
 import { describe, expect, it } from "vitest";
-import type { MenuProduct } from "./api";
-import { groupProducts, type MenuCard } from "./product-groups";
-import { fold, groupByCategory, matches } from "./search";
+import type { MenuProduct, MenuVariant } from "./api";
+import { activeSectionIndex, fold, groupByCategory, matches, OTHER_GROUP_ID } from "./search";
+
+const v = (temperature: "cold" | "hot", volume_ml: number | null = null): MenuVariant => ({
+  temperature,
+  volume_ml,
+  price: 10000,
+  available: true,
+  has_ice: temperature === "cold",
+});
 
 const product = (id: string, category_ids: string[] = [], extra: Partial<MenuProduct> = {}): MenuProduct => ({
   id,
   name: id,
-  price: 10000,
   image_url: null,
   has_sweet: true,
-  has_ice: true,
-  available: true,
-  temperature: "cold",
-  volume_ml: null,
   category_ids,
-  group_id: null,
+  variants: [v("cold")],
   ...extra,
 });
 
-const card = (p: MenuProduct): MenuCard => groupProducts([p])[0];
-const ids = (cards: MenuCard[]) => cards.map((c) => c.key);
-
 describe("fold và matches", () => {
   it("bỏ dấu, hoa thường và khoảng trắng", () => {
-    const cfs = card(product("x", [], { name: "Cà phê sữa đá" }));
-    for (const q of ["ca phe", "CA PHE", "caphe", "sua da", "Cà Phê"]) expect(matches(cfs, q)).toBe(true);
-    expect(matches(card(product("x", [], { name: "Cacao bạc hà" })), "ca cao")).toBe(true);
+    const cfs = product("x", [], { name: "Cà phê sữa đá" });
+    for (const q of ["ca phe", "CA PHE", "caphe", "sua da", "Cà Phê", ""]) expect(matches(cfs, q)).toBe(true);
+    expect(matches(product("x", [], { name: "Cacao bạc hà" }), "ca cao")).toBe(true);
     expect(fold("Đường đen")).toBe("duongden");
     expect(matches(cfs, "trà")).toBe(false);
   });
 
-  it("tìm được theo loại món và dung tích; ô trống khớp mọi món", () => {
-    const hot = card(product("Cacao", [], { temperature: "hot", volume_ml: 360 }));
-    expect(matches(hot, "nóng")).toBe(true);
-    expect(matches(hot, "360")).toBe(true);
-    expect(matches(card(product("Trà")), "nong")).toBe(false);
-    expect(matches(card(product("Trà")), "  ")).toBe(true);
+  it("tìm theo loại và dung tích: 'nong' chỉ ra món có loại nóng", () => {
+    const both = product("both", [], { name: "Cacao", variants: [v("cold", 500), v("hot", 360)] });
+    const coldOnly = product("cold", [], { name: "Bạc xỉu", variants: [v("cold", 500)] });
+    expect(matches(both, "nong")).toBe(true);
+    expect(matches(both, "Nóng")).toBe(true);
+    expect(matches(coldOnly, "nong")).toBe(false);
+    expect(matches(coldOnly, "lanh")).toBe(true);
+    expect(matches(both, "360")).toBe(true);
+    expect(matches(coldOnly, "360")).toBe(false);
+    expect(matches(both, "cacao nong")).toBe(true);
+    expect(matches(both, "nóng 360")).toBe(true);
+    expect(matches(coldOnly, "lạnh 500ml")).toBe(true);
+    expect(matches(both, "lanh 360")).toBe(false);
   });
 });
 
 describe("groupByCategory", () => {
   const cats = [
-    { id: "c1", name: "Bán chạy" },
-    { id: "c2", name: "Cà phê" },
-    { id: "c3", name: "Trống" },
+    { id: "a", name: "Bán chạy", sort: 0 },
+    { id: "b", name: "Cà phê", sort: 1 },
+    { id: "empty", name: "Trống", sort: 2 },
   ];
 
-  it("món ở nhiều danh mục hiện ở mỗi nhóm; món chưa có danh mục vào Khác; bỏ nhóm rỗng", () => {
-    const a = product("a", ["c1", "c2"]);
-    const b = product("b", ["c2"]);
-    const c = product("c");
-    const gone = product("d", ["c-deleted"]);
-    const groups = groupByCategory(groupProducts([a, b, c, gone]), cats);
-    expect(groups.map((g) => [g.id, g.name, ids(g.cards)])).toEqual([
-      ["c1", "Bán chạy", ["a"]],
-      ["c2", "Cà phê", ["a", "b"]],
-      ["other", "Khác", ["c", "d"]],
+  it("theo thứ tự danh mục, món nhiều danh mục ở mỗi nhóm, món chưa có danh mục vào Khác, bỏ nhóm rỗng", () => {
+    const groups = groupByCategory(
+      [product("p1", ["b", "a"]), product("p2", ["b"]), product("p3"), product("p4", ["gone"])],
+      cats,
+    );
+    expect(groups.map((g) => [g.id, g.name, g.products.map((p) => p.id)])).toEqual([
+      ["a", "Bán chạy", ["p1"]],
+      ["b", "Cà phê", ["p1", "p2"]],
+      [OTHER_GROUP_ID, "Khác", ["p3", "p4"]],
     ]);
   });
 
-  it("không có nhóm Khác khi món nào cũng có danh mục", () => {
-    expect(groupByCategory(groupProducts([product("a", ["c1"])]), cats).map((g) => g.id)).toEqual(["c1"]);
+  it("không có danh mục thì một nhóm Khác", () => {
+    expect(groupByCategory([product("p1")], []).map((g) => g.id)).toEqual([OTHER_GROUP_ID]);
+    expect(groupByCategory([], cats)).toEqual([]);
   });
+});
 
-  it("chưa có danh mục thì một nhóm all không tiêu đề", () => {
-    const list = groupProducts([product("a"), product("b")]);
-    expect(groupByCategory(list, [])).toEqual([{ id: "all", name: null, cards: list }]);
+describe("activeSectionIndex", () => {
+  it("mục đang xem là tiêu đề cuối cùng đã lên tới vạch dưới hàng dính", () => {
+    // Chưa tiêu đề nào lên tới vạch: mục đầu.
+    expect(activeSectionIndex([200, 600, 900], 68)).toBe(0);
+    // Tiêu đề thứ hai vừa chạm vạch.
+    expect(activeSectionIndex([-300, 68, 400], 68)).toBe(1);
+    // Đã cuộn qua tiêu đề cuối.
+    expect(activeSectionIndex([-900, -500, -20], 68)).toBe(2);
+    expect(activeSectionIndex([], 68)).toBe(0);
   });
 });

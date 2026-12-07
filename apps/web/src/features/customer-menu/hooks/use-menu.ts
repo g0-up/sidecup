@@ -4,7 +4,12 @@ import { getClientId } from "@/shared/api/client-id";
 import { ApiError, isApiError } from "@/shared/api/errors";
 import { MSG, wsUrl } from "@/shared/realtime/messages";
 import { useSocket } from "@/shared/realtime/use-socket";
-import { getMenu, type Menu, type MenuUpdate } from "../api";
+import { getMenu, type Menu, type MenuProduct, type MenuUpdate } from "../api";
+
+// orderable: bỏ món không có loại nào (dữ liệu lỗi hoặc bản API cũ), để trang không vỡ khi thiếu variants.
+export function orderable(products: MenuProduct[]): MenuProduct[] {
+  return products.filter((p) => Array.isArray(p.variants) && p.variants.length > 0);
+}
 
 export type MenuState =
   | { status: "loading" }
@@ -22,7 +27,7 @@ export function useMenu(token: string) {
     try {
       const menu = await getMenu(token);
       hasData.current = true;
-      setState({ status: "ready", menu });
+      setState({ status: "ready", menu: { ...menu, products: orderable(menu.products) } });
     } catch (e) {
       if (isApiError(e, "QR_REVOKED")) {
         navigate("/revoked", { replace: true });
@@ -68,7 +73,7 @@ export function useMenu(token: string) {
               status: "ready",
               menu: {
                 ...s.menu,
-                products: upd.products ?? s.menu.products,
+                products: upd.products ? orderable(upd.products) : s.menu.products,
                 categories: upd.categories ?? s.menu.categories,
                 ordering: upd.ordering ?? s.menu.ordering,
               },

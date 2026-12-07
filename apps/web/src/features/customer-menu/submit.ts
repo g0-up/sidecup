@@ -1,4 +1,17 @@
 import { uuid } from "@/shared/lib/uuid";
+import type { CreateOrderLine } from "./api";
+import type { CartState } from "./cart";
+
+// orderItems: dòng đơn gửi API. Luôn kèm loại; ngọt/đá chỉ gửi khi món có tuỳ chọn đó.
+export function orderItems(cart: CartState): CreateOrderLine[] {
+  return cart.map((l) => ({
+    product_id: l.productId,
+    temperature: l.temperature,
+    qty: l.qty,
+    ...(l.sweet ? { sweet: l.sweet } : {}),
+    ...(l.ice ? { ice: l.ice } : {}),
+  }));
+}
 
 // Idempotency key gắn với một ý định đặt đơn: sinh và lưu sessionStorage TRƯỚC khi gọi API,
 // chỉ xoá khi nhận 2xx. Reload hoặc bấm lại giữa chừng dùng lại key cũ → server trả đơn cũ, không tạo trùng.

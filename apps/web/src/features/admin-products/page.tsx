@@ -1,80 +1,128 @@
 import { useQuery } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
 import { useMemo, useState } from "react";
+import { categoriesKey, listCategories } from "@/features/admin-categories/api";
+import { listMenus, menusKey } from "@/features/admin-menus/api";
 import { errorMessage } from "@/shared/api/errors";
 import { useDocumentHead } from "@/shared/hooks/use-document-head";
+import type { Temperature } from "@/shared/lib/product-badge";
 import { Button } from "@/shared/ui/button";
-import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/shared/ui/table";
-import { listProducts, productsKey, type Product } from "./api";
+import { byProductOrder, listProducts, productsKey, type Product } from "./api";
+import { NewProductRow } from "./components/new-product-row";
+import { PriceRow } from "./components/price-row";
 import { ProductFormDialog } from "./components/product-form";
-import { ProductRow } from "./components/product-row";
-import { useToggleAvailability } from "./hooks/use-toggle-availability";
+import { VariantSheet } from "./components/variant-sheet";
+import { useVariantAvailability } from "./hooks/use-variant-availability";
+
+interface Group {
+  id: string;
+  name: string;
+  products: Product[];
+}
 
 export function Component() {
-  const { data, isPending, error, refetch } = useQuery({ queryKey: productsKey, queryFn: ({ signal }) => listProducts(signal) });
-  const toggle = useToggleAvailability();
-  useDocumentHead({ title: "Món — Gọi nước" });
-  const [target, setTarget] = useState<Product | "new" | null>(null);
+  const products = useQuery({ queryKey: productsKey, queryFn: ({ signal }) => listProducts(signal) });
+  const categories = useQuery({ queryKey: categoriesKey, queryFn: ({ signal }) => listCategories(signal) });
+  const menus = useQuery({ queryKey: menusKey, queryFn: ({ signal }) => listMenus(signal) });
+  const toggle = useVariantAvailability();
+  useDocumentHead({ title: "Bảng giá — Gọi nước" });
+  // Mở theo id để sheet và form luôn đọc món mới nhất trong cache (sau khi bật/tắt, lưu ô…).
+  const [cell, setCell] = useState<{ id: string; temperature: Temperature } | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [createdId, setCreatedId] = useState<string | null>(null);
 
-  const products = useMemo(
-    () => [...(data ?? [])].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, "vi")),
-    [data],
-  );
-  const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
-  const nextSort = products.length > 0 ? Math.min(10000, products[products.length - 1].sort + 10) : 10;
+  const list = products.data;
+  const byId = useMemo(() => new Map((list ?? []).map((p) => [p.id, p])), [list]);
+  // Theo thứ tự danh mục; món nhiều danh mục hiện dưới từng danh mục; món chưa có danh mục ở cuối.
+  const groups = useMemo<Group[]>(() => {
+    const sorted = [...(list ?? [])].sort(byProductOrder);
+    const cats = categories.data ?? [];
+    const known = new Set(cats.map((c) => c.id));
+    return [
+      ...cats.map((c) => ({ id: c.id, name: c.name, products: sorted.filter((p) => p.category_ids.includes(c.id)) })),
+      { id: "", name: "Chưa có danh mục", products: sorted.filter((p) => !p.category_ids.some((id) => known.has(id))) },
+    ].filter((g) => g.products.length > 0);
+  }, [list, categories.data]);
+  const nextSort = Math.min(10000, Math.max(0, ...(list ?? []).map((p) => p.sort)) + 10);
+
+  const error = products.error ?? categories.error;
+  const cellProduct = cell ? byId.get(cell.id) : undefined;
+  const detail = detailId ? (byId.get(detailId) ?? null) : null;
+  // Món vừa tạo nằm ở nhiều danh mục thì chỉ ô lạnh của lần xuất hiện đầu nhận focus.
+  let focusPending = createdId !== null;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-semibold">Món</h1>
-          <p className="text-sm text-muted-foreground">Tắt công tắc khi hết món; menu khách cập nhật ngay.</p>
-        </div>
-        <Button onClick={() => setTarget("new")}>
-          <Plus /> Thêm món
-        </Button>
+    <div className="mx-auto max-w-2xl pb-6">
+      <div className="px-4 pt-4 pb-2">
+        <h1 className="text-xl font-semibold">Bảng giá</h1>
+        <p className="text-sm text-muted-foreground">Chạm ô để sửa giá, ml; gạt công tắc khi hết.</p>
       </div>
 
-      {isPending ? (
-        <p className="text-muted-foreground">Đang tải…</p>
-      ) : error ? (
-        <div role="alert" className="space-y-2">
+      {error ? (
+        <div role="alert" className="space-y-2 px-4">
           <p className="text-destructive">{errorMessage(error)}</p>
-          <Button variant="outline" onClick={() => void refetch()}>
+          <Button
+            variant="outline"
+            onClick={() => {
+              void products.refetch();
+              void categories.refetch();
+            }}
+          >
             Thử lại
           </Button>
         </div>
-      ) : products.length === 0 ? (
-        <p className="text-muted-foreground">Chưa có món nào. Bấm “Thêm món” để bắt đầu.</p>
+      ) : !list || !categories.data ? (
+        <p className="px-4 text-muted-foreground">Đang tải…</p>
       ) : (
-        <div className="rounded-lg border bg-background">
-          <Table stacked>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Thứ tự</TableHead>
-                <TableHead>Món</TableHead>
-                <TableHead>Giá</TableHead>
-                <TableHead>Tuỳ chọn</TableHead>
-                <TableHead>Trạng thái</TableHead>
-                <TableHead />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {products.map((p) => (
-                <ProductRow
-                  key={p.id}
-                  product={p}
-                  partner={p.paired_product_id ? byId.get(p.paired_product_id) : undefined}
-                  onToggle={(available) => toggle.mutate({ id: p.id, available })}
-                  onEdit={() => setTarget(p)}
-                />
-              ))}
-            </TableBody>
-          </Table>
+        <div className="border-y bg-background sm:rounded-lg sm:border">
+          <NewProductRow
+            categories={categories.data}
+            menuIds={menus.data?.map((m) => m.id)}
+            nextSort={nextSort}
+            onCreated={(p) => setCreatedId(p.id)}
+          />
+          {menus.error && (
+            <p role="alert" className="border-b px-4 py-2 text-sm text-destructive">
+              Không tải được danh sách menu nên chưa tạo được món: {errorMessage(menus.error)}
+            </p>
+          )}
+          {groups.length === 0 ? (
+            <p className="px-4 py-6 text-muted-foreground">Chưa có món nào. Nhập tên món mới ở trên để bắt đầu.</p>
+          ) : (
+            groups.map((g) => (
+              <section key={g.id || "none"} aria-labelledby={`group-${g.id || "none"}`}>
+                <h2 id={`group-${g.id || "none"}`} className="bg-muted px-4 pt-2.5 pb-1 text-sm font-bold text-muted-foreground">
+                  {g.name}
+                </h2>
+                <ul>
+                  {g.products.map((p) => {
+                    const focusCold = focusPending && p.id === createdId;
+                    if (focusCold) focusPending = false;
+                    return (
+                      <PriceRow
+                        key={p.id}
+                        product={p}
+                        focusCold={focusCold}
+                        onDetail={() => setDetailId(p.id)}
+                        onEditCell={(temperature) => {
+                          setCreatedId(null);
+                          setCell({ id: p.id, temperature });
+                        }}
+                        onToggle={(temperature, available) => toggle.mutate({ id: p.id, temperature, available })}
+                      />
+                    );
+                  })}
+                </ul>
+              </section>
+            ))
+          )}
         </div>
       )}
 
-      <ProductFormDialog target={target} nextSort={nextSort} onClose={() => setTarget(null)} />
+      <VariantSheet
+        target={cell && cellProduct ? { product: cellProduct, temperature: cell.temperature } : null}
+        onClose={() => setCell(null)}
+      />
+      <ProductFormDialog product={detail} onClose={() => setDetailId(null)} />
     </div>
   );
 }

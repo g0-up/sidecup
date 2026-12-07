@@ -2,7 +2,8 @@ import { http, HttpResponse, type HttpHandler } from "msw";
 import type { Category, CategoryInput } from "@/features/admin-categories/api";
 import { MENU_PRICE_MAX, type MenuDetail, type MenuInput, type MenuItemInput, type MenuSummary } from "@/features/admin-menus/api";
 import type { Partner, PartnerInput, QrCode } from "@/features/admin-partners/api";
-import type { Product, ProductInput } from "@/features/admin-products/api";
+import type { Product, ProductInput, Variant, VariantInput } from "@/features/admin-products/api";
+import type { Temperature } from "@/shared/lib/product-badge";
 import type { Adjustment, AdjustmentInput, CommissionLine, FunnelLine } from "@/features/admin-reports/api";
 import { addDays, todayISO } from "@/features/admin-reports/period";
 import { formatVND } from "@/shared/lib/money";
@@ -18,8 +19,8 @@ const invalid = (fields: Record<string, string>) => err(422, "VALIDATION", "Dữ
 type MockMenu = Omit<MenuDetail, "partners">;
 
 interface AdminState {
-  // menu_ids của món suy ra từ menus lúc trả về, như API; paired_product_id suy ra từ group_id.
-  products: (Omit<Product, "menu_ids" | "paired_product_id"> & { group_id: string | null })[];
+  // menu_ids của món suy ra từ menus lúc trả về, như API.
+  products: Omit<Product, "menu_ids">[];
   // product_count suy ra từ category_ids của món lúc trả về.
   categories: Omit<Category, "product_count">[];
   menus: MockMenu[];
@@ -34,13 +35,13 @@ export const MOCK_MENU_ID = "00000000-0000-4000-9000-000000000001";
 function fresh(): AdminState {
   const now = new Date().toISOString();
   return {
-    products: db.products.map((p, i) => ({ ...p, sort: (i + 1) * 10, created_at: now, updated_at: now })),
+    products: db.products.map((p, i) => ({ ...p, sort: (i + 1) * 10, variants: p.variants.map((v) => ({ ...v })) })),
     categories: db.categories.map((c) => ({ ...c, created_at: now, updated_at: now })),
     menus: [
       {
         id: MOCK_MENU_ID,
         name: "Menu chung",
-        items: db.products.map((p) => ({ product_id: p.id, price: null })),
+        items: db.products.map((p) => ({ product_id: p.id, cold_price: null, hot_price: null })),
         created_at: now,
         updated_at: now,
       },
@@ -86,9 +87,11 @@ const view = ({ partner_id: _p, ...q }: AdminState["qrcodes"][number]): QrCode =
 const byCategoryOrder = (a: { sort: number; name: string }, b: { sort: number; name: string }) =>
   a.sort - b.sort || a.name.localeCompare(b.name, "vi");
 
-const productView = ({ group_id, ...p }: AdminState["products"][number]): Product => ({
+const TEMPS: Temperature[] = ["cold", "hot"];
+
+const productView = (p: AdminState["products"][number]): Product => ({
   ...p,
-  paired_product_id: (group_id && state.products.find((x) => x.id !== p.id && x.group_id === group_id)?.id) || null,
+  variants: TEMPS.flatMap((t) => p.variants.filter((v) => v.temperature === t)),
   menu_ids: state.menus.filter((m) => m.items.some((i) => i.product_id === p.id)).map((m) => m.id),
   category_ids: state.categories
     .filter((c) => p.category_ids.includes(c.id))
@@ -116,64 +119,42 @@ function checkCategory(body: CategoryInput, exceptId?: string): CategoryInput | 
 
 const categoryNotFound = () => err(404, "CATEGORY_NOT_FOUND", "Không tìm thấy danh mục");
 
-// Kiểm loại món, dung tích và danh mục như API; món nóng luôn lưu không có đá.
+// Kiểm tên và danh mục như API.
 function checkProduct(body: ProductInput): Response | null {
-  if (!body.name?.trim()) return invalid({ name: "Không được để trống" });
-  if (body.temperature !== undefined && body.temperature !== "hot" && body.temperature !== "cold") {
-    return invalid({ temperature: "Loại món không hợp lệ" });
-  }
-  const v = body.volume_ml;
-  if (v !== null && v !== undefined && (!Number.isInteger(v) || v < 1 || v > 5000)) {
-    return invalid({ volume_ml: "Dung tích từ 1 đến 5000 ml" });
-  }
+  const name = body.name?.trim() ?? "";
+  if (!name) return invalid({ name: "Không được để trống" });
+  if ([...name].length > 100) return invalid({ name: "Tối đa 100 ký tự" });
   if (body.category_ids?.some((id) => !state.categories.some((c) => c.id === id))) {
     return invalid({ category_ids: "Có danh mục không tồn tại" });
   }
   return null;
 }
 
-function productFields({ menu_ids: _m, paired_product_id: _pair, category_ids, ...body }: ProductInput) {
-  const temperature = body.temperature ?? "cold";
+function productFields({ menu_ids: _m, category_ids, ...body }: ProductInput) {
   return {
-    ...body,
-    temperature,
-    volume_ml: body.volume_ml ?? null,
-    has_ice: body.has_ice && temperature !== "hot",
+    name: body.name.trim(),
+    image_url: body.image_url ?? null,
+    has_sweet: body.has_sweet ?? true,
+    sort: body.sort ?? 0,
     ...(category_ids ? { category_ids: [...new Set(category_ids)] } : {}),
   };
 }
 
-// Ghép món như API: thiếu field giữ cặp; null bỏ ghép cả hai món; id ghép với món khác loại đó (bỏ cặp cũ).
-// Trả lỗi 422/hàm ghi cặp; chỉ ghi sau khi mọi kiểm tra khác đã qua.
-function planPair(selfId: string | null, input: ProductInput): Response | ((id: string) => void) {
-  const self = selfId ? state.products.find((p) => p.id === selfId) : undefined;
-  const prevGroup = self?.group_id ?? null;
-  const current = prevGroup ? state.products.find((p) => p.id !== selfId && p.group_id === prevGroup) : undefined;
-  const field = input.paired_product_id;
-  const want = field === undefined ? (current?.id ?? null) : field;
-  const temperature = input.temperature ?? "cold";
-  const clear = () => {
-    if (prevGroup) for (const p of state.products) if (p.group_id === prevGroup) p.group_id = null;
-  };
-  if (want === null) return clear;
-  const pair = (msg: string) => invalid({ paired_product_id: msg });
-  if (want === selfId) return pair("Không thể ghép món với chính nó");
-  const other = state.products.find((p) => p.id === want);
-  if (!other) return pair("Món ghép không tồn tại");
-  const kept = current?.id === want;
-  if (other.temperature === temperature) {
-    return kept
-      ? invalid({ temperature: "Món đang ghép với món khác loại; bỏ ghép trước khi đổi loại" })
-      : pair("Chỉ ghép được món nóng với món lạnh");
-  }
-  if (!kept && other.group_id) return pair("Món này đã ghép với món khác");
-  if (kept) return () => {};
-  return (id) => {
-    clear();
-    const group = newId();
-    for (const p of state.products) if (p.id === id || p.id === other.id) p.group_id = group;
-  };
+// Kiểm một loại như API: dung tích 1..5000 (bắt buộc), giá 0..10.000.000; loại nóng không có đá.
+function checkVariant(t: string, body: VariantInput): Response | Omit<Variant, "temperature" | "available"> {
+  const fields: Record<string, string> = {};
+  const ml = body.volume_ml;
+  if (typeof ml !== "number" || !Number.isInteger(ml) || ml < 1 || ml > 5000) fields.volume_ml = "Dung tích từ 1 đến 5000 ml";
+  const price = body.price;
+  if (typeof price !== "number" || !Number.isInteger(price) || price < 0) fields.price = "Phải lớn hơn hoặc bằng 0";
+  else if (price > MENU_PRICE_MAX) fields.price = "Phải nhỏ hơn hoặc bằng 10000000";
+  if (Object.keys(fields).length > 0) return invalid(fields);
+  return { volume_ml: ml, price, has_ice: t === "cold" && !!body.has_ice };
 }
+
+const isTemp = (t: unknown): t is Temperature => t === "cold" || t === "hot";
+const productNotFound = () => err(404, "PRODUCT_NOT_FOUND", "Không tìm thấy món");
+const variantNotFound = () => err(404, "VARIANT_NOT_FOUND", "Món chưa có loại này");
 
 function menuDetail(m: MockMenu): MenuDetail {
   const order = (id: string) => state.products.find((p) => p.id === id);
@@ -193,14 +174,15 @@ const nameTaken = (name: string, exceptId?: string) =>
 function checkMenu(body: MenuInput, exceptId?: string): { name: string; items: MenuItemInput[] } | Response {
   const name = body.name?.trim() ?? "";
   if (!name) return invalid({ name: "Không được để trống" });
-  const items = new Map<string, number | null>();
+  const items = new Map<string, MenuItemInput>();
+  const badPrice = (v: number | null | undefined) => v != null && (v < 0 || v > MENU_PRICE_MAX);
   for (const it of body.items ?? []) {
-    if (it.price !== null && (it.price < 0 || it.price > MENU_PRICE_MAX)) return invalid({ items: "Giá phải từ 0 đến 10.000.000" });
+    if (badPrice(it.cold_price) || badPrice(it.hot_price)) return invalid({ items: "Giá phải từ 0 đến 10.000.000" });
     if (!state.products.some((p) => p.id === it.product_id)) return invalid({ items: "Có món không tồn tại" });
-    items.set(it.product_id, it.price);
+    items.set(it.product_id, { product_id: it.product_id, cold_price: it.cold_price ?? null, hot_price: it.hot_price ?? null });
   }
   if (nameTaken(name, exceptId)) return invalid({ name: "Đã có menu tên này" });
-  return { name, items: [...items].map(([product_id, price]) => ({ product_id, price })) };
+  return { name, items: [...items.values()] };
 }
 
 const menuNotFound = () => err(404, "MENU_NOT_FOUND", "Không tìm thấy menu");
@@ -211,7 +193,7 @@ function syncProductMenus(productId: string, menuIds: string[] | undefined): Res
   if (menuIds.some((id) => !state.menus.some((m) => m.id === id))) return invalid({ menu_ids: "Có menu không tồn tại" });
   for (const m of state.menus) {
     const has = m.items.some((i) => i.product_id === productId);
-    if (menuIds.includes(m.id) && !has) m.items.push({ product_id: productId, price: null });
+    if (menuIds.includes(m.id) && !has) m.items.push({ product_id: productId, cold_price: null, hot_price: null });
     if (!menuIds.includes(m.id) && has) m.items = m.items.filter((i) => i.product_id !== productId);
   }
   return null;
@@ -265,20 +247,8 @@ export const adminHandlers: HttpHandler[] = [
     const bad = checkProduct(input);
     if (bad) return bad;
     if (menu_ids?.some((id) => !state.menus.some((m) => m.id === id))) return invalid({ menu_ids: "Có menu không tồn tại" });
-    const writePair = planPair(null, input);
-    if (writePair instanceof Response) return writePair;
-    const now = new Date().toISOString();
-    const p = {
-      id: newId(),
-      available: true,
-      category_ids: [],
-      group_id: null,
-      ...productFields(input),
-      created_at: now,
-      updated_at: now,
-    };
+    const p = { id: newId(), category_ids: [], variants: [], ...productFields(input) };
     state.products.push(p);
-    writePair(p.id);
     syncProductMenus(p.id, menu_ids);
     return HttpResponse.json(productView(p), { status: 201 });
   }),
@@ -290,23 +260,50 @@ export const adminHandlers: HttpHandler[] = [
   }),
   http.put("/api/seller/products/:id", async ({ params, request }) => {
     const p = state.products.find((x) => x.id === params.id);
-    if (!p) return err(404, "PRODUCT_NOT_FOUND", "Không tìm thấy món");
+    if (!p) return productNotFound();
     const input = (await request.json()) as ProductInput;
     const bad = checkProduct(input);
     if (bad) return bad;
-    const writePair = planPair(p.id, input);
-    if (writePair instanceof Response) return writePair;
     const badMenus = syncProductMenus(p.id, input.menu_ids);
     if (badMenus) return badMenus;
-    Object.assign(p, productFields(input), { updated_at: new Date().toISOString() });
-    writePair(p.id);
+    Object.assign(p, productFields(input));
     return HttpResponse.json(productView(p));
   }),
-  http.patch("/api/seller/products/:id/availability", async ({ params, request }) => {
+  // Thêm hoặc sửa một loại: 201 khi mới thêm; thiếu available thì loại mới đang bán, loại cũ giữ nguyên.
+  http.put("/api/seller/products/:id/variants/:t", async ({ params, request }) => {
     const p = state.products.find((x) => x.id === params.id);
-    if (!p) return err(404, "PRODUCT_NOT_FOUND", "Không tìm thấy món");
+    if (!p) return productNotFound();
+    const t = params.t;
+    if (!isTemp(t)) return invalid({ temperature: "Loại món không hợp lệ" });
+    const body = (await request.json()) as VariantInput;
+    const ok = checkVariant(t, body);
+    if (ok instanceof Response) return ok;
+    const existing = p.variants.find((v) => v.temperature === t);
+    if (existing) {
+      Object.assign(existing, ok, body.available === undefined ? {} : { available: body.available });
+      return HttpResponse.json(productView(p));
+    }
+    p.variants.push({ temperature: t, ...ok, available: body.available ?? true });
+    return HttpResponse.json(productView(p), { status: 201 });
+  }),
+  http.patch("/api/seller/products/:id/variants/:t/availability", async ({ params, request }) => {
+    const p = state.products.find((x) => x.id === params.id);
+    if (!p) return productNotFound();
+    const v = p.variants.find((x) => x.temperature === params.t);
+    if (!v) return variantNotFound();
     const { available } = (await request.json()) as { available: boolean };
-    Object.assign(p, { available, updated_at: new Date().toISOString() });
+    v.available = available;
+    return HttpResponse.json(productView(p));
+  }),
+  // Bỏ loại: xoá luôn giá menu riêng của loại đó.
+  http.delete("/api/seller/products/:id/variants/:t", ({ params }) => {
+    const p = state.products.find((x) => x.id === params.id);
+    if (!p) return productNotFound();
+    const t = params.t;
+    if (!isTemp(t) || !p.variants.some((v) => v.temperature === t)) return variantNotFound();
+    p.variants = p.variants.filter((v) => v.temperature !== t);
+    const field = t === "cold" ? "cold_price" : "hot_price";
+    for (const m of state.menus) for (const i of m.items) if (i.product_id === p.id) i[field] = null;
     return HttpResponse.json(productView(p));
   }),
 

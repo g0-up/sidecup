@@ -5,20 +5,23 @@ export type Sweet = "less" | "medium" | "sweet";
 export type Ice = "none" | "less" | "normal";
 export type OrderingReason = "paused" | "closed" | "inactive";
 
+// Một loại của món (lạnh hoặc nóng); giá đã tính theo menu của quán. Thứ tự: lạnh trước, nóng sau.
+export interface MenuVariant {
+  temperature: Temperature;
+  volume_ml: number | null;
+  price: number;
+  available: boolean;
+  has_ice: boolean;
+}
+
 export interface MenuProduct {
   id: string;
   name: string;
-  price: number;
   image_url: string | null;
   has_sweet: boolean;
-  has_ice: boolean;
-  available: boolean;
-  temperature: Temperature;
-  volume_ml: number | null;
   // Danh mục món thuộc về, theo thứ tự danh mục; rỗng thì món nằm trong nhóm "Khác".
   category_ids: string[];
-  // Cặp nóng/lạnh: hai món cùng group_id hiện chung một thẻ, khách chọn Lạnh hoặc Nóng; null = món đơn.
-  group_id: string | null;
+  variants: MenuVariant[];
 }
 
 export interface MenuCategory {
@@ -60,6 +63,8 @@ export interface MenuUpdate {
 
 export interface CreateOrderLine {
   product_id: string;
+  // Luôn gửi: món có cả lạnh và nóng thì API bắt buộc chọn loại.
+  temperature: Temperature;
   qty: number;
   sweet?: Sweet;
   ice?: Ice;

@@ -33,30 +33,55 @@ function capturePut() {
 describe("Trang sửa menu", () => {
   beforeEach(() => resetAdminMock());
 
-  it("bỏ tích thì khoá ô giá và bỏ món khỏi menu; ô giá trống gửi null", async () => {
+  it("mỗi loại có ô giá riêng, gợi ý giá ở Bảng giá; bỏ tích thì khoá ô và bỏ món khỏi menu", async () => {
     const sent = capturePut();
     renderDetail();
 
-    const bacXiu = await screen.findByRole("checkbox", { name: "Bạc xỉu" });
+    const cfs = await screen.findByRole("textbox", { name: "Giá menu Cà phê sữa lạnh" });
+    expect(cfs).toHaveAttribute("placeholder", "25000");
+    expect(cfs).toHaveAccessibleDescription("Bảng giá 25.000đ · 500ml");
+    const cfsHot = screen.getByRole("textbox", { name: "Giá menu Cà phê sữa nóng" });
+    expect(cfsHot).toHaveAttribute("placeholder", "22000");
+    // Món chỉ có loại lạnh: không có ô giá nóng.
+    expect(screen.queryByRole("textbox", { name: "Giá menu Bạc xỉu nóng" })).not.toBeInTheDocument();
+    const bacXiu = screen.getByRole("checkbox", { name: "Bạc xỉu" });
+    expect(within(bacXiu.closest("tr")!).getByText("Chưa có loại nóng")).toBeInTheDocument();
     expect(bacXiu).toBeChecked();
-    // Loại món và dung tích đọc kèm, để hai món cùng tên không bị nhầm.
-    expect(bacXiu).toHaveAccessibleDescription("Lạnh · 500ml");
-    expect(screen.getByLabelText("Giá menu Bạc xỉu")).toHaveAccessibleDescription("Lạnh · 500ml");
     await userEvent.click(bacXiu);
-    expect(screen.getByLabelText("Giá menu Bạc xỉu")).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Giá menu Bạc xỉu lạnh" })).toBeDisabled();
 
-    await userEvent.type(screen.getByLabelText("Giá menu Cà phê sữa đá"), "20000");
+    await userEvent.type(cfs, "20000");
+    await userEvent.type(screen.getByRole("textbox", { name: "Giá menu Cacao bạc hà nóng" }), "28000");
     await userEvent.click(screen.getByRole("button", { name: "Lưu menu" }));
 
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0].name).toBe("Menu chung");
     expect(sent[0].items).toEqual(
       expect.arrayContaining([
-        { product_id: "p-cfsd", price: 20000 },
-        { product_id: "p-nuoc", price: null },
+        { product_id: "p-cfsd", cold_price: 20000, hot_price: null },
+        { product_id: "p-cacao", cold_price: null, hot_price: 28000 },
+        { product_id: "p-nuoc", cold_price: null, hot_price: null },
       ]),
     );
     expect(sent[0].items.map((i) => i.product_id)).not.toContain("p-bacxiu");
+  });
+
+  it("món chưa có loại ghi Chưa có loại, không có ô giá nhưng vẫn tích được", async () => {
+    const sent = capturePut();
+    const { products } = (await (await fetch("/api/seller/products")).json()) as { products: object[] };
+    const bare = { id: "p-moi", name: "Trà tắc", image_url: null, has_sweet: true, sort: 100, menu_ids: [], category_ids: [], variants: [] };
+    server.use(http.get("/api/seller/products", () => HttpResponse.json({ products: [...products, bare] })));
+    renderDetail();
+
+    const box = await screen.findByRole("checkbox", { name: "Trà tắc" });
+    expect(box).not.toBeChecked();
+    expect(box).toHaveAccessibleDescription("Chưa có loại");
+    expect(screen.queryByRole("textbox", { name: /Giá menu Trà tắc/ })).not.toBeInTheDocument();
+    await userEvent.click(box);
+    await userEvent.click(screen.getByRole("button", { name: "Lưu menu" }));
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0].items).toContainEqual({ product_id: "p-moi", cold_price: null, hot_price: null });
   });
 
   it("món của menu chưa có trong danh mục đã tải thì lưu vẫn giữ, không bỏ ngầm", async () => {
@@ -77,13 +102,13 @@ describe("Trang sửa menu", () => {
     expect(ids).not.toContain("p-bacxiu");
   });
 
-  it("món hết vẫn hiện nhãn Hết món và tích được", async () => {
+  it("loại đang hết vẫn hiện nhãn Hết và món tích được", async () => {
     const sent = capturePut();
     renderDetail();
 
     const traDao = await screen.findByRole("checkbox", { name: "Trà đào cam sả" });
     const row = traDao.closest("tr");
-    expect(row && within(row).getByText("Hết món")).toBeInTheDocument();
+    expect(row && within(row).getByText("Hết")).toBeInTheDocument();
     await userEvent.click(traDao);
     expect(traDao).not.toBeChecked();
     await userEvent.click(traDao);
@@ -93,26 +118,27 @@ describe("Trang sửa menu", () => {
     expect(sent[0].items.map((i) => i.product_id)).toContain("p-tradao");
   });
 
-  it("giá không hợp lệ báo dưới ô và không gửi", async () => {
+  it("giá không hợp lệ báo dưới đúng ô và không gửi", async () => {
     const sent = capturePut();
     renderDetail();
 
-    await userEvent.type(await screen.findByLabelText("Giá menu Nước suối"), "10000001");
+    await userEvent.type(await screen.findByRole("textbox", { name: "Giá menu Cacao bạc hà nóng" }), "10000001");
     await userEvent.click(screen.getByRole("button", { name: "Lưu menu" }));
 
     expect(await screen.findByText("Giá phải từ 0 đến 10.000.000")).toBeInTheDocument();
-    expect(screen.getByLabelText("Giá menu Nước suối")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("textbox", { name: "Giá menu Cacao bạc hà nóng" })).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("textbox", { name: "Giá menu Cacao bạc hà lạnh" })).toHaveAttribute("aria-invalid", "false");
     expect(sent).toHaveLength(0);
   });
 
   it("lưu thành công giữ giá riêng vừa nhập", async () => {
     renderDetail();
 
-    await userEvent.type(await screen.findByLabelText("Giá menu Nước suối"), "12000");
+    await userEvent.type(await screen.findByRole("textbox", { name: "Giá menu Nước suối lạnh" }), "12000");
     await userEvent.click(screen.getByRole("button", { name: "Lưu menu" }));
 
     await waitFor(() => expect(screen.getByRole("button", { name: "Lưu menu" })).toBeEnabled());
-    expect(await screen.findByLabelText("Giá menu Nước suối")).toHaveValue("12000");
+    expect(await screen.findByRole("textbox", { name: "Giá menu Nước suối lạnh" })).toHaveValue("12000");
   });
 
   it("menu không tồn tại thì báo, không có nút thử lại", async () => {

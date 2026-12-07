@@ -1,5 +1,5 @@
 // Dữ liệu giả trong bộ nhớ cho MSW (dev khi chưa chạy API, và test). Hình dạng khớp hợp đồng API.
-import type { Menu, MenuCategory, MenuProduct } from "@/features/customer-menu/api";
+import type { Menu, MenuCategory, MenuProduct, MenuVariant } from "@/features/customer-menu/api";
 import type { SellerOrder } from "@/shared/api/orders";
 import type { Settings } from "@/shared/api/settings";
 import type { ZaloLinkState, ZaloStatus } from "@/shared/api/zalo";
@@ -22,27 +22,41 @@ export const CAT_HOT_PICK = "c-banchay";
 export const CAT_COFFEE = "c-caphe";
 export const CAT_TEA = "c-tra";
 
-const drink: Omit<MenuProduct, "id" | "name" | "price"> = {
+const drink: Omit<MenuProduct, "id" | "name" | "variants"> = {
   image_url: null,
   has_sweet: true,
-  has_ice: true,
-  available: true,
-  temperature: "cold",
-  volume_ml: null,
   category_ids: [],
-  group_id: null,
 };
+
+// Một loại của món; mặc định ly lạnh 500 ml có đá, đang bán.
+const cold = (price: number, extra: Partial<MenuVariant> = {}): MenuVariant => ({
+  temperature: "cold",
+  volume_ml: 500,
+  price,
+  available: true,
+  has_ice: true,
+  ...extra,
+});
+const hot = (price: number, extra: Partial<MenuVariant> = {}): MenuVariant => ({
+  temperature: "hot",
+  volume_ml: 360,
+  price,
+  available: true,
+  has_ice: false,
+  ...extra,
+});
 
 function fresh(): MockDb {
   return {
+    // Danh mục món của người bán; giá loại là giá ở Bảng giá (menu chung không đặt giá riêng).
     products: [
-      { ...drink, id: "p-cfsd", name: "Cà phê sữa đá", price: 25000, category_ids: [CAT_HOT_PICK, CAT_COFFEE] },
-      { ...drink, id: "p-bacxiu", name: "Bạc xỉu", price: 29000, volume_ml: 500, category_ids: [CAT_COFFEE] },
-      // Cặp lạnh/nóng: khách thấy một thẻ "Cacao bạc hà", chọn Lạnh hoặc Nóng.
-      { ...drink, id: "p-cacao", name: "Cacao bạc hà", price: 30000, has_ice: false, temperature: "hot", volume_ml: 360, group_id: "g-cacao" },
-      { ...drink, id: "p-cacao-da", name: "Cacao bạc hà", price: 35000, volume_ml: 500, group_id: "g-cacao" },
-      { ...drink, id: "p-nuoc", name: "Nước suối", price: 10000, has_sweet: false, has_ice: false },
-      { ...drink, id: "p-tradao", name: "Trà đào cam sả", price: 35000, available: false, category_ids: [CAT_TEA] },
+      { ...drink, id: "p-cfsd", name: "Cà phê sữa", variants: [cold(25000), hot(22000)], category_ids: [CAT_HOT_PICK, CAT_COFFEE] },
+      { ...drink, id: "p-bacxiu", name: "Bạc xỉu", variants: [cold(29000)], category_ids: [CAT_COFFEE] },
+      // Không danh mục: khách thấy trong nhóm "Khác".
+      { ...drink, id: "p-cacao", name: "Cacao bạc hà", variants: [cold(35000), hot(30000)] },
+      // Dữ liệu cũ chưa ghi dung tích, không có đá.
+      { ...drink, id: "p-nuoc", name: "Nước suối", has_sweet: false, variants: [cold(10000, { volume_ml: null, has_ice: false })] },
+      { ...drink, id: "p-tradao", name: "Trà đào cam sả", variants: [cold(35000, { available: false })], category_ids: [CAT_TEA] },
     ],
     categories: [
       { id: CAT_HOT_PICK, name: "Bán chạy", sort: 0 },

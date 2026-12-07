@@ -8,7 +8,7 @@ export function AdjustmentList({ items }: { items: Adjustment[] }) {
   // Dưới sm: thời gian và số tiền trên cùng, quán và mã đơn ở giữa, lý do xuống dòng cuối.
   if (items.length === 0) return <p className="text-muted-foreground">Chưa có điều chỉnh nào.</p>;
   return (
-    <div className="rounded-lg border bg-background">
+    <div className="overflow-hidden rounded-lg border bg-background">
       <Table stacked>
         <TableHeader>
           <TableRow>

@@ -1,47 +1,56 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { request } from "@/shared/api/http";
 import type { Temperature } from "@/shared/lib/product-badge";
+
+// Một loại phục vụ của món (Lạnh hoặc Nóng): dung tích, giá, còn/hết và khách có chọn đá không.
+export interface Variant {
+  temperature: Temperature;
+  // null chỉ có ở loại chuyển từ dữ liệu cũ chưa ghi dung tích.
+  volume_ml: number | null;
+  price: number;
+  available: boolean;
+  // Loại nóng luôn false.
+  has_ice: boolean;
+}
 
 export interface Product {
   id: string;
   name: string;
-  price: number;
   image_url: string | null;
   has_sweet: boolean;
-  has_ice: boolean;
-  available: boolean;
   sort: number;
-  temperature: Temperature;
-  volume_ml: number | null;
   menu_ids: string[];
   category_ids: string[];
-  // Món khác loại (nóng ↔ lạnh) mà khách thấy chung một thẻ; null: không ghép.
-  paired_product_id: string | null;
-  created_at: string;
-  updated_at: string;
+  // Lạnh trước nóng; rỗng khi món chưa có loại nào (khách chưa thấy món).
+  variants: Variant[];
 }
 
-// Body POST/PUT đúng theo UpsertReq của API (API từ chối field lạ).
+// Body POST/PUT đúng theo UpsertReq của API (API từ chối field lạ). Giá và dung tích nằm ở từng loại.
 export interface ProductInput {
   name: string;
-  price: number;
   image_url: string | null;
   has_sweet: boolean;
-  has_ice: boolean;
   sort: number;
-  // Món nóng luôn được lưu không có đá.
-  temperature: Temperature;
-  // null: không ghi dung tích.
-  volume_ml: number | null;
-  available?: boolean;
   // Có thì đặt đúng tập menu chứa món; bỏ qua thì giữ nguyên.
   menu_ids?: string[];
   // Có thì đặt đúng tập danh mục của món; bỏ qua thì giữ nguyên.
   category_ids?: string[];
-  // Form luôn gửi: id là ghép (bỏ ghép cũ), null là bỏ ghép cả hai món. API giữ nguyên cặp khi thiếu field.
-  paired_product_id: string | null;
 }
 
+// Body PUT một loại. Thiếu available thì loại mới đang bán, loại cũ giữ trạng thái.
+export interface VariantInput {
+  volume_ml: number;
+  price: number;
+  has_ice: boolean;
+  available?: boolean;
+}
+
+export const TEMPERATURES: readonly Temperature[] = ["cold", "hot"];
+
 export const productsKey = ["seller", "products"] as const;
+
+const productPath = (id: string) => `/api/seller/products/${encodeURIComponent(id)}`;
+const variantPath = (id: string, t: Temperature) => `${productPath(id)}/variants/${t}`;
 
 export async function listProducts(signal?: AbortSignal) {
   return (await request<{ products: Product[] }>("/api/seller/products", { signal })).products;
@@ -52,13 +61,32 @@ export function createProduct(body: ProductInput) {
 }
 
 export function updateProduct(id: string, body: ProductInput) {
-  return request<Product>(`/api/seller/products/${encodeURIComponent(id)}`, { method: "PUT", body });
+  return request<Product>(productPath(id), { method: "PUT", body });
 }
 
-export function setProductAvailability(id: string, available: boolean) {
-  return request<Product>(`/api/seller/products/${encodeURIComponent(id)}/availability`, {
-    method: "PATCH",
-    body: { available },
+// Thêm loại (201) hoặc sửa loại đã có (200); cả hai trả lại món.
+export function putVariant(id: string, temperature: Temperature, body: VariantInput) {
+  return request<Product>(variantPath(id, temperature), { method: "PUT", body });
+}
+
+export function setVariantAvailability(id: string, temperature: Temperature, available: boolean) {
+  return request<Product>(`${variantPath(id, temperature)}/availability`, { method: "PATCH", body: { available } });
+}
+
+// Bỏ loại khỏi món; giá menu riêng của loại đó cũng bị xoá.
+export function deleteVariant(id: string, temperature: Temperature) {
+  return request<Product>(variantPath(id, temperature), { method: "DELETE" });
+}
+
+export const variantOf = (p: Pick<Product, "variants">, t: Temperature) => p.variants.find((v) => v.temperature === t);
+
+export const byProductOrder = (a: Product, b: Product) => a.sort - b.sort || a.name.localeCompare(b.name, "vi");
+
+// Ghi món API vừa trả vào cache danh sách để ô trên bảng giá đổi ngay, không cần tải lại.
+export function cacheProduct(qc: QueryClient, saved: Product) {
+  qc.setQueryData<Product[]>(productsKey, (list) => {
+    if (!list) return list;
+    return list.some((p) => p.id === saved.id) ? list.map((p) => (p.id === saved.id ? saved : p)) : [...list, saved];
   });
 }
 

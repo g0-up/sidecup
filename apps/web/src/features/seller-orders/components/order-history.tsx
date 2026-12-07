@@ -66,7 +66,7 @@ export function OrderHistory({ filter, onFilterChange }: Props) {
       {query.isSuccess && orders.length === 0 && <p className="text-muted-foreground">Không có đơn trong khoảng này</p>}
 
       {orders.length > 0 && (
-        <div className="rounded-lg border bg-background">
+        <div className="overflow-hidden rounded-lg border bg-background">
           <Table stacked>
             <TableHeader>
               <TableRow>

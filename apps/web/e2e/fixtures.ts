@@ -16,13 +16,29 @@ export interface Table {
   water: { id: string; name: string; price: number };
 }
 
+export type Temperature = "cold" | "hot";
+
+export interface VariantInput {
+  volume_ml: number;
+  price: number;
+  has_ice?: boolean;
+  available?: boolean;
+}
+
 export interface OrderView {
   id: string;
   code: string;
   status: string;
   partner_id: string;
   total: number;
-  items: { product_id: string; ice: string | null; temperature?: string; volume_ml?: number | null }[];
+  items: {
+    product_id: string;
+    unit_price: number;
+    sweet: string | null;
+    ice: string | null;
+    temperature: Temperature | null;
+    volume_ml: number | null;
+  }[];
 }
 
 export function uniq(prefix: string) {
@@ -39,22 +55,18 @@ async function ok<T>(res: Awaited<ReturnType<APIRequestContext["post"]>>): Promi
 export class SellerApi {
   constructor(private readonly req: APIRequestContext) {}
 
-  // Món mới không tự vào menu nào: tạo món trước, rồi menu riêng gồm cả hai món, rồi quán dùng menu đó.
+  // Món tạo qua API không tự vào menu nào: tạo món (kèm loại lạnh) trước, rồi menu riêng gồm cả hai món, rồi quán dùng menu đó.
   async setupTable(): Promise<Table> {
-    const tea = await ok<{ id: string; name: string; price: number }>(
-      await this.req.post("/api/seller/products", {
-        data: { name: uniq("Trà đá"), price: 15000, has_sweet: true, has_ice: true, sort: 1 },
-      }),
-    );
-    const water = await ok<{ id: string; name: string; price: number }>(
-      await this.req.post("/api/seller/products", {
-        data: { name: uniq("Nước suối"), price: 10000, has_sweet: false, has_ice: false, sort: 2 },
-      }),
+    const tea = await this.createDrink(uniq("Trà đá"), { cold: { volume_ml: 500, price: 15000, has_ice: true } }, { sort: 1 });
+    const water = await this.createDrink(
+      uniq("Nước suối"),
+      { cold: { volume_ml: 500, price: 10000, has_ice: false } },
+      { sort: 2, has_sweet: false },
     );
     const menuName = uniq("Menu E2E");
     const menu = await ok<{ id: string }>(
       await this.req.post("/api/seller/menus", {
-        data: { name: menuName, items: [tea, water].map((p) => ({ product_id: p.id, price: null })) },
+        data: { name: menuName, items: [tea, water].map((p) => ({ product_id: p.id, cold_price: null, hot_price: null })) },
       }),
     );
     const partnerName = uniq("Quán E2E");
@@ -66,7 +78,48 @@ export class SellerApi {
     const qr = await ok<{ token: string }>(
       await this.req.post(`/api/seller/partners/${partner.id}/qrcodes`, { data: { table_label: "Bàn 9" } }),
     );
-    return { partnerId: partner.id, partnerName, menuId: menu.id, menuName, token: qr.token, tea, water };
+    return {
+      partnerId: partner.id,
+      partnerName,
+      menuId: menu.id,
+      menuName,
+      token: qr.token,
+      tea: { id: tea.id, name: tea.name, price: 15000 },
+      water: { id: water.id, name: water.name, price: 10000 },
+    };
+  }
+
+  // createDrink tạo món rồi thêm từng loại (lạnh/nóng) như ô ❄️/🔥 của bảng giá.
+  async createDrink(
+    name: string,
+    variants: Partial<Record<Temperature, VariantInput>>,
+    opts: { sort?: number; has_sweet?: boolean; category_ids?: string[]; menu_ids?: string[] } = {},
+  ) {
+    const product = await ok<{ id: string; name: string }>(
+      await this.req.post("/api/seller/products", {
+        data: {
+          name,
+          image_url: null,
+          has_sweet: opts.has_sweet ?? true,
+          sort: opts.sort ?? 0,
+          ...(opts.category_ids ? { category_ids: opts.category_ids } : {}),
+          ...(opts.menu_ids ? { menu_ids: opts.menu_ids } : {}),
+        },
+      }),
+    );
+    for (const t of ["cold", "hot"] as const) {
+      const v = variants[t];
+      if (v) await this.putVariant(product.id, t, v);
+    }
+    return product;
+  }
+
+  async putVariant(productId: string, temperature: Temperature, v: VariantInput) {
+    await ok(
+      await this.req.put(`/api/seller/products/${productId}/variants/${temperature}`, {
+        data: { volume_ml: v.volume_ml, price: v.price, has_ice: v.has_ice ?? temperature === "cold", available: v.available },
+      }),
+    );
   }
 
   async deleteMenu(id: string) {
@@ -77,16 +130,10 @@ export class SellerApi {
     await ok(await this.req.put("/api/seller/settings", { data: { accepting_orders: accepting } }));
   }
 
-  // Tạo (id null) hoặc sửa món; body đầy đủ như form người bán vì PUT thay cả món.
-  async saveProduct(id: string | null, data: Record<string, unknown>) {
-    const res = id
-      ? await this.req.put(`/api/seller/products/${id}`, { data })
-      : await this.req.post("/api/seller/products", { data });
-    return ok<{ id: string; name: string; price: number }>(res);
-  }
-
-  async setAvailable(productId: string, available: boolean) {
-    await ok(await this.req.patch(`/api/seller/products/${productId}/availability`, { data: { available } }));
+  async setVariantAvailable(productId: string, temperature: Temperature, available: boolean) {
+    await ok(
+      await this.req.patch(`/api/seller/products/${productId}/variants/${temperature}/availability`, { data: { available } }),
+    );
   }
 
   async revoke(token: string) {
@@ -198,14 +245,27 @@ export function ageOrder(id: string, seconds: number) {
   sql(`UPDATE orders SET created_at = now() - interval '${seconds} seconds' WHERE id = '${id}' AND status = 'sent'`);
 }
 
-// placeOrder đi đúng luồng của khách: chọn món → giỏ → SĐT → Đặt nước → trang đơn.
-export async function addToCart(page: Page, productName: string) {
-  await page.getByRole("button", { name: new RegExp(productName) }).click();
-  const sheet = page.getByRole("dialog");
-  await sheet.getByRole("button", { name: /Thêm vào giỏ/ }).click();
-  await expect(sheet).toBeHidden();
+// addToCart bấm + trên dòng loại của món (mặc định Lạnh). Món nằm ở nhiều mục danh mục thì có nhiều nút: bấm nút đầu.
+export async function addToCart(page: Page, productName: string, temperature: Temperature = "cold") {
+  const plus = page.getByRole("button", { name: `Thêm 1 ${productName} ${temperature === "cold" ? "lạnh" : "nóng"}`, exact: true }).first();
+  await expect(plus).toBeVisible();
+  const before = await cartCount(page);
+  await plus.click();
+  await expect(page.getByRole("button", { name: new RegExp(`^Xem giỏ · ${before + 1} ly`) })).toBeVisible();
 }
 
+async function cartCount(page: Page) {
+  const bar = page.getByRole("button", { name: /^Xem giỏ · \d+ ly/ });
+  if (!(await bar.isVisible())) return 0;
+  return Number((await bar.textContent())?.match(/(\d+) ly/)?.[1] ?? 0);
+}
+
+// card: thẻ món trên trang khách (mỗi loại một dòng giá với nút +/−).
+export function card(page: Page, productName: string) {
+  return page.getByRole("listitem").filter({ has: page.getByRole("heading", { level: 3, name: productName, exact: true }) });
+}
+
+// placeOrder đi đúng luồng của khách: chọn món → giỏ → SĐT → Đặt nước → trang đơn.
 export async function openCartAndFillPhone(page: Page, phone = "0901234567") {
   await page.getByRole("button", { name: /Xem giỏ/ }).click();
   const sheet = page.getByRole("dialog", { name: "Giỏ của bạn" });

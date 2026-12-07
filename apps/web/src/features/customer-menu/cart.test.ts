@@ -1,69 +1,213 @@
 import { describe, expect, it } from "vitest";
-import type { MenuProduct } from "./api";
-import { cartCount, cartReducer, cartTotal, refreshPrices, unavailableIds, type CartLine } from "./cart";
+import type { MenuProduct, MenuVariant } from "./api";
+import {
+  canAdd,
+  maxQtyAt,
+  cartCount,
+  cartReducer,
+  cartTotal,
+  lineFor,
+  qtyOf,
+  refreshPrices,
+  rejectedVariants,
+  restoreCart,
+  unavailableVariants,
+  withOptions,
+  type CartLine,
+} from "./cart";
 
-const tea: CartLine = { productId: "tea", name: "Trà đá", unitPrice: 15000, qty: 1, sweet: "medium", ice: "normal" };
-const water: CartLine = { productId: "water", name: "Nước suối", unitPrice: 10000, qty: 2, sweet: null, ice: null };
+const variant = (temperature: "cold" | "hot", extra: Partial<MenuVariant> = {}): MenuVariant => ({
+  temperature,
+  volume_ml: temperature === "cold" ? 500 : 360,
+  price: temperature === "cold" ? 25000 : 22000,
+  available: true,
+  has_ice: temperature === "cold",
+  ...extra,
+});
 
-const product = (id: string, available = true, price = 15000): MenuProduct => ({
+const product = (id: string, variants: MenuVariant[], extra: Partial<MenuProduct> = {}): MenuProduct => ({
   id,
   name: id,
-  price,
   image_url: null,
   has_sweet: true,
-  has_ice: true,
-  available,
-  temperature: "cold",
-  volume_ml: null,
   category_ids: [],
-  group_id: null,
+  variants,
+  ...extra,
+});
+
+const cfs = product("cfs", [variant("cold"), variant("hot")], { name: "Cà phê sữa" });
+const water = product("water", [variant("cold", { volume_ml: null, price: 10000, has_ice: false })], {
+  name: "Nước suối",
+  has_sweet: false,
+});
+const cold = lineFor(cfs, cfs.variants[0]);
+const hot = lineFor(cfs, cfs.variants[1]);
+
+describe("lineFor", () => {
+  it("dòng mặc định: ngọt Vừa khi món có độ ngọt, đá bình thường khi loại có đá", () => {
+    expect(cold).toEqual({
+      productId: "cfs",
+      temperature: "cold",
+      name: "Cà phê sữa",
+      volumeMl: 500,
+      unitPrice: 25000,
+      qty: 1,
+      sweet: "medium",
+      ice: "normal",
+    });
+    expect(hot).toMatchObject({ temperature: "hot", volumeMl: 360, unitPrice: 22000, sweet: "medium", ice: null });
+    expect(lineFor(water, water.variants[0])).toMatchObject({ sweet: null, ice: null, volumeMl: null });
+  });
 });
 
 describe("cartReducer", () => {
-  it("gộp dòng cùng món và tuỳ chọn, tách dòng khác tuỳ chọn", () => {
-    let s = cartReducer([], { type: "add", line: tea });
-    s = cartReducer(s, { type: "add", line: { ...tea, qty: 2 } });
-    s = cartReducer(s, { type: "add", line: { ...tea, sweet: "less" } });
-    s = cartReducer(s, { type: "add", line: water });
-    expect(s).toHaveLength(3);
-    expect(s[0].qty).toBe(3);
-    expect(s[1].sweet).toBe("less");
-    expect(cartCount(s)).toBe(6);
-    expect(cartTotal(s)).toBe(3 * 15000 + 15000 + 2 * 10000);
+  it("cùng món khác loại là hai dòng; cùng loại và tuỳ chọn thì gộp", () => {
+    let s = cartReducer([], { type: "add", line: cold });
+    s = cartReducer(s, { type: "add", line: hot });
+    s = cartReducer(s, { type: "add", line: cold });
+    s = cartReducer(s, { type: "add", line: { ...cold, sweet: "less" } });
+    expect(s.map((l) => [l.temperature, l.sweet, l.qty])).toEqual([
+      ["cold", "medium", 2],
+      ["hot", "medium", 1],
+      ["cold", "less", 1],
+    ]);
+    expect(cartCount(s)).toBe(4);
+    expect(cartTotal(s)).toBe(3 * 25000 + 22000);
+    expect(qtyOf(s, "cfs", "cold")).toBe(3);
+    expect(qtyOf(s, "cfs", "hot")).toBe(1);
   });
 
   it("giới hạn 1..20 ly mỗi dòng kể cả khi gộp", () => {
-    let s = cartReducer([], { type: "add", line: { ...tea, qty: 15 } });
-    s = cartReducer(s, { type: "add", line: { ...tea, qty: 10 } });
+    let s = cartReducer([], { type: "add", line: { ...cold, qty: 15 } });
+    s = cartReducer(s, { type: "add", line: { ...cold, qty: 10 } });
     expect(s[0].qty).toBe(20);
+    expect(canAdd(s, cold)).toBe(false);
+    expect(canAdd(s, hot)).toBe(true);
     s = cartReducer(s, { type: "setQty", index: 0, qty: 0 });
     expect(s[0].qty).toBe(1);
-    s = cartReducer(s, { type: "setQty", index: 0, qty: 99 });
-    expect(s[0].qty).toBe(20);
   });
 
-  it("xoá dòng, xoá theo món, xoá hết", () => {
-    let s = cartReducer([tea, water], { type: "remove", index: 0 });
-    expect(s).toEqual([water]);
-    s = cartReducer([tea, { ...tea, sweet: "less" }, water], { type: "removeProducts", productIds: ["tea"] });
-    expect(s).toEqual([water]);
+  it("setOptions trùng dòng khác thì gộp vào dòng đó và trả vị trí dòng còn lại", () => {
+    const s: CartLine[] = [{ ...cold, sweet: "less", qty: 2 }, hot, { ...cold, qty: 19 }];
+    const r = withOptions(s, 2, "less", "normal");
+    expect(r.state).toEqual([{ ...cold, sweet: "less", qty: 20 }, hot]);
+    expect(r.index).toBe(0);
+    // Dòng bị đổi nằm trước dòng gộp vào: vị trí dòng còn lại lùi một.
+    const r2 = withOptions(s, 0, "medium", "normal");
+    expect(r2.state).toEqual([hot, { ...cold, qty: 20 }]);
+    expect(r2.index).toBe(1);
+    expect(cartReducer(s, { type: "setOptions", index: 2, sweet: "less", ice: "normal" })).toEqual(r.state);
+  });
+
+  it("setOptions không trùng dòng nào thì chỉ đổi dòng đó", () => {
+    const r = withOptions([cold, hot], 0, "sweet", "less");
+    expect(r.state).toEqual([{ ...cold, sweet: "sweet", ice: "less" }, hot]);
+    expect(r.index).toBe(0);
+  });
+
+  it("split tách 1 ly ngay sau dòng; đổi tuỳ chọn bản tách thành dòng riêng", () => {
+    let s = cartReducer([{ ...cold, qty: 3 }, hot], { type: "split", index: 0 });
+    expect(s.map((l) => [l.temperature, l.qty])).toEqual([
+      ["cold", 2],
+      ["cold", 1],
+      ["hot", 1],
+    ]);
+    s = cartReducer(s, { type: "setOptions", index: 1, sweet: "less", ice: "none" });
+    expect(s).toEqual([{ ...cold, qty: 2 }, { ...cold, sweet: "less", ice: "none" }, hot]);
+    // Dòng 1 ly không tách được.
+    expect(cartReducer(s, { type: "split", index: 1 })).toBe(s);
+  });
+
+  it("giới hạn 20 ly tính trên tổng các dòng giống hệt sau khi tách", () => {
+    const s = cartReducer([{ ...cold, qty: 20 }], { type: "split", index: 0 });
+    expect(s.map((l) => l.qty)).toEqual([19, 1]);
+    expect(canAdd(s, cold)).toBe(false);
+    expect(cartReducer(s, { type: "add", line: cold })).toBe(s);
+    expect(maxQtyAt(s, 1)).toBe(1);
+    expect(cartReducer(s, { type: "setQty", index: 1, qty: 5 }).map((l) => l.qty)).toEqual([19, 1]);
+    const lower = cartReducer(s, { type: "setQty", index: 0, qty: 10 });
+    expect(cartReducer(lower, { type: "setQty", index: 1, qty: 15 }).map((l) => l.qty)).toEqual([10, 10]);
+  });
+
+  it("decrementVariant bớt dòng cuối của loại đó, bỏ dòng khi còn 1 ly", () => {
+    const s: CartLine[] = [{ ...cold, qty: 2 }, hot, { ...cold, sweet: "less" }];
+    const a = cartReducer(s, { type: "decrementVariant", productId: "cfs", temperature: "cold" });
+    expect(a).toEqual([{ ...cold, qty: 2 }, hot]);
+    const b = cartReducer(a, { type: "decrementVariant", productId: "cfs", temperature: "cold" });
+    expect(b).toEqual([cold, hot]);
+    expect(cartReducer(b, { type: "decrementVariant", productId: "x", temperature: "cold" })).toBe(b);
+  });
+
+  it("removeVariants bỏ mọi dòng của loại đó, giữ loại kia của món", () => {
+    const s = cartReducer([cold, { ...cold, sweet: "less" }, hot], {
+      type: "removeVariants",
+      items: [{ productId: "cfs", temperature: "cold" }],
+    });
+    expect(s).toEqual([hot]);
     expect(cartReducer(s, { type: "clear" })).toEqual([]);
   });
 });
 
-describe("unavailableIds", () => {
-  it("đánh dấu món hết hoặc biến khỏi menu", () => {
-    expect(unavailableIds([tea, water], [product("tea", false), product("water")])).toEqual(["tea"]);
-    expect(unavailableIds([tea, water], [product("tea")])).toEqual(["water"]);
-    expect(unavailableIds([tea, { ...tea, ice: "none" }], [product("tea", false)])).toEqual(["tea"]);
-    expect(unavailableIds([tea], [product("tea")])).toEqual([]);
+describe("unavailableVariants", () => {
+  it("đánh dấu loại hết, loại bị bỏ và món biến khỏi menu", () => {
+    const soldCold = { ...cfs, variants: [variant("cold", { available: false }), variant("hot")] };
+    expect(unavailableVariants([cold, { ...cold, ice: "none" }, hot], [soldCold])).toEqual([
+      { productId: "cfs", temperature: "cold" },
+    ]);
+    expect(unavailableVariants([cold, hot], [{ ...cfs, variants: [variant("cold")] }])).toEqual([
+      { productId: "cfs", temperature: "hot" },
+    ]);
+    expect(unavailableVariants([cold], [water])).toEqual([{ productId: "cfs", temperature: "cold" }]);
+    expect(unavailableVariants([cold, hot], [cfs])).toEqual([]);
   });
 });
 
 describe("refreshPrices", () => {
-  it("cập nhật giá theo menu mới và giữ nguyên tham chiếu khi không đổi", () => {
-    const s = [tea];
-    expect(refreshPrices(s, [product("tea", true, 15000)].map((p) => ({ ...p, name: "Trà đá" })))).toBe(s);
-    expect(refreshPrices(s, [{ ...product("tea", true, 18000), name: "Trà đá" }])[0].unitPrice).toBe(18000);
+  it("người bán tắt đá: các dòng thành giống hệt thì gộp, tối đa 20 ly", () => {
+    const s: CartLine[] = [{ ...cold, ice: "less", qty: 12 }, hot, { ...cold, qty: 10 }];
+    const next = refreshPrices(s, [{ ...cfs, variants: [variant("cold", { has_ice: false }), variant("hot")] }]);
+    expect(next).toEqual([{ ...cold, ice: null, qty: 20 }, hot]);
+  });
+
+  it("cập nhật giá, tên và ml theo loại; giữ nguyên tham chiếu khi không đổi", () => {
+    const s = [cold, hot];
+    expect(refreshPrices(s, [cfs])).toBe(s);
+    const next = refreshPrices(s, [{ ...cfs, name: "Cà phê", variants: [variant("cold", { price: 27000 }), variant("hot")] }]);
+    expect(next.map((l) => [l.name, l.unitPrice])).toEqual([
+      ["Cà phê", 27000],
+      ["Cà phê", 22000],
+    ]);
+  });
+
+  it("loại vừa tắt đá thì dòng bỏ đá; món vừa tắt độ ngọt thì dòng bỏ ngọt", () => {
+    const next = refreshPrices([cold], [{ ...cfs, has_sweet: false, variants: [variant("cold", { has_ice: false })] }]);
+    expect(next[0]).toMatchObject({ sweet: null, ice: null });
+  });
+});
+
+describe("restoreCart", () => {
+  it("bỏ dòng thiếu loại do bản cũ lưu; giữ dòng mới", () => {
+    const old = { productId: "cfs", name: "Cà phê sữa", unitPrice: 25000, qty: 1, sweet: "medium", ice: "normal" };
+    expect(restoreCart([old, cold, null, "x"])).toEqual([cold]);
+    expect(restoreCart({ not: "array" })).toEqual([]);
+  });
+});
+
+describe("rejectedVariants", () => {
+  const cart = [cold, hot, lineFor(water, water.variants[0])];
+
+  it("đọc items theo loại; dòng không ghi loại nghĩa là mọi loại của món trong giỏ", () => {
+    expect(rejectedVariants({ items: [{ product_id: "cfs", temperature: "hot" }] }, cart)).toEqual([
+      { productId: "cfs", temperature: "hot" },
+    ]);
+    expect(rejectedVariants({ items: [{ product_id: "cfs", temperature: null }] }, cart)).toEqual([
+      { productId: "cfs", temperature: "cold" },
+      { productId: "cfs", temperature: "hot" },
+    ]);
+  });
+
+  it("chỉ có product_ids thì bỏ mọi loại của món đó", () => {
+    expect(rejectedVariants({ product_ids: ["water"] }, cart)).toEqual([{ productId: "water", temperature: "cold" }]);
+    expect(rejectedVariants(undefined, cart)).toEqual([]);
   });
 });

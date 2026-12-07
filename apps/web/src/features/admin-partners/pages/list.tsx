@@ -45,7 +45,7 @@ export function Component() {
       ) : partners.length === 0 ? (
         <p className="text-muted-foreground">Chưa có quán nào. Bấm “Thêm quán” để bắt đầu.</p>
       ) : (
-        <div className="rounded-lg border bg-background">
+        <div className="overflow-hidden rounded-lg border bg-background">
           <Table stacked>
             <TableHeader>
               <TableRow>

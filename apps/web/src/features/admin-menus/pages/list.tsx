@@ -52,7 +52,7 @@ export function Component() {
       ) : data.length === 0 ? (
         <p className="text-muted-foreground">Chưa có menu nào. Bấm “Thêm menu” để bắt đầu.</p>
       ) : (
-        <div className="rounded-lg border bg-background">
+        <div className="overflow-hidden rounded-lg border bg-background">
           <Table stacked>
             <TableHeader>
               <TableRow>

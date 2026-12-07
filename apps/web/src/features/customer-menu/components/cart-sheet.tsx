@@ -1,7 +1,7 @@
 import { Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatVND } from "@/shared/lib/money";
-import { badgeText, TEMP_COLOR } from "@/shared/lib/product-badge";
+import { TEMP_COLOR, TEMP_ICON } from "@/shared/lib/product-badge";
 import { isVNMobile } from "@/shared/lib/phone";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
@@ -9,10 +9,22 @@ import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { BottomSheet } from "@/shared/ui/bottom-sheet";
 import { Textarea } from "@/shared/ui/textarea";
-import type { MenuProduct } from "../api";
-import { cartTotal, optionsLabel, type CartAction, type CartState } from "../cart";
-import { isPaired } from "../product-groups";
+import type { Ice, Sweet } from "../api";
+import {
+  cartTotal,
+  ICE_LABEL,
+  lineBadge,
+  maxQtyAt,
+  SWEET_LABEL,
+  variantKey,
+  withOptions,
+  type CartAction,
+  type CartLine,
+  type CartState,
+  type VariantRef,
+} from "../cart";
 import type { SubmitState } from "../submit";
+import { OptionChoice } from "./option-choice";
 import { QtyStepper } from "./qty-stepper";
 
 export const NOTE_MAX = 200;
@@ -21,10 +33,9 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   cart: CartState;
-  // Món hiện tại của menu: dòng giỏ tra loại món và dung tích theo productId để phân biệt hai món cùng tên.
-  products: MenuProduct[];
   dispatch: (a: CartAction) => void;
-  unavailable: string[];
+  // Loại đã hết hoặc không còn trên menu: dòng của loại đó ghi "Hết món" và khoá nút đặt.
+  unavailable: VariantRef[];
   orderingMessage: string | null;
   note: string;
   onNote: (v: string) => void;
@@ -32,6 +43,20 @@ interface Props {
   onPhone: (v: string) => void;
   submit: SubmitState;
   onSubmit: () => void;
+}
+
+type Group = "sweet" | "ice";
+const optionId = (index: number, group: Group, value: string) => `cart-opt-${index}-${group}-${value}`;
+
+// lineKeys: key ổn định cho từng dòng; "Tách 1 ly" tạo hai dòng giống hệt nên đánh số lần xuất hiện.
+function lineKeys(cart: CartState): string[] {
+  const seen = new Map<string, number>();
+  return cart.map((l) => {
+    const base = `${variantKey(l)}-${l.sweet}-${l.ice}`;
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    return `${base}-${n}`;
+  });
 }
 
 export function CartSheet(p: Props) {
@@ -53,13 +78,40 @@ export function CartSheet(p: Props) {
             ? "Sửa số điện thoại hoặc bỏ trống để đặt"
             : null;
   const submitting = p.submit.status === "submitting";
+  const hasOptions = p.cart.some((l) => l.sweet || l.ice);
+  const keys = lineKeys(p.cart);
+
+  // Đổi tuỳ chọn hay tách dòng làm dòng dựng lại (gộp còn dời vị trí): ghi nút cần focus rồi focus sau khi giỏ vẽ lại.
+  const focusNext = useRef<string | null>(null);
+  useEffect(() => {
+    const id = focusNext.current;
+    if (!id) return;
+    focusNext.current = null;
+    document.getElementById(id)?.focus();
+  }, [p.cart]);
+
+  const setOptions = (index: number, line: CartLine, group: Group, value: string) => {
+    const sweet = group === "sweet" ? (value as Sweet) : line.sweet;
+    const ice = group === "ice" ? (value as Ice) : line.ice;
+    focusNext.current = optionId(withOptions(p.cart, index, sweet, ice).index, group, value);
+    p.dispatch({ type: "setOptions", index, sweet, ice });
+  };
+
+  const split = (index: number, line: CartLine) => {
+    focusNext.current = line.sweet
+      ? optionId(index + 1, "sweet", line.sweet)
+      : line.ice
+        ? optionId(index + 1, "ice", line.ice)
+        : null;
+    p.dispatch({ type: "split", index });
+  };
 
   return (
     <BottomSheet
       open={p.open}
       onOpenChange={p.onOpenChange}
       title="Giỏ của bạn"
-      description="Kiểm tra món rồi bấm Đặt nước"
+      description={hasOptions ? 'Chỉnh độ ngọt, đá cho từng dòng. Mặc định là "Vừa".' : "Kiểm tra món rồi bấm Đặt nước"}
     >
       <form
         className="space-y-4 px-4"
@@ -70,32 +122,21 @@ export function CartSheet(p: Props) {
       >
         <ul className="divide-y rounded-lg border">
           {p.cart.map((l, i) => {
-            const out = p.unavailable.includes(l.productId);
-            const product = p.products.find((x) => x.id === l.productId);
-            const badge = product ? badgeText(product.temperature, product.volume_ml) : "";
-            const options = [badge, optionsLabel(l.sweet, l.ice)].filter(Boolean).join(" · ");
-            // Món của cặp lạnh/nóng: tô màu cả loại món và dung tích, để khách thấy ngay mình đã chọn Lạnh hay Nóng.
-            const paired = product && badge && isPaired(product, p.products) ? product : null;
+            const out = p.unavailable.some((r) => r.productId === l.productId && r.temperature === l.temperature);
+            const badge = lineBadge(l);
+            const who = `${l.name} ${badge}`;
             return (
-              <li key={`${l.productId}-${l.sweet}-${l.ice}`} className={cn("space-y-2 p-3", out && "bg-destructive/5")}>
+              <li key={keys[i]} className={cn("space-y-3 p-3", out && "bg-destructive/5")}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="font-medium">
                       {l.name}
                       {out && <span className="ml-2 text-sm font-semibold text-destructive">Hết món</span>}
                     </p>
-                    {options && (
-                      <p className="text-sm text-muted-foreground">
-                        {paired ? (
-                          <>
-                            <span className={cn("font-semibold", TEMP_COLOR[paired.temperature])}>{badge}</span>
-                            {options.slice(badge.length)}
-                          </>
-                        ) : (
-                          options
-                        )}
-                      </p>
-                    )}
+                    <p className={cn("text-sm font-semibold", TEMP_COLOR[l.temperature])}>
+                      <span aria-hidden="true">{TEMP_ICON[l.temperature]} </span>
+                      {badge}
+                    </p>
                   </div>
                   <span className="tabular-nums">{formatVND(l.unitPrice * l.qty)}</span>
                 </div>
@@ -103,7 +144,8 @@ export function CartSheet(p: Props) {
                   <QtyStepper
                     value={l.qty}
                     onChange={(qty) => p.dispatch({ type: "setQty", index: i, qty })}
-                    label={`Số ly ${l.name}${badge ? ` ${badge}` : ""}`}
+                    max={maxQtyAt(p.cart, i)}
+                    label={`Số ly ${who}`}
                   />
                   <Button
                     type="button"
@@ -114,6 +156,35 @@ export function CartSheet(p: Props) {
                     <Trash2 /> Bỏ
                   </Button>
                 </div>
+                {l.sweet && (
+                  <OptionChoice<Sweet>
+                    label="Độ ngọt"
+                    srSuffix={who}
+                    value={l.sweet}
+                    options={SWEET_LABEL}
+                    idOf={(v) => optionId(i, "sweet", v)}
+                    onChange={(v) => setOptions(i, l, "sweet", v)}
+                  />
+                )}
+                {l.ice && (
+                  <OptionChoice<Ice>
+                    label="Đá"
+                    srSuffix={who}
+                    value={l.ice}
+                    options={ICE_LABEL}
+                    idOf={(v) => optionId(i, "ice", v)}
+                    onChange={(v) => setOptions(i, l, "ice", v)}
+                  />
+                )}
+                {l.qty > 1 && (l.sweet || l.ice) && (
+                  <button
+                    type="button"
+                    onClick={() => split(i, l)}
+                    className="min-h-11 text-sm font-semibold text-primary underline-offset-4 hover:underline"
+                  >
+                    Tách 1 ly để chọn khác<span className="sr-only"> ({who})</span>
+                  </button>
+                )}
               </li>
             );
           })}

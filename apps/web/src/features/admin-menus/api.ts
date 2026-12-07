@@ -9,10 +9,11 @@ export interface MenuSummary {
   updated_at: string;
 }
 
-// price null: món bán theo giá gốc của danh mục.
+// Giá riêng theo từng loại; null: loại đó bán theo giá ở Bảng giá.
 export interface MenuItemInput {
   product_id: string;
-  price: number | null;
+  cold_price: number | null;
+  hot_price: number | null;
 }
 
 export interface MenuDetail {

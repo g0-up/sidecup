@@ -5,8 +5,17 @@ import { useDocumentHead } from "@/shared/hooks/use-document-head";
 import { useLocalStorage } from "@/shared/hooks/use-local-storage";
 import { normalizePhone } from "@/shared/lib/phone";
 import { badgeText } from "@/shared/lib/product-badge";
-import { createOrder } from "./api";
-import { cartCount, cartTotal, refreshPrices, unavailableIds } from "./cart";
+import { createOrder, type MenuProduct, type MenuVariant } from "./api";
+import {
+  canAdd,
+  cartCount,
+  cartTotal,
+  lineFor,
+  qtyOf,
+  refreshPrices,
+  rejectedVariants,
+  unavailableVariants,
+} from "./cart";
 import { AddedToast } from "./components/added-toast";
 import { CartBar } from "./components/cart-bar";
 import { CartSheet } from "./components/cart-sheet";
@@ -17,11 +26,9 @@ import { MyOrders } from "./components/my-orders";
 import { OrderingBanner } from "./components/ordering-banner";
 import { orderingMessage } from "./ordering-message";
 import { MenuBrowser } from "./components/menu-browser";
-import { ProductSheet } from "./components/product-sheet";
-import { groupProducts, type MenuCard } from "./product-groups";
 import { useCart } from "./hooks/use-cart";
 import { useMenu, type MenuState } from "./hooks/use-menu";
-import { clearIdempotencyKey, ensureIdempotencyKey, submitReducer } from "./submit";
+import { clearIdempotencyKey, ensureIdempotencyKey, orderItems, submitReducer } from "./submit";
 
 const ANNOUNCE_MS = 3000;
 
@@ -40,7 +47,6 @@ function MenuPage({ token }: { token: string }) {
   const navigate = useNavigate();
   const { state, reload } = useMenu(token);
   const [cart, dispatch] = useCart(token);
-  const [picking, setPicking] = useState<MenuCard | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [note, setNote] = useState("");
   const [savedPhone, savePhone] = useLocalStorage("sc_phone");
@@ -65,11 +71,7 @@ function MenuPage({ token }: { token: string }) {
 
   const menu = state.status === "ready" ? state.menu : null;
   const products = useMemo(() => menu?.products ?? [], [menu]);
-  const unavailable = useMemo(() => (menu ? unavailableIds(cart, products) : []), [menu, cart, products]);
-  // Sheet đang mở theo thẻ mới nhất cùng key, để menu.updated (hết món, đổi giá) hiện ngay trong sheet.
-  // Thẻ vừa mất (bỏ ghép) thì giữ bản cũ tới khi khách đóng sheet; món đã chọn vẫn đặt theo id riêng.
-  const cards = useMemo(() => groupProducts(products), [products]);
-  const pickedCard = picking ? (cards.find((c) => c.key === picking.key) ?? picking) : null;
+  const unavailable = useMemo(() => (menu ? unavailableVariants(cart, products) : []), [menu, cart, products]);
 
   useEffect(() => {
     if (!menu) return;
@@ -91,12 +93,7 @@ function MenuPage({ token }: { token: string }) {
       const res = await createOrder(
         token,
         {
-          items: cart.map((l) => ({
-            product_id: l.productId,
-            qty: l.qty,
-            ...(l.sweet ? { sweet: l.sweet } : {}),
-            ...(l.ice ? { ice: l.ice } : {}),
-          })),
+          items: orderItems(cart),
           note: note.trim() || undefined,
           // SĐT không bắt buộc: bỏ trống thì không gửi field, khách không nhận tin Zalo.
           ...(normalizePhone(phone) ? { phone: normalizePhone(phone) } : {}),
@@ -113,7 +110,18 @@ function MenuPage({ token }: { token: string }) {
         dispatchSubmit({ type: "fail", message: "Có lỗi xảy ra, vui lòng thử lại" });
       } else if (e.code === "QR_REVOKED") {
         navigate("/revoked", { replace: true });
-      } else if (e.code === "PRODUCT_UNAVAILABLE" || e.code === "PAUSED" || e.code === "OUTSIDE_HOURS" || e.code === "PARTNER_INACTIVE") {
+      } else if (e.code === "PRODUCT_UNAVAILABLE") {
+        // Bỏ đúng loại vừa hết khỏi giỏ (loại kia của món vẫn giữ), tải lại menu để thẻ món hiện "Hết".
+        const rejected = rejectedVariants(e.details, cart);
+        if (rejected.length > 0) dispatch({ type: "removeVariants", items: rejected });
+        void reload();
+        dispatchSubmit({ type: "fail", message: e.message });
+        // Bỏ hết dòng thì giỏ đóng lại: báo bằng toast để khách vẫn thấy lý do.
+        if (rejected.length > 0 && cart.every((l) => rejected.some((r) => r.productId === l.productId && r.temperature === l.temperature))) {
+          setToast(e.message);
+          setAnnouncement(e.message);
+        }
+      } else if (e.code === "PAUSED" || e.code === "OUTSIDE_HOURS" || e.code === "PARTNER_INACTIVE") {
         // Giữ giỏ, tải lại menu để đánh dấu món hết / hiện lý do khoá.
         void reload();
         dispatchSubmit({ type: "fail", message: e.message });
@@ -132,40 +140,43 @@ function MenuPage({ token }: { token: string }) {
   }
 
   const count = cartCount(cart);
+  // " (lạnh · 500ml)": kèm loại và dung tích, để khách thấy đã thêm đúng Lạnh hay Nóng.
+  const detail = (v: MenuVariant) => ` (${badgeText(v.temperature, v.volume_ml).toLowerCase()})`;
+
+  function addOne(p: MenuProduct, v: MenuVariant) {
+    dispatch({ type: "add", line: lineFor(p, v) });
+    setToast(`Đã thêm 1 ${p.name}${detail(v)}`);
+    setAnnouncement(`Đã thêm ${p.name}${detail(v)} vào giỏ, giỏ có ${count + 1} ly`);
+  }
+
+  function removeOne(p: MenuProduct, v: MenuVariant) {
+    dispatch({ type: "decrementVariant", productId: p.id, temperature: v.temperature });
+    setAnnouncement(`Đã bớt 1 ${p.name}${detail(v)}, giỏ có ${Math.max(0, count - 1)} ly`);
+  }
   return (
     // Chừa đủ chỗ cho thanh giỏ cố định ở đáy, kể cả phần thanh vuốt home trên máy có tai thỏ.
     <div className="mx-auto min-h-dvh max-w-md pb-[calc(6rem+env(safe-area-inset-bottom))]">
       <MenuHeader menu={m} />
       <OrderingBanner ordering={m.ordering} />
       <MyOrders orders={m.my_orders} />
-      <MenuBrowser products={m.products} categories={m.categories} onPick={setPicking} />
+      <MenuBrowser
+        products={m.products}
+        categories={m.categories}
+        qtyOf={(p, v) => qtyOf(cart, p.id, v.temperature)}
+        canAdd={(p, v) => canAdd(cart, lineFor(p, v))}
+        onAdd={addOne}
+        onRemove={removeOne}
+      />
       <CustomerFooter />
       <p role="status" className="sr-only">
         {announcement}
       </p>
       <AddedToast text={toast} />
       <CartBar count={count} total={cartTotal(cart)} onOpen={() => setCartOpen(true)} />
-      <ProductSheet
-        card={pickedCard}
-        onClose={() => setPicking(null)}
-        onAdd={(line) => {
-          dispatch({ type: "add", line });
-          setPicking(null);
-          // Kèm loại món và dung tích, để khách thấy đã thêm đúng Lạnh hay Nóng.
-          const p = products.find((x) => x.id === line.productId);
-          const badge = p ? badgeText(p.temperature, p.volume_ml).toLowerCase() : "";
-          const detail = badge ? ` (${badge})` : "";
-          setToast(`Đã thêm ${line.qty} ${line.name}${detail}`);
-          setAnnouncement(
-            `Đã thêm ${line.qty > 1 ? `${line.qty} ly ` : ""}${line.name}${detail} vào giỏ, giỏ có ${count + line.qty} ly`,
-          );
-        }}
-      />
       <CartSheet
         open={cartOpen && cart.length > 0}
         onOpenChange={setCartOpen}
         cart={cart}
-        products={products}
         dispatch={dispatch}
         unavailable={unavailable}
         orderingMessage={blocked}
@@ -189,8 +200,16 @@ function MenuSkeleton() {
       <div className="h-4 w-32 rounded bg-muted" />
       <div className="h-7 w-24 rounded bg-muted" />
       <div className="h-4 w-56 rounded bg-muted" />
-      {Array.from({ length: 5 }, (_, i) => (
-        <div key={i} className="h-16 rounded-lg bg-muted" />
+      {/* Khối giống thẻ món (ảnh 96px + tên + dòng loại) để trang không nhảy khi menu tải xong. */}
+      <div className="h-11 rounded-full bg-muted" />
+      {Array.from({ length: 4 }, (_, i) => (
+        <div key={i} className="flex gap-3.5 py-2">
+          <div className="size-24 shrink-0 rounded-xl bg-muted" />
+          <div className="flex-1 space-y-2 pt-0.5">
+            <div className="h-4 w-3/4 rounded bg-muted" />
+            <div className="h-13 rounded-lg bg-muted" />
+          </div>
+        </div>
       ))}
     </div>
   );

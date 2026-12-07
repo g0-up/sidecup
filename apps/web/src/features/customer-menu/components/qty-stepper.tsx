@@ -6,9 +6,10 @@ interface Props {
   value: number;
   onChange: (qty: number) => void;
   label: string;
+  max?: number;
 }
 
-export function QtyStepper({ value, onChange, label }: Props) {
+export function QtyStepper({ value, onChange, label, max = MAX_QTY }: Props) {
   return (
     <div className="inline-flex items-center gap-1" role="group" aria-label={label}>
       <Button
@@ -31,7 +32,7 @@ export function QtyStepper({ value, onChange, label }: Props) {
         size="icon"
         className="size-11"
         aria-label="Thêm một ly"
-        disabled={value >= MAX_QTY}
+        disabled={value >= max}
         onClick={() => onChange(value + 1)}
       >
         <Plus />

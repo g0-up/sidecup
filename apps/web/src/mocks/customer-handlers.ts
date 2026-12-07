@@ -35,27 +35,38 @@ export const customerHandlers = [
     if (body.phone && !/^0\d{9}$/.test(body.phone)) {
       return err(422, "VALIDATION", "Dữ liệu chưa hợp lệ", { fields: { phone: "Số điện thoại gồm 10 chữ số, bắt đầu bằng 0" } });
     }
-    const unavailable = body.items
-      .filter((l) => !db.products.find((p) => p.id === l.product_id)?.available)
-      .map((l) => l.product_id);
-    if (unavailable.length > 0) {
-      return err(409, "PRODUCT_UNAVAILABLE", "Có món vừa hết, vui lòng bỏ khỏi giỏ", { product_ids: unavailable });
+    // Như API: dòng ghi loại thì tra đúng loại đó; món chỉ có một loại thì được bỏ trống loại.
+    const resolve = (l: CreateOrderBody["items"][number]) => {
+      const p = db.products.find((x) => x.id === l.product_id);
+      const v = l.temperature
+        ? p?.variants.find((x) => x.temperature === l.temperature)
+        : p?.variants.length === 1
+          ? p.variants[0]
+          : undefined;
+      return p && v?.available ? { p, v } : null;
+    };
+    const rejected = body.items.filter((l) => !resolve(l));
+    if (rejected.length > 0) {
+      return err(409, "PRODUCT_UNAVAILABLE", "Có món vừa hết, vui lòng bỏ khỏi giỏ", {
+        product_ids: [...new Set(rejected.map((l) => l.product_id))],
+        items: rejected.map((l) => ({ product_id: l.product_id, temperature: l.temperature ?? null })),
+      });
     }
     const now = new Date().toISOString();
     const items = body.items.map((l) => {
-      const p = db.products.find((x) => x.id === l.product_id)!;
+      const { p, v } = resolve(l)!;
       return {
         product_id: p.id,
         name: p.name,
-        unit_price: p.price,
+        unit_price: v.price,
         qty: l.qty,
         sweet: p.has_sweet ? (l.sweet ?? "medium") : null,
-        ice: p.has_ice ? (l.ice ?? "normal") : null,
+        ice: v.has_ice ? (l.ice ?? "normal") : null,
         // Ghi lại loại món và dung tích lúc đặt, như API.
-        temperature: p.temperature,
+        temperature: v.temperature,
         // API bỏ khoá khi món không có dung tích (omitempty).
-        ...(p.volume_ml != null && { volume_ml: p.volume_ml }),
-        line_total: p.price * l.qty,
+        ...(v.volume_ml != null && { volume_ml: v.volume_ml }),
+        line_total: v.price * l.qty,
       };
     });
     const order: SellerOrder & { client_id: string } = {

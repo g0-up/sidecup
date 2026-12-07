@@ -1,13 +1,13 @@
-import { expect, placeOrder, test } from "./fixtures";
+import { card, expect, placeOrder, test } from "./fixtures";
 
 test("giá menu: người bán đặt giá riêng, khách thấy và trả đúng giá đó", async ({ sellerPage, customerPage, seller, table }) => {
   await sellerPage.goto(`/seller/menus/${table.menuId}`);
-  await sellerPage.getByLabel(`Giá menu ${table.tea.name}`).fill("20000");
+  await sellerPage.getByLabel(`Giá menu ${table.tea.name} lạnh`).fill("20000");
   await sellerPage.getByRole("button", { name: "Lưu menu" }).click();
   await expect(sellerPage.getByText("Đã lưu menu")).toBeVisible();
 
   await customerPage.goto(`/t/${table.token}`);
-  await expect(customerPage.getByRole("button", { name: new RegExp(table.tea.name) })).toContainText("20.000đ");
+  await expect(card(customerPage, table.tea.name)).toContainText("20.000đ");
 
   await placeOrder(customerPage, table);
   const [order] = await seller.ordersOf(table.partnerId);
@@ -21,7 +21,7 @@ test("nhân bản menu, bỏ món ở bản sao, đổi quán sang bản sao: kh
   table,
 }) => {
   await customerPage.goto(`/t/${table.token}`);
-  await expect(customerPage.getByRole("button", { name: new RegExp(table.water.name) })).toBeVisible();
+  await expect(card(customerPage, table.water.name)).toBeVisible();
 
   await sellerPage.goto("/seller/menus");
   await sellerPage.getByRole("button", { name: `Nhân bản ${table.menuName}` }).click();
@@ -50,8 +50,8 @@ test("nhân bản menu, bỏ món ở bản sao, đổi quán sang bản sao: kh
   await expect(sellerPage.getByRole("link", { name: copyName })).toBeVisible();
 
   // menu.updated qua WebSocket (≤ 2s); fallback polling 15s vẫn nằm trong timeout.
-  await expect(customerPage.getByRole("button", { name: new RegExp(table.water.name) })).toBeHidden({ timeout: 20_000 });
-  await expect(customerPage.getByRole("button", { name: new RegExp(table.tea.name) })).toBeVisible();
+  await expect(card(customerPage, table.water.name)).toBeHidden({ timeout: 20_000 });
+  await expect(card(customerPage, table.tea.name)).toBeVisible();
 
   // Bản sao đang có quán dùng thì không xoá được; menu gốc đã rảnh thì xoá được.
   const inUse = await seller.deleteMenu(copyId);

@@ -128,6 +128,16 @@ Lùi: dừng `api`, khôi phục bản sao lưu ở bước 1, gắn lại nhãn
 
 Lùi: dừng `api`, khôi phục bản sao lưu ở bước 1, gắn lại nhãn `docker tag sidecup-<khách>-api:before-pairing sidecup-<khách>-api` (và `-web`), rồi chạy lại lệnh compose của stack đó với `up -d --no-build`. Không chạy file down ở production: nó bỏ mọi cặp đã ghép.
 
+`000010_product_variants` chuyển giá, dung tích, còn/hết và đá sang bảng `product_variants` (mỗi món tối đa một loại lạnh và một loại nóng) và giá riêng của menu sang `menu_items.cold_price`/`hot_price`. Mỗi cặp món đã ghép **gộp vào món lạnh**: món nóng của cặp bị xoá, loại nóng, menu (kèm giá riêng) và danh mục của nó chuyển sang món lạnh; món chưa ghép thành món một loại như cũ. Đơn cũ giữ nguyên. Với **từng khách**:
+
+1. Kiểm kê chỉ đọc trước khi lên bản (số món, số cặp `group_id`, `menu_items`, `product_categories`), để so sau khi gộp: số món mới = số món cũ − số cặp đủ hai món.
+2. Sao lưu DB (mục dưới) và gắn nhãn image đang chạy `:before-variants` (`-api` và `-web`) như các bản trên.
+3. Chạy thử: khôi phục bản sao lưu vào một Postgres tạm và `migrate up` bằng image mới; kiểm số món, mỗi món còn lại của cặp có đủ hai loại, không dòng `menu_items`/`product_categories` nào trỏ tới món đã xoá. Lệch thì dừng. Liệt kê cho người bán xem lại: món gộp có tên chứa "lạnh"/"nóng" (khách sẽ thấy, ví dụ, "Cacao lạnh" kèm dòng 🔥 Nóng), và menu trước chỉ có món nóng của cặp mà nay có thêm loại lạnh theo giá Bảng giá.
+4. `make homelab-up CUSTOMER=<khách>` ngoài giờ bán (trang khách đang mở sẽ hiện lỗi tải kèm "Thử lại").
+5. Sau khi lên bản, người bán sửa giá và ml từng loại ở Bảng giá (ô ❄️ và 🔥); món cũ chưa ghi dung tích hiện loại không có ml cho tới khi được sửa.
+
+Lùi: dừng `api`, khôi phục bản sao lưu ở bước 2 (`pg_restore --clean --if-exists`), gắn lại nhãn `:before-variants`, rồi `up -d --no-build`. Không chạy file down ở production: món đã gộp không tách lại được như cũ.
+
 ## Sao lưu
 
 PRD yêu cầu sao lưu hằng ngày ra ngoài VPS. Lệnh thủ công:

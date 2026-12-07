@@ -1,5 +1,5 @@
 import { useEffect, useReducer } from "react";
-import { cartReducer, type CartState } from "../cart";
+import { cartReducer, restoreCart, type CartState } from "../cart";
 
 // Giỏ sống theo tab và theo bàn (sessionStorage): reload không mất giỏ, đóng tab thì thôi.
 export function useCart(token: string) {
@@ -21,8 +21,7 @@ export function useCart(token: string) {
 function load(key: string): CartState {
   try {
     const raw = sessionStorage.getItem(key);
-    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
-    return Array.isArray(parsed) ? (parsed as CartState) : [];
+    return raw ? restoreCart(JSON.parse(raw)) : [];
   } catch {
     return [];
   }

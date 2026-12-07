@@ -54,7 +54,7 @@ export function Component() {
       ) : data.length === 0 ? (
         <p className="text-muted-foreground">Chưa có danh mục. Thêm danh mục để khách tìm món nhanh hơn.</p>
       ) : (
-        <div className="rounded-lg border bg-background">
+        <div className="overflow-hidden rounded-lg border bg-background">
           <Table stacked>
             <TableHeader>
               <TableRow>

@@ -21,7 +21,7 @@ export function CommissionTable({ report }: { report: CommissionReport }) {
   }
   const { total } = report;
   return (
-    <div className="rounded-lg border bg-background">
+    <div className="overflow-hidden rounded-lg border bg-background">
       <Table stacked className="max-lg:[&_th]:whitespace-normal">
         <TableHeader>
           <TableRow>

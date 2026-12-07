@@ -1,24 +1,24 @@
-import { expect, openCartAndFillPhone, test, uniq } from "./fixtures";
+import { addToCart, card, expect, openCartAndFillPhone, test, uniq } from "./fixtures";
 
-// Gõ như khách lười: bỏ dấu, bỏ khoảng trắng.
-const fold = (s: string) =>
-  s
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .replace(/đ/gi, "d")
-    .toLowerCase()
-    .replace(/\s+/g, "");
-
-test("danh mục, món nóng có dung tích, tìm món và nhãn trên đơn", async ({ sellerPage, customerPage, seller, table }) => {
+test("danh mục: mỗi danh mục một mục trên trang, nút Danh mục nhảy tới mục, tìm trên mọi món, đặt món nóng", async ({
+  sellerPage,
+  customerPage,
+  seller,
+  table,
+}) => {
   const teaCat = uniq("Trà");
   const newCat = uniq("Món mới");
-  const teaName = new RegExp(table.tea.name);
+  const tea = table.tea.name;
+  const headings = customerPage.locator('h2[id^="sec-"]');
+  const picker = customerPage.getByRole("button", { name: /^Danh mục: / });
 
   try {
-    // Khách mở menu trước; mọi thay đổi sau đó đến qua menu.updated.
+    await seller.putVariant(table.tea.id, "hot", { volume_ml: 360, price: 12000 });
+    // Khách mở menu trước; chưa có danh mục thì hiện thẳng danh sách, không có tiêu đề mục hay nút Danh mục.
     await customerPage.goto(`/t/${table.token}`);
-    await expect(customerPage.getByRole("button", { name: teaName })).toContainText("Lạnh");
-    await expect(customerPage.getByRole("navigation", { name: "Danh mục" })).toHaveCount(0);
+    await expect(card(customerPage, tea)).toContainText(/Nóng\s*360ml/);
+    await expect(headings).toHaveCount(0);
+    await expect(picker).toHaveCount(0);
 
     await sellerPage.goto("/seller");
     await sellerPage.getByRole("link", { name: "Danh mục" }).first().click();
@@ -37,47 +37,47 @@ test("danh mục, món nóng có dung tích, tìm món và nhãn trên đơn", a
     }
 
     await sellerPage.goto("/seller/products");
-    await sellerPage.getByRole("button", { name: `Sửa ${table.tea.name}`, exact: true }).click();
+    await sellerPage.getByRole("button", { name: `Chi tiết ${tea}`, exact: true }).click();
     const form = sellerPage.getByRole("dialog");
     await form.getByRole("checkbox", { name: teaCat, exact: true }).click();
     await form.getByRole("checkbox", { name: newCat, exact: true }).click();
-    const ice = form.getByRole("checkbox", { name: "Cho chọn đá" });
-    await expect(ice).toBeChecked();
-    await form.getByRole("radio", { name: "Nóng" }).check();
-    await expect(ice).toBeDisabled();
-    await expect(ice).not.toBeChecked();
-    await form.getByLabel("Dung tích (ml)").fill("360");
     await form.getByRole("button", { name: "Lưu" }).click();
     await expect(form).toBeHidden();
 
     // Trang khách đang mở cập nhật qua WebSocket (≤ 2s), fallback polling 15s vẫn nằm trong timeout.
-    const bar = customerPage.getByRole("navigation", { name: "Danh mục" });
-    await expect(bar.getByRole("button")).toHaveText([newCat, teaCat, "Khác"], { timeout: 20_000 });
-    for (const cat of [newCat, teaCat]) {
-      await expect(customerPage.getByRole("region", { name: cat }).getByRole("button", { name: teaName })).toContainText(
-        "Nóng · 360ml",
-      );
-    }
-    await expect(customerPage.getByRole("region", { name: "Khác" }).getByRole("button", { name: new RegExp(table.water.name) })).toBeVisible();
+    // Mục theo thứ tự người bán đặt, "Khác" cuối; món ở hai danh mục có mặt ở cả hai mục.
+    await expect(headings).toHaveText([newCat, teaCat, "Khác"], { timeout: 20_000 });
+    const section = (name: string) => customerPage.getByRole("region", { name, exact: true });
+    await expect(section(newCat).getByRole("heading", { level: 3 })).toHaveText([tea]);
+    await expect(section(teaCat).getByRole("heading", { level: 3 })).toHaveText([tea]);
+    await expect(picker).toHaveAccessibleName(`Danh mục: ${newCat}`);
 
-    // Tìm không dấu, không khoảng trắng: một kết quả, không lặp dù món ở hai danh mục.
-    const search = customerPage.getByRole("searchbox", { name: "Tìm món" });
-    await search.fill(fold(table.tea.name));
-    await expect(bar).toBeHidden();
-    await expect(customerPage.getByRole("list", { name: "Menu" }).getByRole("button")).toHaveCount(1);
-    await expect(customerPage.getByRole("button", { name: teaName })).toHaveCount(1);
-    await customerPage.getByRole("button", { name: "Xoá tìm kiếm" }).click();
-    await expect(customerPage.getByRole("region", { name: teaCat })).toBeVisible();
-
-    // Đặt món nóng: không có lựa chọn đá; đơn ghi lại loại món và dung tích.
-    await customerPage.getByRole("region", { name: teaCat }).getByRole("button", { name: teaName }).click();
-    const sheet = customerPage.getByRole("dialog");
-    await expect(sheet).toContainText("Nóng · 360ml");
-    await expect(sheet.getByRole("group", { name: "Độ ngọt" })).toBeVisible();
-    await expect(sheet.getByRole("group", { name: "Đá" })).toHaveCount(0);
-    await sheet.getByRole("button", { name: /Thêm vào giỏ/ }).click();
+    // Chọn danh mục trong sheet: sheet đóng, tiêu đề mục lên ngay dưới hàng dính và nhận focus.
+    await picker.click();
+    const sheet = customerPage.getByRole("dialog", { name: "Danh mục" });
+    await expect(sheet.getByRole("button").filter({ hasText: newCat })).toHaveAttribute("aria-current", "true");
+    await sheet.getByRole("button").filter({ hasText: teaCat }).click();
     await expect(sheet).toBeHidden();
+    const teaHeading = headings.filter({ hasText: teaCat });
+    await expect(teaHeading).toBeFocused();
+    await expect(teaHeading).toBeInViewport();
+    const stickyBottom = await picker.evaluate((el) => el.parentElement!.getBoundingClientRect().bottom);
+    await expect.poll(async () => (await teaHeading.boundingBox())!.y).toBeGreaterThanOrEqual(stickyBottom - 1);
+
+    // Tìm không dấu: các mục và nút Danh mục ẩn, ra một kết quả dù món ở hai danh mục; xoá chữ thì các mục quay lại.
+    const search = customerPage.getByRole("searchbox", { name: "Tìm món" });
+    await search.fill("nong");
+    await expect(customerPage.getByRole("list", { name: "Kết quả tìm" }).getByRole("heading", { level: 3 })).toHaveText([tea]);
+    await expect(headings).toHaveCount(0);
+    await expect(picker).toHaveCount(0);
+    await customerPage.getByRole("button", { name: "Xoá tìm kiếm" }).click();
+    await expect(headings).toHaveText([newCat, teaCat, "Khác"]);
+    await expect(search).toBeFocused();
+
+    // Đặt ly nóng từ mục danh mục: đơn ghi loại và dung tích, không có đá.
+    await addToCart(customerPage, tea, "hot");
     const cart = await openCartAndFillPhone(customerPage);
+    await expect(cart.getByRole("group", { name: `Đá ${tea} Nóng · 360ml` })).toHaveCount(0);
     await cart.getByRole("button", { name: "Đặt nước" }).click();
     await customerPage.waitForURL(/\/o\/[0-9a-f-]{36}$/);
 
@@ -86,16 +86,16 @@ test("danh mục, món nóng có dung tích, tìm món và nhãn trên đơn", a
     await sellerPage.goto("/seller");
     await expect(sellerPage.getByRole("article", { name: `Đơn ${order.code}` })).toContainText("Nóng · 360ml");
 
-    // Xoá danh mục: món vẫn còn, khách mất chip đó, món vẫn ở danh mục còn lại.
+    // Xoá danh mục: món vẫn còn, khách mất mục đó, món vẫn ở mục còn lại.
     await customerPage.goto(`/t/${table.token}`);
-    await expect(bar.getByRole("button", { name: newCat })).toBeVisible();
+    await expect(headings).toHaveText([newCat, teaCat, "Khác"]);
     await sellerPage.goto("/seller/categories");
     await sellerPage.getByRole("button", { name: `Xoá ${newCat}`, exact: true }).click();
     await sellerPage.getByRole("button", { name: "Xoá danh mục" }).click();
     await expect(sellerPage.getByRole("cell", { name: newCat, exact: true })).toBeHidden();
 
-    await expect(bar.getByRole("button")).toHaveText([teaCat, "Khác"], { timeout: 20_000 });
-    await expect(customerPage.getByRole("region", { name: teaCat }).getByRole("button", { name: teaName })).toBeVisible();
+    await expect(headings).toHaveText([teaCat, "Khác"], { timeout: 20_000 });
+    await expect(section(teaCat).getByRole("heading", { level: 3 })).toHaveText([tea]);
   } finally {
     for (const name of [teaCat, newCat]) {
       const id = await seller.categoryId(name).catch(() => null);

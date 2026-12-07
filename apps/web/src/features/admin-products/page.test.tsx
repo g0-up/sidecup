@@ -5,9 +5,9 @@ import { delay, http, HttpResponse } from "msw";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MOCK_MENU_ID, resetAdminMock } from "@/mocks/admin-handlers";
-import { CAT_COFFEE, CAT_TEA } from "@/mocks/db";
+import { CAT_COFFEE } from "@/mocks/db";
 import { server } from "@/test/msw-server";
-import type { Product, ProductInput } from "./api";
+import type { Product, ProductInput, VariantInput } from "./api";
 import { shrinkImage } from "./image-shrink";
 import { Component as ProductsPage } from "./page";
 
@@ -21,23 +21,27 @@ vi.mock("./image-shrink", async (importOriginal) => ({
 const R2_URL = "https://img.sidecup.test/products/0b6e.webp";
 const photo = () => new File([new Uint8Array(2048)], "IMG_0001.jpg", { type: "image/jpeg" });
 
-async function openNewProduct(name = "Trà tắc") {
-  await userEvent.click(await screen.findByRole("button", { name: /Thêm món/ }));
-  await userEvent.type(screen.getByLabelText("Tên món"), name);
-  await userEvent.clear(screen.getByLabelText("Giá (đồng)"));
-  await userEvent.type(screen.getByLabelText("Giá (đồng)"), "15000");
+interface Sent {
+  method: string;
+  path: string;
+  body: unknown;
 }
 
-function captureSave() {
-  const saved: ProductInput[] = [];
-  const respond = async ({ request }: { request: Request }) => {
-    const body = (await request.json()) as ProductInput;
-    saved.push(body);
-    const now = new Date().toISOString();
-    return HttpResponse.json({ id: "p-new", available: true, ...body, created_at: now, updated_at: now });
+// Ghi lại request ghi của trang rồi để mock admin xử lý như thường (resolver không trả gì thì MSW chạy handler kế tiếp).
+function recordWrites() {
+  const sent: Sent[] = [];
+  const record = async ({ request }: { request: Request }) => {
+    const text = await request.clone().text();
+    sent.push({ method: request.method, path: new URL(request.url).pathname, body: text ? JSON.parse(text) : undefined });
   };
-  server.use(http.post("/api/seller/products", respond), http.put("/api/seller/products/:id", respond));
-  return saved;
+  server.use(
+    http.post("/api/seller/products", record),
+    http.put("/api/seller/products/:id", record),
+    http.put("/api/seller/products/:id/variants/:t", record),
+    http.patch("/api/seller/products/:id/variants/:t/availability", record),
+    http.delete("/api/seller/products/:id/variants/:t", record),
+  );
+  return sent;
 }
 
 function renderPage() {
@@ -49,370 +53,379 @@ function renderPage() {
   );
 }
 
-describe("Trang món", () => {
+const group = (name: string) => screen.getByRole("region", { name });
+const rowNames = (region: HTMLElement) =>
+  within(region)
+    .getAllByRole("listitem")
+    .map((li) => within(li).getByRole("button", { name: /^Chi tiết / }).getAttribute("aria-label")?.replace("Chi tiết ", ""));
+
+async function createProduct(name: string, category?: string) {
+  await userEvent.type(await screen.findByRole("textbox", { name: "Tên món mới" }), name);
+  if (category) await userEvent.selectOptions(screen.getByRole("combobox", { name: "Danh mục của món mới" }), category);
+  const create = screen.getByRole("button", { name: "+ Tạo" });
+  await waitFor(() => expect(create).toBeEnabled());
+  await userEvent.click(create);
+}
+
+async function openDetail(name: string) {
+  await userEvent.click((await screen.findAllByRole("button", { name: `Chi tiết ${name}` }))[0]);
+  return screen.findByRole("dialog", { name: "Chi tiết món" });
+}
+
+describe("Bảng giá", () => {
   beforeEach(() => {
     resetAdminMock();
+    vi.mocked(toast.success).mockReset();
+    vi.mocked(toast.error).mockReset();
     vi.mocked(shrinkImage).mockReset();
     vi.mocked(shrinkImage).mockResolvedValue(new Blob([new Uint8Array(512)], { type: "image/webp" }));
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("tắt món đổi ngay trên danh sách rồi trả lại khi API lỗi", async () => {
-    let patched = false;
-    server.use(
-      http.patch("/api/seller/products/:id/availability", async () => {
-        patched = true;
-        await delay(50);
-        return HttpResponse.json({ error: { code: "INTERNAL", message: "Máy chủ lỗi" } }, { status: 500 });
-      }),
-    );
+  it("nhóm món theo thứ tự danh mục, món chưa có danh mục ở cuối", async () => {
     renderPage();
+    await screen.findByRole("region", { name: "Bán chạy" });
 
-    const sw = await screen.findByRole("switch", { name: /Cà phê sữa đá/ });
-    expect(sw).toHaveAttribute("aria-checked", "true");
-
-    await userEvent.click(sw);
-    // Optimistic: đổi trước khi API trả lời.
-    expect(screen.getByRole("switch", { name: /Cà phê sữa đá/ })).toHaveAttribute("aria-checked", "false");
-
-    await waitFor(() => expect(screen.getByRole("switch", { name: /Cà phê sữa đá/ })).toHaveAttribute("aria-checked", "true"));
-    expect(patched).toBe(true);
-    expect(toast.error).toHaveBeenCalledWith("Không đổi được trạng thái món: Máy chủ lỗi");
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
+      "Bán chạy",
+      "Cà phê",
+      "Trà",
+      "Chưa có danh mục",
+    ]);
+    expect(rowNames(group("Cà phê"))).toEqual(["Cà phê sữa", "Bạc xỉu"]);
+    expect(rowNames(group("Chưa có danh mục"))).toEqual(["Cacao bạc hà", "Nước suối"]);
+    // Món nhiều danh mục hiện dưới từng danh mục.
+    expect(rowNames(group("Bán chạy"))).toEqual(["Cà phê sữa"]);
   });
 
-  it("tắt món thành công giữ trạng thái mới", async () => {
+  it("ô loại hiện giá · ml, còn/hết; ô trống là nút thêm loại", async () => {
     renderPage();
-    await userEvent.click(await screen.findByRole("switch", { name: /Bạc xỉu/ }));
-    await waitFor(() => expect(screen.getByRole("switch", { name: /Bạc xỉu/ })).toHaveAttribute("aria-checked", "false"));
-    expect(screen.getByRole("switch", { name: /Bạc xỉu/ })).toHaveAccessibleName("Bạc xỉu: hết món");
-    expect(toast.error).not.toHaveBeenCalled();
+    const cafe = await screen.findByRole("region", { name: "Cà phê" });
+
+    expect(within(cafe).getByRole("button", { name: /^Sửa Bạc xỉu lạnh:/ })).toHaveTextContent("29.000đ · 500ml");
+    // Trình đọc màn hình nghe cả giá và ml, không chỉ "Sửa …".
+    expect(within(cafe).getByRole("button", { name: /^Sửa Bạc xỉu lạnh:/ })).toHaveAccessibleName(/29\.000.*đ.*500ml/);
+    expect(within(cafe).getByRole("button", { name: "Thêm loại nóng cho Bạc xỉu" })).toHaveTextContent("+ Thêm nóng");
+    expect(screen.getByRole("button", { name: /^Sửa Nước suối lạnh:/ })).toHaveTextContent("10.000đ · chưa ghi ml");
+    const tra = group("Trà");
+    expect(within(tra).getByRole("switch", { name: "Trà đào cam sả lạnh: hết" })).toHaveAttribute("aria-checked", "false");
+    expect(within(tra).getByText("Hết")).toBeInTheDocument();
   });
 
-  it("lỗi 422 từ server hiện dưới đúng ô nhập", async () => {
+  it("tạo món mới gửi danh mục đã chọn và mọi menu, hiện hai ô trống và focus ô lạnh", async () => {
+    const sent = recordWrites();
+    renderPage();
+    await createProduct("Cà phê muối", "Cà phê");
+
+    const cold = await within(group("Cà phê")).findByRole("button", { name: "Thêm loại lạnh cho Cà phê muối" });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body).toMatchObject({ name: "Cà phê muối", category_ids: [CAT_COFFEE], menu_ids: [MOCK_MENU_ID], has_sweet: true });
+    expect(within(group("Cà phê")).getByRole("button", { name: "Thêm loại nóng cho Cà phê muối" })).toBeInTheDocument();
+    expect(screen.getByText("Chưa có loại nào nên khách chưa thấy món này.")).toBeInTheDocument();
+    await waitFor(() => expect(cold).toHaveFocus());
+    expect(toast.success).toHaveBeenCalledWith("Đã tạo Cà phê muối. Chạm ô ❄️ hoặc 🔥 để thêm loại.");
+    expect(screen.getByRole("textbox", { name: "Tên món mới" })).toHaveValue("");
+  });
+
+  it("tên món mới trống thì báo lỗi và không gửi", async () => {
+    const sent = recordWrites();
+    renderPage();
+    await screen.findByRole("region", { name: "Cà phê" });
+    const create = screen.getByRole("button", { name: "+ Tạo" });
+    await waitFor(() => expect(create).toBeEnabled());
+    await userEvent.click(create);
+
+    expect(screen.getByText("Nhập tên món")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Tên món mới" })).toHaveAccessibleDescription("Nhập tên món");
+    expect(sent).toHaveLength(0);
+  });
+
+  it("thêm loại lạnh: nhập 500 ml, 25000 rồi Thêm thì gửi PUT và ô hiện giá · ml", async () => {
+    const sent = recordWrites();
+    renderPage();
+    await createProduct("Cà phê muối", "Cà phê");
+    await userEvent.click(await within(group("Cà phê")).findByRole("button", { name: "Thêm loại lạnh cho Cà phê muối" }));
+
+    const sheet = await screen.findByRole("dialog", { name: /Cà phê muối · Lạnh/ });
+    expect(within(sheet).getByLabelText("Dung tích (ml)")).toHaveValue(500);
+    expect(within(sheet).getByRole("switch", { name: "Khách chọn lượng đá" })).toHaveAttribute("aria-checked", "true");
+    await userEvent.type(within(sheet).getByLabelText("Giá (đồng)"), "25000");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Thêm" }));
+
+    const cell = await within(group("Cà phê")).findByRole("button", { name: /^Sửa Cà phê muối lạnh:/ });
+    expect(cell).toHaveTextContent("25.000đ · 500ml");
+    const put = sent.find((s) => s.method === "PUT");
+    expect(put?.path).toMatch(/\/variants\/cold$/);
+    expect(put?.body).toEqual({ volume_ml: 500, price: 25000, has_ice: true } satisfies VariantInput);
+    expect(toast.success).toHaveBeenCalledWith("Đã lưu Cà phê muối · lạnh");
+    expect(screen.queryByText("Chưa có loại nào nên khách chưa thấy món này.")).not.toBeInTheDocument();
+  });
+
+  it("sheet loại nóng không có ô đá, mặc định 360 ml và gửi has_ice false", async () => {
+    const sent = recordWrites();
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Thêm loại nóng cho Bạc xỉu" }));
+
+    const sheet = await screen.findByRole("dialog", { name: /Bạc xỉu · Nóng/ });
+    expect(within(sheet).queryByRole("switch")).not.toBeInTheDocument();
+    expect(within(sheet).getByText("Món nóng không có đá.")).toBeInTheDocument();
+    expect(within(sheet).getByLabelText("Dung tích (ml)")).toHaveValue(360);
+    expect(within(sheet).queryByRole("button", { name: /Bỏ loại/ })).not.toBeInTheDocument();
+    await userEvent.type(within(sheet).getByLabelText("Giá (đồng)"), "27000");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Thêm" }));
+
+    expect(await screen.findByRole("button", { name: /^Sửa Bạc xỉu nóng:/ })).toHaveTextContent("27.000đ · 360ml");
+    expect(sent.find((s) => s.method === "PUT")?.body).toEqual({ volume_ml: 360, price: 27000, has_ice: false });
+  });
+
+  it("ml 0 hoặc giá trống báo lỗi và không gửi", async () => {
+    const sent = recordWrites();
+    renderPage();
+    await userEvent.click((await screen.findAllByRole("button", { name: /^Sửa Bạc xỉu lạnh:/ }))[0]);
+
+    const sheet = await screen.findByRole("dialog", { name: /Bạc xỉu · Lạnh/ });
+    expect(within(sheet).getByLabelText("Giá (đồng)")).toHaveValue(29000);
+    await userEvent.clear(within(sheet).getByLabelText("Dung tích (ml)"));
+    await userEvent.type(within(sheet).getByLabelText("Dung tích (ml)"), "0");
+    await userEvent.clear(within(sheet).getByLabelText("Giá (đồng)"));
+    await userEvent.click(within(sheet).getByRole("button", { name: "Lưu" }));
+
+    expect(await within(sheet).findByText("Dung tích từ 1 đến 5000 ml")).toBeInTheDocument();
+    expect(within(sheet).getByText("Nhập giá bằng số")).toBeInTheDocument();
+    expect(sent).toHaveLength(0);
+  });
+
+  it("lỗi 422 của loại hiện dưới đúng ô", async () => {
     server.use(
-      http.post("/api/seller/products", () =>
+      http.put("/api/seller/products/:id/variants/:t", () =>
         HttpResponse.json(
-          { error: { code: "VALIDATION", message: "Dữ liệu chưa hợp lệ", details: { fields: { image_url: "Đường dẫn ảnh không mở được" } } } },
+          { error: { code: "VALIDATION", message: "Dữ liệu chưa hợp lệ", details: { fields: { price: "Phải nhỏ hơn hoặc bằng 10000000" } } } },
           { status: 422 },
         ),
       ),
     );
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: /Thêm món/ }));
-    await userEvent.type(screen.getByLabelText("Tên món"), "Trà tắc");
-    await userEvent.clear(screen.getByLabelText("Giá (đồng)"));
-    await userEvent.type(screen.getByLabelText("Giá (đồng)"), "15000");
-    await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Thêm loại nóng cho Bạc xỉu" }));
+    const sheet = await screen.findByRole("dialog", { name: /Bạc xỉu · Nóng/ });
+    await userEvent.type(within(sheet).getByLabelText("Giá (đồng)"), "27000");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Thêm" }));
 
-    expect(await screen.findByText("Đường dẫn ảnh không mở được")).toBeInTheDocument();
+    expect(await within(sheet).findByText("Phải nhỏ hơn hoặc bằng 10000000")).toBeInTheDocument();
+    expect(within(sheet).getByLabelText("Giá (đồng)")).toHaveAttribute("aria-invalid", "true");
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it("validate phía client bằng tiếng Việt", async () => {
+  it("gạt công tắc gửi PATCH availability và ô ghi Hết", async () => {
+    const sent = recordWrites();
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: /Thêm món/ }));
-    await userEvent.clear(screen.getByLabelText("Giá (đồng)"));
-    await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
+    const cafe = await screen.findByRole("region", { name: "Cà phê" });
+    await userEvent.click(within(cafe).getByRole("switch", { name: "Bạc xỉu lạnh: đang bán" }));
 
-    expect(await screen.findByText("Nhập tên món")).toBeInTheDocument();
-    expect(screen.getByText("Nhập giá bằng số")).toBeInTheDocument();
-  });
-
-  it("chọn ảnh thì thu nhỏ, tải lên và lưu URL kho ảnh", async () => {
-    // Nội dung multipart được kiểm ở api.test.ts: FormData của jsdom không đi qua fetch của Node nguyên vẹn.
-    let uploads = 0;
-    server.use(
-      http.post("/api/seller/products/images", () => {
-        uploads++;
-        return HttpResponse.json({ url: R2_URL }, { status: 201 });
-      }),
+    await waitFor(() =>
+      expect(within(cafe).getByRole("switch", { name: "Bạc xỉu lạnh: hết" })).toHaveAttribute("aria-checked", "false"),
     );
-    const saved = captureSave();
-    renderPage();
-    await openNewProduct();
-    expect(screen.queryByRole("textbox", { name: /Ảnh/ })).not.toBeInTheDocument();
-
-    const file = photo();
-    await userEvent.upload(screen.getByLabelText("Ảnh (không bắt buộc)"), file);
-
-    expect(await screen.findByRole("img", { name: "Ảnh món hiện tại" })).toHaveAttribute("src", R2_URL);
-    expect(shrinkImage).toHaveBeenCalledWith(file);
-    expect(uploads).toBe(1);
-    expect(screen.getByRole("button", { name: "Đổi ảnh món" })).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
-    await waitFor(() => expect(saved).toHaveLength(1));
-    expect(saved[0]).toMatchObject({ name: "Trà tắc", price: 15000, image_url: R2_URL });
-  });
-
-  it("khoá nút Lưu trong lúc đang tải ảnh", async () => {
-    let finish!: () => void;
-    const gate = new Promise<void>((resolve) => (finish = resolve));
-    server.use(
-      http.post("/api/seller/products/images", async () => {
-        await gate;
-        return HttpResponse.json({ url: R2_URL }, { status: 201 });
-      }),
-    );
-    renderPage();
-    await openNewProduct();
-    await userEvent.upload(screen.getByLabelText("Ảnh (không bắt buộc)"), photo());
-
-    expect(await screen.findByRole("button", { name: "Đang tải ảnh…" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Lưu" })).toBeDisabled();
-    expect(screen.getByLabelText("Ảnh (không bắt buộc)")).toBeDisabled();
-    expect(screen.getByRole("status")).toHaveTextContent("Đang tải ảnh lên");
-
-    finish();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Lưu" })).toBeEnabled());
-  });
-
-  it("báo lỗi dưới ô ảnh khi kho ảnh chưa cấu hình", async () => {
-    server.use(
-      http.post("/api/seller/products/images", () =>
-        HttpResponse.json({ error: { code: "UPLOAD_DISABLED", message: "Chưa cấu hình kho ảnh" } }, { status: 503 }),
-      ),
-    );
-    renderPage();
-    await openNewProduct();
-    await userEvent.upload(screen.getByLabelText("Ảnh (không bắt buộc)"), photo());
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("Chưa cấu hình kho ảnh");
-    expect(screen.getByRole("button", { name: "Chọn ảnh món" })).toHaveAccessibleDescription("Chưa cấu hình kho ảnh");
-    expect(screen.getByRole("button", { name: "Lưu" })).toBeEnabled();
+    expect(sent).toEqual([{ method: "PATCH", path: "/api/seller/products/p-bacxiu/variants/cold/availability", body: { available: false } }]);
+    expect(within(cafe).getByText("Hết")).toBeInTheDocument();
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it("báo lỗi khi trình duyệt không đọc được ảnh", async () => {
-    vi.mocked(shrinkImage).mockRejectedValue(new Error("Không đọc được ảnh này, chọn ảnh JPG hoặc PNG"));
-    let uploads = 0;
+  it("gạt công tắc đổi ngay rồi trả lại khi API lỗi", async () => {
     server.use(
-      http.post("/api/seller/products/images", () => {
-        uploads++;
-        return HttpResponse.json({ url: R2_URL }, { status: 201 });
+      http.patch("/api/seller/products/:id/variants/:t/availability", async () => {
+        await delay(50);
+        return HttpResponse.json({ error: { code: "INTERNAL", message: "Máy chủ lỗi" } }, { status: 500 });
       }),
     );
     renderPage();
-    await openNewProduct();
-    await userEvent.upload(screen.getByLabelText("Ảnh (không bắt buộc)"), photo());
+    await userEvent.click(await screen.findByRole("switch", { name: "Bạc xỉu lạnh: đang bán" }));
 
-    expect(await screen.findByText("Không đọc được ảnh này, chọn ảnh JPG hoặc PNG")).toBeInTheDocument();
-    expect(uploads).toBe(0);
+    expect(screen.getByRole("switch", { name: "Bạc xỉu lạnh: hết" })).toHaveAttribute("aria-checked", "false");
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Bạc xỉu lạnh: đang bán" })).toHaveAttribute("aria-checked", "true"));
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("Máy chủ lỗi"));
   });
 
-  it("xoá ảnh rồi lưu thì gửi image_url null", async () => {
-    const now = new Date().toISOString();
-    const withImage: Product = {
-      id: "p-img",
-      name: "Trà vải",
-      price: 30000,
-      image_url: R2_URL,
-      has_sweet: true,
-      has_ice: true,
-      available: true,
-      sort: 10,
-      temperature: "cold",
-      volume_ml: null,
-      paired_product_id: null,
-      menu_ids: [],
-      category_ids: [],
-      created_at: now,
-      updated_at: now,
-    };
-    server.use(http.get("/api/seller/products", () => HttpResponse.json({ products: [withImage] })));
-    const saved = captureSave();
+  it("Bỏ loại cần xác nhận; Giữ lại thì giữ loại, Bỏ loại thì xoá", async () => {
+    const sent = recordWrites();
     renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /^Sửa Cacao bạc hà nóng:/ }));
+    const sheet = await screen.findByRole("dialog", { name: /Cacao bạc hà · Nóng/ });
 
-    await userEvent.click(await screen.findByRole("button", { name: "Sửa Trà vải" }));
-    expect(screen.getByRole("img", { name: "Ảnh món hiện tại" })).toHaveAttribute("src", R2_URL);
-    await userEvent.click(screen.getByRole("button", { name: "Xoá ảnh món" }));
-    expect(screen.queryByRole("img", { name: "Ảnh món hiện tại" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Chọn ảnh món" })).toBeInTheDocument();
+    const remove = within(sheet).getByRole("button", { name: "Bỏ loại nóng" });
+    await userEvent.click(remove);
+    expect(within(sheet).getByText("Bỏ loại nóng khỏi món?")).toBeInTheDocument();
+    const keep = within(sheet).getByRole("button", { name: "Giữ lại" });
+    expect(keep).toHaveFocus();
+    await userEvent.click(keep);
+    expect(within(sheet).getByRole("button", { name: "Bỏ loại nóng" })).toBeInTheDocument();
+    expect(sent).toHaveLength(0);
 
-    await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
-    await waitFor(() => expect(saved).toHaveLength(1));
-    expect(saved[0].image_url).toBeNull();
+    await userEvent.click(within(sheet).getByRole("button", { name: "Bỏ loại nóng" }));
+    await userEvent.click(within(sheet).getByRole("button", { name: "Bỏ loại" }));
+
+    expect(await screen.findByRole("button", { name: "Thêm loại nóng cho Cacao bạc hà" })).toBeInTheDocument();
+    expect(sent).toEqual([{ method: "DELETE", path: "/api/seller/products/p-cacao/variants/hot", body: undefined }]);
+    expect(toast.success).toHaveBeenCalledWith("Đã bỏ loại nóng của Cacao bạc hà");
+    expect(screen.getByRole("button", { name: /^Sửa Cacao bạc hà lạnh:/ })).toBeInTheDocument();
   });
 
-  it("món mới không vào menu nào trừ khi tích", async () => {
-    const saved = captureSave();
-    renderPage();
-
-    await openNewProduct();
-    const menu = await screen.findByRole("checkbox", { name: "Menu chung" });
-    expect(menu).not.toBeChecked();
-    await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
-    await waitFor(() => expect(saved).toHaveLength(1));
-    expect(saved[0].menu_ids).toEqual([]);
-
-    await openNewProduct("Trà đào");
-    await userEvent.click(await screen.findByRole("checkbox", { name: "Menu chung" }));
-    await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
-    await waitFor(() => expect(saved).toHaveLength(2));
-    expect(saved[1].menu_ids).toEqual([MOCK_MENU_ID]);
-  });
-
-  it("sửa món thì tích sẵn menu đang chứa món", async () => {
-    const saved = captureSave();
-    renderPage();
-
-    const edit = await screen.findAllByRole("button", { name: /^Sửa / });
-    await userEvent.click(edit[0]);
-    const menu = await screen.findByRole("checkbox", { name: "Menu chung" });
-    expect(menu).toBeChecked();
-    await userEvent.click(menu);
-    await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
-    await waitFor(() => expect(saved).toHaveLength(1));
-    expect(saved[0].menu_ids).toEqual([]);
-  });
-
-  it("chọn Nóng thì bỏ tích và khoá ô đá, gửi loại món", async () => {
-    const saved = captureSave();
-    renderPage();
-
-    await openNewProduct("Cacao nóng");
-    const ice = screen.getByRole("checkbox", { name: "Cho chọn đá" });
-    expect(ice).toBeChecked();
-    await userEvent.click(screen.getByRole("radio", { name: "Nóng" }));
-    expect(ice).not.toBeChecked();
-    expect(ice).toBeDisabled();
-    expect(screen.getByText("Món nóng không có đá")).toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText("Dung tích (ml)"), "360");
-    await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
-    await waitFor(() => expect(saved).toHaveLength(1));
-    expect(saved[0]).toMatchObject({ temperature: "hot", volume_ml: 360, has_ice: false });
-  });
-
-  it("dung tích ngoài 1–5000 báo lỗi và không gửi; để trống thì gửi null", async () => {
-    const saved = captureSave();
-    renderPage();
-
-    await openNewProduct();
-    const volume = screen.getByLabelText("Dung tích (ml)");
-    await userEvent.type(volume, "6000");
-    await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
-    expect(await screen.findByText("Dung tích từ 1 đến 5000 ml")).toBeInTheDocument();
-    expect(saved).toHaveLength(0);
-
-    await userEvent.clear(volume);
-    await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
-    await waitFor(() => expect(saved).toHaveLength(1));
-    expect(saved[0]).toMatchObject({ temperature: "cold", volume_ml: null });
-  });
-
-  it("tích danh mục thì gửi category_ids; sửa món thì tích sẵn danh mục của món", async () => {
-    const saved = captureSave();
-    renderPage();
-
-    await openNewProduct();
-    await userEvent.click(await screen.findByRole("checkbox", { name: "Trà" }));
-    await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
-    await waitFor(() => expect(saved).toHaveLength(1));
-    expect(saved[0].category_ids).toEqual([CAT_TEA]);
-
-    await userEvent.click(await screen.findByRole("button", { name: "Sửa Bạc xỉu" }));
-    expect(await screen.findByRole("checkbox", { name: "Cà phê" })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "Trà" })).not.toBeChecked();
-    expect(screen.getByLabelText("Dung tích (ml)")).toHaveValue(500);
-    await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
-    await waitFor(() => expect(saved).toHaveLength(2));
-    expect(saved[1].category_ids).toEqual([CAT_COFFEE]);
-  });
-
-  it("danh sách món hiện loại món và dung tích dưới tên", async () => {
-    renderPage();
-    expect(await screen.findByText("Nóng · 360ml")).toBeInTheDocument();
-    expect(screen.getAllByText("Lạnh · 500ml").length).toBeGreaterThan(0);
-  });
-
-  describe("ghép món nóng với món lạnh", () => {
-    const options = (select: HTMLElement) => within(select).getAllByRole("option").map((o) => o.textContent);
-    // Hai dòng "Cacao bạc hà": món nóng (thứ tự 30) đứng trước món lạnh (thứ tự 40).
-    const editCacao = async (temp: "hot" | "cold") =>
-      userEvent.click((await screen.findAllByRole("button", { name: "Sửa Cacao bạc hà" }))[temp === "hot" ? 0 : 1]);
-
-    it("mỗi dòng của cặp ghi món ghép cùng", async () => {
+  describe("Chi tiết", () => {
+    it("chỉ có trường chung của món, hiện các loại chỉ đọc và lưu không kèm giá", async () => {
+      const sent = recordWrites();
       renderPage();
-      expect(await screen.findByText("Ghép với: Cacao bạc hà (lạnh)")).toBeInTheDocument();
-      expect(screen.getByText("Ghép với: Cacao bạc hà (nóng)")).toBeInTheDocument();
-      expect(screen.getAllByText(/^Ghép với:/)).toHaveLength(2);
+      const dialog = await openDetail("Cà phê sữa");
+
+      expect(within(dialog).queryByLabelText(/Giá/)).not.toBeInTheDocument();
+      expect(within(dialog).queryByLabelText(/Dung tích/)).not.toBeInTheDocument();
+      expect(within(dialog).queryByRole("radio")).not.toBeInTheDocument();
+      expect(within(dialog).getByText("❄️ 500ml · 25.000đ, 🔥 360ml · 22.000đ")).toBeInTheDocument();
+      expect(within(dialog).getByText("Sửa giá và ml ở Bảng giá")).toBeInTheDocument();
+      expect(within(dialog).getByRole("checkbox", { name: "Khách chọn độ ngọt" })).toBeChecked();
+      expect(await within(dialog).findByRole("checkbox", { name: "Menu chung" })).toBeChecked();
+      expect(within(dialog).getByRole("checkbox", { name: "Cà phê" })).toBeChecked();
+      expect(within(dialog).getByRole("checkbox", { name: "Trà" })).not.toBeChecked();
+
+      await userEvent.click(within(dialog).getByRole("checkbox", { name: "Menu chung" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Lưu" }));
+      await waitFor(() => expect(sent).toHaveLength(1));
+      const body = sent[0].body as ProductInput;
+      expect(body).toMatchObject({ name: "Cà phê sữa", has_sweet: true, menu_ids: [] });
+      expect(Object.keys(body).sort()).toEqual(["category_ids", "has_sweet", "image_url", "menu_ids", "name", "sort"]);
     });
 
-    it("ô chọn chỉ liệt kê món khác loại chưa ghép và món đang ghép; đổi món ghép thì lưu và cập nhật danh sách", async () => {
+    it("validate tên bằng tiếng Việt và hiện lỗi 422 dưới đúng ô", async () => {
       renderPage();
-      await openNewProduct("Trà gừng");
-      // Món mới lạnh: món nóng duy nhất đã ghép với món khác nên không được liệt kê.
-      expect(options(screen.getByLabelText("Ghép với món nóng"))).toEqual(["Không ghép"]);
-      await userEvent.click(screen.getByRole("button", { name: "Huỷ" }));
+      const dialog = await openDetail("Bạc xỉu");
+      await userEvent.clear(within(dialog).getByLabelText("Tên món"));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Lưu" }));
+      expect(await within(dialog).findByText("Nhập tên món")).toBeInTheDocument();
 
-      await editCacao("hot");
-      const select = await screen.findByLabelText("Ghép với món lạnh");
-      expect(select).toHaveValue("p-cacao-da");
-      expect(options(select)).toEqual([
-        "Không ghép",
-        "Cà phê sữa đá · Lạnh",
-        "Bạc xỉu · Lạnh · 500ml",
-        "Cacao bạc hà · Lạnh · 500ml",
-        "Nước suối · Lạnh",
-        "Trà đào cam sả · Lạnh",
-      ]);
-      await userEvent.selectOptions(select, "p-cfsd");
-      await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
-
-      expect(await screen.findByText("Ghép với: Cà phê sữa đá (lạnh)")).toBeInTheDocument();
-      expect(screen.getByText("Ghép với: Cacao bạc hà (nóng)")).toBeInTheDocument();
-      // Món lạnh cũ được bỏ ghép.
-      expect(screen.queryByText("Ghép với: Cacao bạc hà (lạnh)")).not.toBeInTheDocument();
-    });
-
-    it("bỏ ghép thì gửi paired_product_id null", async () => {
-      const saved = captureSave();
-      renderPage();
-      await editCacao("cold");
-      const select = await screen.findByLabelText("Ghép với món nóng");
-      expect(select).toHaveValue("p-cacao");
-      await userEvent.selectOptions(select, "Không ghép");
-      await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
-      await waitFor(() => expect(saved).toHaveLength(1));
-      expect(saved[0].paired_product_id).toBeNull();
-    });
-
-    it("đổi loại món thì bỏ món ghép cùng loại, báo dưới ô và lưu null cùng loại mới", async () => {
-      const saved = captureSave();
-      renderPage();
-      await editCacao("hot");
-      expect(await screen.findByLabelText("Ghép với món lạnh")).toHaveValue("p-cacao-da");
-      await userEvent.click(screen.getByRole("radio", { name: "Lạnh" }));
-      expect(screen.getByLabelText("Ghép với món nóng")).toHaveValue("");
-      expect(screen.getByText("Đã bỏ ghép vì đổi loại món")).toBeInTheDocument();
-      await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
-      await waitFor(() => expect(saved).toHaveLength(1));
-      expect(saved[0]).toMatchObject({ temperature: "cold", paired_product_id: null });
-    });
-
-    it("lỗi 422 của món ghép hiện dưới ô chọn", async () => {
       server.use(
         http.put("/api/seller/products/:id", () =>
           HttpResponse.json(
-            {
-              error: {
-                code: "VALIDATION",
-                message: "Dữ liệu chưa hợp lệ",
-                details: { fields: { paired_product_id: "Món này đã ghép với món khác" } },
-              },
-            },
+            { error: { code: "VALIDATION", message: "Dữ liệu chưa hợp lệ", details: { fields: { image_url: "Đường dẫn ảnh không mở được" } } } },
             { status: 422 },
           ),
         ),
       );
-      renderPage();
-      await editCacao("hot");
-      const select = await screen.findByLabelText("Ghép với món lạnh");
-      await userEvent.selectOptions(select, "p-bacxiu");
-      await userEvent.click(screen.getByRole("button", { name: "Lưu" }));
-      expect(await screen.findByText("Món này đã ghép với món khác")).toBeInTheDocument();
-      expect(select).toHaveAttribute("aria-invalid", "true");
+      await userEvent.type(within(dialog).getByLabelText("Tên món"), "Bạc xỉu");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Lưu" }));
+      expect(await within(dialog).findByText("Đường dẫn ảnh không mở được")).toBeInTheDocument();
       expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it("chọn ảnh thì thu nhỏ, tải lên và lưu URL kho ảnh", async () => {
+      // Nội dung multipart được kiểm ở api.test.ts: FormData của jsdom không đi qua fetch của Node nguyên vẹn.
+      let uploads = 0;
+      server.use(
+        http.post("/api/seller/products/images", () => {
+          uploads++;
+          return HttpResponse.json({ url: R2_URL }, { status: 201 });
+        }),
+      );
+      const sent = recordWrites();
+      renderPage();
+      const dialog = await openDetail("Bạc xỉu");
+      expect(within(dialog).queryByRole("textbox", { name: /Ảnh/ })).not.toBeInTheDocument();
+
+      const file = photo();
+      await userEvent.upload(within(dialog).getByLabelText("Ảnh (không bắt buộc)"), file);
+
+      expect(await within(dialog).findByRole("img", { name: "Ảnh món hiện tại" })).toHaveAttribute("src", R2_URL);
+      expect(shrinkImage).toHaveBeenCalledWith(file);
+      expect(uploads).toBe(1);
+      expect(within(dialog).getByRole("button", { name: "Đổi ảnh món" })).toBeInTheDocument();
+
+      await userEvent.click(within(dialog).getByRole("button", { name: "Lưu" }));
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0].body).toMatchObject({ name: "Bạc xỉu", image_url: R2_URL });
+    });
+
+    it("khoá nút Lưu trong lúc đang tải ảnh", async () => {
+      let finish!: () => void;
+      const gate = new Promise<void>((resolve) => (finish = resolve));
+      server.use(
+        http.post("/api/seller/products/images", async () => {
+          await gate;
+          return HttpResponse.json({ url: R2_URL }, { status: 201 });
+        }),
+      );
+      renderPage();
+      const dialog = await openDetail("Bạc xỉu");
+      await userEvent.upload(within(dialog).getByLabelText("Ảnh (không bắt buộc)"), photo());
+
+      expect(await within(dialog).findByRole("button", { name: "Đang tải ảnh…" })).toBeDisabled();
+      expect(within(dialog).getByRole("button", { name: "Lưu" })).toBeDisabled();
+      expect(within(dialog).getByLabelText("Ảnh (không bắt buộc)")).toBeDisabled();
+      expect(within(dialog).getByRole("status")).toHaveTextContent("Đang tải ảnh lên");
+
+      finish();
+      await waitFor(() => expect(within(dialog).getByRole("button", { name: "Lưu" })).toBeEnabled());
+    });
+
+    it("báo lỗi dưới ô ảnh khi kho ảnh chưa cấu hình", async () => {
+      server.use(
+        http.post("/api/seller/products/images", () =>
+          HttpResponse.json({ error: { code: "UPLOAD_DISABLED", message: "Chưa cấu hình kho ảnh" } }, { status: 503 }),
+        ),
+      );
+      renderPage();
+      const dialog = await openDetail("Bạc xỉu");
+      await userEvent.upload(within(dialog).getByLabelText("Ảnh (không bắt buộc)"), photo());
+
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent("Chưa cấu hình kho ảnh");
+      expect(within(dialog).getByRole("button", { name: "Chọn ảnh món" })).toHaveAccessibleDescription("Chưa cấu hình kho ảnh");
+      expect(within(dialog).getByRole("button", { name: "Lưu" })).toBeEnabled();
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it("báo lỗi khi trình duyệt không đọc được ảnh", async () => {
+      vi.mocked(shrinkImage).mockRejectedValue(new Error("Không đọc được ảnh này, chọn ảnh JPG hoặc PNG"));
+      let uploads = 0;
+      server.use(
+        http.post("/api/seller/products/images", () => {
+          uploads++;
+          return HttpResponse.json({ url: R2_URL }, { status: 201 });
+        }),
+      );
+      renderPage();
+      const dialog = await openDetail("Bạc xỉu");
+      await userEvent.upload(within(dialog).getByLabelText("Ảnh (không bắt buộc)"), photo());
+
+      expect(await within(dialog).findByText("Không đọc được ảnh này, chọn ảnh JPG hoặc PNG")).toBeInTheDocument();
+      expect(uploads).toBe(0);
+    });
+
+    it("xoá ảnh rồi lưu thì gửi image_url null", async () => {
+      const withImage: Product = {
+        id: "p-img",
+        name: "Trà vải",
+        image_url: R2_URL,
+        has_sweet: true,
+        sort: 10,
+        menu_ids: [],
+        category_ids: [],
+        variants: [{ temperature: "cold", volume_ml: 500, price: 30000, available: true, has_ice: true }],
+      };
+      const saved: ProductInput[] = [];
+      server.use(
+        http.get("/api/seller/products", () => HttpResponse.json({ products: [withImage] })),
+        http.put("/api/seller/products/:id", async ({ request }) => {
+          const body = (await request.json()) as ProductInput;
+          saved.push(body);
+          return HttpResponse.json({ ...withImage, ...body });
+        }),
+      );
+      renderPage();
+
+      const dialog = await openDetail("Trà vải");
+      expect(within(dialog).getByRole("img", { name: "Ảnh món hiện tại" })).toHaveAttribute("src", R2_URL);
+      await userEvent.click(within(dialog).getByRole("button", { name: "Xoá ảnh món" }));
+      expect(within(dialog).queryByRole("img", { name: "Ảnh món hiện tại" })).not.toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: "Chọn ảnh món" })).toBeInTheDocument();
+
+      await userEvent.click(within(dialog).getByRole("button", { name: "Lưu" }));
+      await waitFor(() => expect(saved).toHaveLength(1));
+      expect(saved[0].image_url).toBeNull();
     });
   });
 });

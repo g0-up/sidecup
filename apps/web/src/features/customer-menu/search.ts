@@ -1,46 +1,60 @@
 import { badgeText } from "@/shared/lib/product-badge";
-import type { MenuCategory } from "./api";
-import type { MenuCard } from "./product-groups";
+import type { MenuCategory, MenuProduct } from "./api";
 
-// fold: bỏ dấu, đ→d, chữ thường, bỏ khoảng trắng; "Cà phê" và "caphe" so khớp như nhau.
+// fold: bỏ dấu, đ→d, chữ thường, bỏ khoảng trắng và dấu "·"; "Cà phê" và "caphe", "lạnh 500" và "Lạnh · 500ml" so khớp như nhau.
 export function fold(s: string): string {
   return s
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .replace(/đ/gi, "d")
     .toLowerCase()
-    .replace(/\s+/g, "");
+    .replace(/[\s·]+/g, "");
 }
 
-// matches: tìm trên tên món kèm loại món và dung tích của mọi món trong thẻ, nên gõ "nóng" hay "360" cũng ra.
-export function matches(card: MenuCard, query: string): boolean {
+// matches: tìm trên tên món kèm loại và dung tích của từng loại món có, nên gõ "nóng", "360" hay "nóng 360" cũng ra.
+export function matches(product: MenuProduct, query: string): boolean {
   const q = fold(query);
-  return q === "" || card.variants.some((p) => fold(`${p.name} ${badgeText(p.temperature, p.volume_ml)}`).includes(q));
+  return (
+    q === "" || product.variants.some((v) => fold(`${product.name} ${badgeText(v.temperature, v.volume_ml)}`).includes(q))
+  );
 }
 
 export interface ProductGroup {
   id: string;
-  // null: nhóm "all" khi người bán chưa có danh mục, không hiện tiêu đề.
-  name: string | null;
-  cards: MenuCard[];
+  name: string;
+  products: MenuProduct[];
 }
 
 export const OTHER_GROUP_ID = "other";
 
-// groupByCategory: mỗi danh mục một nhóm theo thứ tự danh mục, thẻ giữ thứ tự menu; một thẻ có thể nằm ở nhiều nhóm
-// nhưng mỗi nhóm chỉ một lần. Thẻ chưa thuộc danh mục nào vào nhóm "Khác" ở cuối. Nhóm rỗng bị bỏ.
-export function groupByCategory(cards: MenuCard[], categories: MenuCategory[]): ProductGroup[] {
-  if (categories.length === 0) return [{ id: "all", name: null, cards }];
+// sectionId: id DOM của tiêu đề mục trên menu, để nút Danh mục cuộn tới và theo dõi mục đang xem.
+export function sectionId(groupId: string): string {
+  return `sec-${groupId}`;
+}
+
+// groupByCategory: mỗi danh mục một nhóm theo thứ tự danh mục, món giữ thứ tự menu; một món có thể nằm ở nhiều nhóm.
+// Món chưa thuộc danh mục nào vào nhóm "Khác" ở cuối. Nhóm rỗng bị bỏ.
+export function groupByCategory(products: MenuProduct[], categories: MenuCategory[]): ProductGroup[] {
   const known = new Set(categories.map((c) => c.id));
   const groups: ProductGroup[] = categories.map((c) => ({
     id: c.id,
     name: c.name,
-    cards: cards.filter((card) => card.categoryIds.includes(c.id)),
+    products: products.filter((p) => p.category_ids.includes(c.id)),
   }));
   groups.push({
     id: OTHER_GROUP_ID,
     name: "Khác",
-    cards: cards.filter((card) => !card.categoryIds.some((id) => known.has(id))),
+    products: products.filter((p) => !p.category_ids.some((id) => known.has(id))),
   });
-  return groups.filter((g) => g.cards.length > 0);
+  return groups.filter((g) => g.products.length > 0);
+}
+
+// activeSectionIndex: mục đang xem là tiêu đề cuối cùng đã lên tới vạch (đáy hàng dính); chưa tiêu đề nào chạm vạch thì mục đầu.
+// tops theo thứ tự mục trên trang.
+export function activeSectionIndex(tops: number[], offset: number): number {
+  let active = 0;
+  tops.forEach((top, i) => {
+    if (top <= offset) active = i;
+  });
+  return active;
 }

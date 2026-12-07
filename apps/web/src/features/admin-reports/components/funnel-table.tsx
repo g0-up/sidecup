@@ -60,7 +60,7 @@ function group(rows: FunnelLine[]): Group[] {
 export function FunnelTable({ rows }: { rows: FunnelLine[] }) {
   if (rows.length === 0) return <p className="text-muted-foreground">Chưa có lượt mở trang nào trong khoảng này.</p>;
   return (
-    <div className="rounded-lg border bg-background">
+    <div className="overflow-hidden rounded-lg border bg-background">
       <Table stacked>
         <TableHeader>
           <TableRow>

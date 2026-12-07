@@ -3,12 +3,12 @@ import { ArrowLeft, Copy } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { toast } from "sonner";
-import { listProducts, productsKey, type Product } from "@/features/admin-products/api";
+import { byProductOrder, listProducts, productsKey, TEMPERATURES, variantOf, type Product } from "@/features/admin-products/api";
 import { FieldError, FormField } from "@/features/admin-products/form-field";
 import { errorMessage, isApiError } from "@/shared/api/errors";
 import { useDocumentHead } from "@/shared/hooks/use-document-head";
 import { formatVND } from "@/shared/lib/money";
-import { badgeText, TEMP_ICON } from "@/shared/lib/product-badge";
+import { TEMP_COLOR, TEMP_ICON, TEMP_TEXT, type Temperature } from "@/shared/lib/product-badge";
 import { cn } from "@/shared/lib/utils";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
@@ -31,8 +31,10 @@ import { MenuNameDialog } from "../components/menu-name-dialog";
 
 const PRICE_ERROR = "Giá phải từ 0 đến 10.000.000";
 
-// Mỗi món của danh mục: có trong menu không, và giá menu đang nhập ("" = dùng giá gốc).
-type Row = { in: boolean; price: string };
+// Mỗi món: có trong menu không, và giá menu đang nhập cho từng loại ("" = dùng giá ở Bảng giá).
+type Row = Record<Temperature, string> & { in: boolean };
+const EMPTY_ROW: Row = { in: false, cold: "", hot: "" };
+const PRICE_FIELD = { cold: "cold_price", hot: "hot_price" } as const satisfies Record<Temperature, keyof MenuItemInput>;
 
 export function Component() {
   const { id = "" } = useParams();
@@ -74,11 +76,12 @@ export function Component() {
 }
 
 function initialRows(menu: MenuDetail, products: Product[]): Record<string, Row> {
-  const items = new Map(menu.items.map((i) => [i.product_id, i.price]));
+  const items = new Map(menu.items.map((i) => [i.product_id, i]));
+  const text = (v: number | null | undefined) => (v == null ? "" : String(v));
   return Object.fromEntries(
     products.map((p) => {
-      const price = items.get(p.id);
-      return [p.id, { in: items.has(p.id), price: price == null ? "" : String(price) }];
+      const item = items.get(p.id);
+      return [p.id, { in: !!item, cold: text(item?.cold_price), hot: text(item?.hot_price) }];
     }),
   );
 }
@@ -92,7 +95,7 @@ function parsePrice(v: string): number | null | undefined {
 }
 
 function MenuEditor({ menu, products }: { menu: MenuDetail; products: Product[] }) {
-  const catalog = useMemo(() => [...products].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, "vi")), [products]);
+  const catalog = useMemo(() => [...products].sort(byProductOrder), [products]);
   const [name, setName] = useState(menu.name);
   const [rows, setRows] = useState(() => initialRows(menu, products));
   const [nameError, setNameError] = useState<string>();
@@ -102,8 +105,8 @@ function MenuEditor({ menu, products }: { menu: MenuDetail; products: Product[] 
   const qc = useQueryClient();
 
   const setRow = (id: string, patch: Partial<Row>) => {
-    setRows((r) => ({ ...r, [id]: { ...(r[id] ?? { in: false, price: "" }), ...patch } }));
-    setRowErrors(({ [id]: _, ...rest }) => rest);
+    setRows((r) => ({ ...r, [id]: { ...(r[id] ?? EMPTY_ROW), ...patch } }));
+    setRowErrors((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith(`${id}:`))));
   };
 
   const save = useMutation({
@@ -128,14 +131,21 @@ function MenuEditor({ menu, products }: { menu: MenuDetail; products: Product[] 
   function submit() {
     const trimmed = name.trim();
     const nextName = !trimmed ? "Nhập tên menu" : trimmed.length > 100 ? "Tên menu tối đa 100 ký tự" : undefined;
+    // Lỗi theo ô: `${id}:cold`.
     const errors: Record<string, string> = {};
     const items: MenuItemInput[] = [];
     for (const p of catalog) {
       const row = rows[p.id];
       if (!row?.in) continue;
-      const price = parsePrice(row.price);
-      if (price === undefined) errors[p.id] = PRICE_ERROR;
-      else items.push({ product_id: p.id, price });
+      const item: MenuItemInput = { product_id: p.id, cold_price: null, hot_price: null };
+      for (const t of TEMPERATURES) {
+        // Loại món không có thì không gửi giá riêng.
+        if (!variantOf(p, t)) continue;
+        const price = parsePrice(row[t]);
+        if (price === undefined) errors[`${p.id}:${t}`] = PRICE_ERROR;
+        else item[PRICE_FIELD[t]] = price;
+      }
+      items.push(item);
     }
     // Món có trong menu nhưng danh sách món đang tải chưa có (vừa tạo ở máy khác): giữ nguyên, không bỏ ngầm.
     const known = new Set(catalog.map((p) => p.id));
@@ -208,75 +218,106 @@ function MenuEditor({ menu, products }: { menu: MenuDetail; products: Product[] 
             <h2 className="font-medium">
               Món trong menu <span className="text-muted-foreground tabular-nums">({count})</span>
             </h2>
-            <p className="text-sm text-muted-foreground">Để trống giá menu thì bán theo giá gốc; đổi giá gốc ở trang Món.</p>
+            <p className="text-sm text-muted-foreground">Để trống giá menu thì bán theo giá ở Bảng giá; đổi giá đó ở trang Bảng giá.</p>
           </div>
           {catalog.length === 0 ? (
             <p className="text-muted-foreground">
               Chưa có món nào.{" "}
               <Link to="/seller/products" className="text-primary underline-offset-4 hover:underline">
-                Thêm món
+                Thêm món ở Bảng giá
               </Link>{" "}
               trước.
             </p>
           ) : (
-            <div className="rounded-lg border bg-background">
+            <div className="overflow-hidden rounded-lg border bg-background">
               <Table stacked>
                 <TableHeader>
                   <TableRow>
                     <TableHead>Có trong menu</TableHead>
-                    <TableHead>Giá gốc</TableHead>
-                    <TableHead>Giá menu</TableHead>
+                    {TEMPERATURES.map((t) => (
+                      <TableHead key={t}>
+                        Giá menu <span aria-hidden="true">{TEMP_ICON[t]} </span>
+                        {TEMP_TEXT[t]}
+                      </TableHead>
+                    ))}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {catalog.map((p) => {
-                    const row = rows[p.id] ?? { in: false, price: "" };
-                    const rowError = rowErrors[p.id];
-                    // Hai món cùng tên (nóng/lạnh) phân biệt bằng loại món và dung tích, đọc kèm qua aria-describedby.
-                    const badgeId = `badge-${p.id}`;
+                    const row = rows[p.id] ?? EMPTY_ROW;
+                    const none = p.variants.length === 0;
                     return (
-                      // Dưới sm: ô tích + tên cả hàng, rồi giá gốc | giá menu.
+                      // Dưới sm: ô tích + tên cả hàng, rồi giá lạnh | giá nóng.
                       <TableRow key={p.id} className={cn("max-sm:grid-cols-2", !row.in && "text-muted-foreground")}>
                         <TableCell className="max-sm:col-span-2">
                           <div className="flex items-center gap-2">
                             <Checkbox
                               id={`in-${p.id}`}
                               checked={row.in}
-                              aria-describedby={badgeId}
+                              aria-describedby={none ? `badge-${p.id}` : undefined}
                               onCheckedChange={(c) => setRow(p.id, { in: c === true })}
                             />
                             <Label htmlFor={`in-${p.id}`} className="min-h-6 font-normal">
                               {p.name}
                             </Label>
-                            <span id={badgeId} className="text-sm text-muted-foreground">
-                              <span aria-hidden="true">{TEMP_ICON[p.temperature]} </span>
-                              {badgeText(p.temperature, p.volume_ml)}
-                            </span>
-                            {!p.available && <Badge variant="secondary">Hết món</Badge>}
+                            {none && (
+                              <span id={`badge-${p.id}`} className="text-sm text-muted-foreground">
+                                Chưa có loại
+                              </span>
+                            )}
                           </div>
                         </TableCell>
-                        <TableCell className="tabular-nums">
-                          <span className="sm:hidden">Giá gốc </span>
-                          {formatVND(p.price)}
-                        </TableCell>
-                        <TableCell>
-                          <Label htmlFor={`price-${p.id}`} className="mb-1 sm:sr-only">
-                            Giá menu {p.name}
-                          </Label>
-                          <Input
-                            id={`price-${p.id}`}
-                            type="text"
-                            inputMode="numeric"
-                            className="w-full sm:w-36"
-                            placeholder={String(p.price)}
-                            value={row.price}
-                            disabled={!row.in}
-                            aria-invalid={!!rowError}
-                            aria-describedby={rowError ? `${badgeId} price-${p.id}-error` : badgeId}
-                            onChange={(e) => setRow(p.id, { price: e.target.value })}
-                          />
-                          <FieldError id={`price-${p.id}-error`} message={rowError} />
-                        </TableCell>
+                        {!none &&
+                          TEMPERATURES.map((t) => {
+                            const v = variantOf(p, t);
+                            const word = TEMP_TEXT[t].toLowerCase();
+                            if (!v) {
+                              return (
+                                <TableCell key={t} className="text-sm text-muted-foreground">
+                                  <span aria-hidden="true">{TEMP_ICON[t]} </span>
+                                  Chưa có loại {word}
+                                </TableCell>
+                              );
+                            }
+                            const id = `price-${p.id}-${t}`;
+                            const baseId = `${id}-base`;
+                            const err = rowErrors[`${p.id}:${t}`];
+                            return (
+                              <TableCell key={t}>
+                                <Label htmlFor={id} className={cn("mb-1 sm:sr-only", TEMP_COLOR[t])}>
+                                  <span aria-hidden="true">
+                                    {TEMP_ICON[t]} {TEMP_TEXT[t]}
+                                  </span>
+                                  <span className="sr-only">
+                                    Giá menu {p.name} {word}
+                                  </span>
+                                </Label>
+                                <Input
+                                  id={id}
+                                  type="text"
+                                  inputMode="numeric"
+                                  className="w-full sm:w-36"
+                                  placeholder={String(v.price)}
+                                  value={row[t]}
+                                  disabled={!row.in}
+                                  aria-invalid={!!err}
+                                  aria-describedby={err ? `${baseId} ${id}-error` : baseId}
+                                  onChange={(e) => setRow(p.id, { [t]: e.target.value })}
+                                />
+                                <p id={baseId} className="mt-1 text-xs text-muted-foreground tabular-nums">
+                                  Bảng giá {formatVND(v.price)}
+                                  {v.volume_ml ? ` · ${v.volume_ml}ml` : ""}
+                                  {!v.available && (
+                                    <>
+                                      {" "}
+                                      <Badge variant="secondary">Hết</Badge>
+                                    </>
+                                  )}
+                                </p>
+                                <FieldError id={`${id}-error`} message={err} />
+                              </TableCell>
+                            );
+                          })}
                       </TableRow>
                     );
                   })}

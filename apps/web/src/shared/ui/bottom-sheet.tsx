@@ -106,7 +106,7 @@ function SheetDialog({ onOpenChange, title, description, children, className }: 
         else onOpenChangeRef.current(false);
       }}
       className={cn(
-        "sheet fixed inset-x-0 bottom-0 top-auto m-0 mx-auto max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-md bg-background p-0 text-foreground shadow-float backdrop:bg-primary/70",
+        "sheet fixed inset-x-0 bottom-0 top-auto m-0 mx-auto max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-background p-0 text-foreground shadow-float backdrop:bg-primary/70",
         "pb-[env(safe-area-inset-bottom)]",
         className,
       )}

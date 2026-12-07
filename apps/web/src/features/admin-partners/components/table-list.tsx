@@ -89,7 +89,7 @@ export function TableList({ partner }: { partner: Pick<Partner, "id" | "name"> }
       ) : data.length === 0 ? (
         <p className="text-muted-foreground">Quán chưa có bàn nào. Thêm bàn để tạo mã QR.</p>
       ) : (
-        <div className="rounded-lg border bg-background">
+        <div className="overflow-hidden rounded-lg border bg-background">
           <Table stacked>
             <TableHeader>
               <TableRow>

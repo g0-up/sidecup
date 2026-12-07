@@ -1,5 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { clearIdempotencyKey, ensureIdempotencyKey, submitReducer } from "./submit";
+import type { CartLine } from "./cart";
+import { clearIdempotencyKey, ensureIdempotencyKey, orderItems, submitReducer } from "./submit";
+
+describe("orderItems", () => {
+  it("luôn gửi loại; ngọt và đá chỉ gửi khi dòng có tuỳ chọn đó", () => {
+    const line: CartLine = {
+      productId: "cfs",
+      temperature: "hot",
+      name: "Cà phê sữa",
+      volumeMl: 360,
+      unitPrice: 22000,
+      qty: 2,
+      sweet: "less",
+      ice: null,
+    };
+    expect(orderItems([line, { ...line, temperature: "cold", sweet: null, ice: "none", qty: 1 }])).toEqual([
+      { product_id: "cfs", temperature: "hot", qty: 2, sweet: "less" },
+      { product_id: "cfs", temperature: "cold", qty: 1, ice: "none" },
+    ]);
+  });
+});
 
 describe("idempotency key", () => {
   it("giữ nguyên key qua nhiều lần bấm và reload cho tới khi đặt thành công", () => {
