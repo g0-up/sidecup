@@ -11,6 +11,11 @@ export interface Partner {
   open_hours: OpenWindow[];
   active: boolean;
   menu_id: string;
+  // Sale phụ trách quán (tối đa một) và % của sale tại quán này; null khi quán không có sale.
+  sale_id: string | null;
+  sale_commission_rate: number | null;
+  sale_name: string | null;
+  sale_active: boolean | null;
   created_at: string;
   updated_at: string;
 }
@@ -23,6 +28,9 @@ export interface PartnerInput {
   open_hours: OpenWindow[];
   active: boolean;
   menu_id: string;
+  // Luôn gửi: null để bỏ sale khỏi quán.
+  sale_id: string | null;
+  sale_commission_rate: number | null;
 }
 
 export interface QrCode {

@@ -6,12 +6,13 @@ import {
   defaultFilter,
   filterError,
   lastNDays,
+  saleCommissionParams,
   todayISO,
   validateRange,
   type ReportFilter,
 } from "./period";
 
-const base: ReportFilter = { partnerId: null, mode: "current", day: "2026-10-01", from: "2026-09-01", to: "2026-09-30" };
+const base: ReportFilter = { partnerId: null, saleId: null, mode: "current", day: "2026-10-01", from: "2026-09-01", to: "2026-09-30" };
 
 describe("todayISO", () => {
   it("lấy ngày theo giờ Việt Nam, không theo UTC", () => {
@@ -34,6 +35,7 @@ describe("addDays / lastNDays", () => {
   it("bộ lọc mặc định: tất cả quán, kỳ hiện tại", () => {
     expect(defaultFilter(new Date("2026-10-01T05:00:00Z"))).toEqual({
       partnerId: null,
+      saleId: null,
       mode: "current",
       day: "2026-10-01",
       from: "2026-09-25",
@@ -58,6 +60,22 @@ describe("commissionParams", () => {
       from: "2026-09-01",
       to: "2026-09-30",
     });
+  });
+});
+
+describe("saleCommissionParams", () => {
+  it("kỳ hiện tại / kỳ trước để server tính theo kỳ trả của từng sale", () => {
+    expect(saleCommissionParams(base)).toEqual({ sale_id: undefined, period: "current" });
+    expect(saleCommissionParams({ ...base, mode: "previous", saleId: "s1" })).toEqual({ sale_id: "s1", period: "previous" });
+  });
+
+  it("chỉ gửi sale_id, bỏ quán đang chọn ở chế độ theo quán", () => {
+    expect(saleCommissionParams({ ...base, mode: "range", partnerId: "p1", saleId: "s1" })).toEqual({
+      sale_id: "s1",
+      from: "2026-09-01",
+      to: "2026-09-30",
+    });
+    expect(saleCommissionParams({ ...base, mode: "day" })).toEqual({ sale_id: undefined, from: "2026-10-01", to: "2026-10-01" });
   });
 });
 
@@ -93,5 +111,16 @@ describe("validateRange / filterError", () => {
   it("chế độ kỳ không cần ngày", () => {
     expect(filterError({ ...base, day: "" })).toBeNull();
     expect(filterError({ ...base, mode: "day", day: "" })).toBe("Chọn ngày");
+  });
+});
+
+describe("adjustmentParams theo sale", () => {
+  it("tất cả sale + kỳ: không gửi gì; một sale + kỳ: gửi sale_id và kỳ", () => {
+    expect(adjustmentParams({ ...base, partnerId: "p1" }, "sale")).toEqual({});
+    expect(adjustmentParams({ ...base, saleId: "s1" }, "sale")).toEqual({ sale_id: "s1", period: "current" });
+  });
+
+  it("khoảng ngày: gửi from/to theo sale", () => {
+    expect(adjustmentParams({ ...base, mode: "range", saleId: "s1" }, "sale")).toEqual({ sale_id: "s1", from: "2026-09-01", to: "2026-09-30" });
   });
 });

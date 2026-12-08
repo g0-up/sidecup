@@ -1,6 +1,8 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { useSearchParams } from "react-router";
 import { listPartners, partnersKey } from "@/features/admin-partners/api";
+import { listSales, salesKey } from "@/features/admin-sales/api";
 import { FieldError } from "@/features/admin-products/form-field";
 import { errorMessage } from "@/shared/api/errors";
 import { useDocumentHead } from "@/shared/hooks/use-document-head";
@@ -14,7 +16,9 @@ import {
   funnelKey,
   getCommission,
   getFunnel,
+  getSaleCommission,
   listAdjustments,
+  saleCommissionKey,
 } from "./api";
 import { AdjustmentForm } from "./components/adjustment-form";
 import { AdjustmentList } from "./components/adjustment-list";
@@ -22,13 +26,33 @@ import { CommissionTable } from "./components/commission-table";
 import { ExportActions } from "./components/export-actions";
 import { FunnelTable } from "./components/funnel-table";
 import { ReportFilters, type PartnerOption } from "./components/report-filters";
-import { adjustmentParams, commissionParams, defaultFilter, filterError, lastNDays, validateRange } from "./period";
+import { SaleCommissionTable } from "./components/sale-commission-table";
+import { Segmented } from "./components/segmented";
+import {
+  adjustmentParams,
+  commissionParams,
+  defaultFilter,
+  filterError,
+  lastNDays,
+  saleCommissionParams,
+  validateRange,
+  type ReportView,
+} from "./period";
+
+const VIEWS = [
+  { value: "partner", label: "Theo quán" },
+  { value: "sale", label: "Theo sale" },
+] as const;
 
 export function Component() {
   const partners = useQuery({ queryKey: partnersKey, queryFn: ({ signal }) => listPartners(signal) });
   const options: PartnerOption[] = [...(partners.data ?? [])]
     .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name, "vi"))
     .map((p) => ({ id: p.id, name: p.active ? p.name : `${p.name} (ngừng)` }));
+  const sales = useQuery({ queryKey: salesKey, queryFn: ({ signal }) => listSales(signal) });
+  const saleOptions: PartnerOption[] = [...(sales.data ?? [])]
+    .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name, "vi"))
+    .map((s) => ({ id: s.id, name: s.active ? s.name : `${s.name} (đã tắt)` }));
   useDocumentHead({ title: "Báo cáo — Gọi nước" });
 
   return (
@@ -40,7 +64,7 @@ export function Component() {
           <TabsTrigger value="funnel">Phễu</TabsTrigger>
         </TabsList>
         <TabsContent value="commission" className="pt-2">
-          <CommissionTab partners={options} />
+          <CommissionTab partners={options} sales={saleOptions} />
         </TabsContent>
         <TabsContent value="funnel" className="pt-2">
           <FunnelTab partners={options} />
@@ -58,18 +82,43 @@ function QueryError({ error }: { error: unknown }) {
   );
 }
 
-function CommissionTab({ partners }: { partners: PartnerOption[] }) {
+// Chế độ xem nằm trên URL (`?view=sale`) để tải lại hay quay lại vẫn giữ.
+function useReportView(): [ReportView, (v: ReportView) => void] {
+  const [search, setSearch] = useSearchParams();
+  const view: ReportView = search.get("view") === "sale" ? "sale" : "partner";
+  const setView = (v: ReportView) =>
+    setSearch((prev) => {
+      const next = new URLSearchParams(prev);
+      if (v === "sale") next.set("view", "sale");
+      else next.delete("view");
+      return next;
+    });
+  return [view, setView];
+}
+
+function CommissionTab({ partners, sales }: { partners: PartnerOption[]; sales: PartnerOption[] }) {
+  const [view, setView] = useReportView();
+  const bySale = view === "sale";
   const [filter, setFilter] = useState(() => defaultFilter());
   const valid = filterError(filter) === null;
   const params = commissionParams(filter);
-  const adjParams = adjustmentParams(filter);
+  const saleParams = saleCommissionParams(filter);
+  const adjParams = adjustmentParams(filter, view);
+  const ownerId = bySale ? filter.saleId : filter.partnerId;
 
   const report = useQuery({
     queryKey: commissionKey(params),
     queryFn: ({ signal }) => getCommission(params, signal),
-    enabled: valid,
+    enabled: valid && !bySale,
     placeholderData: keepPreviousData,
   });
+  const saleReport = useQuery({
+    queryKey: saleCommissionKey(saleParams),
+    queryFn: ({ signal }) => getSaleCommission(saleParams, signal),
+    enabled: valid && bySale,
+    placeholderData: keepPreviousData,
+  });
+  const current = bySale ? saleReport : report;
   const adjustments = useQuery({
     queryKey: adjustmentsKey(adjParams),
     queryFn: ({ signal }) => listAdjustments(adjParams, signal),
@@ -79,38 +128,49 @@ function CommissionTab({ partners }: { partners: PartnerOption[] }) {
 
   return (
     <div className="space-y-6">
-      <ReportFilters value={filter} onChange={setFilter} partners={partners} />
+      <Segmented label="Xem báo cáo" value={view} options={VIEWS} onChange={setView} className="flex w-full sm:w-72" />
+      <ReportFilters value={filter} onChange={setFilter} view={view} partners={partners} sales={sales} />
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-semibold">Hoa hồng theo quán</h2>
-          {valid && report.data && !report.isPlaceholderData && <ExportActions filter={filter} rows={report.data.rows} />}
+          <h2 className="font-semibold">{bySale ? "Hoa hồng theo sale" : "Hoa hồng theo quán"}</h2>
+          {!bySale && valid && report.data && !report.isPlaceholderData && <ExportActions filter={filter} rows={report.data.rows} />}
         </div>
-        {!valid ? null : report.isPending ? (
+        {!valid ? null : current.isPending ? (
           <p className="text-muted-foreground">Đang tải…</p>
-        ) : report.error ? (
-          <QueryError error={report.error} />
+        ) : current.error ? (
+          <QueryError error={current.error} />
+        ) : bySale ? (
+          saleReport.data && <SaleCommissionTable report={saleReport.data} />
         ) : (
-          <CommissionTable report={report.data} />
+          report.data && <CommissionTable report={report.data} />
         )}
       </section>
 
       <section className="space-y-3">
         <h2 className="font-semibold">Ghi điều chỉnh</h2>
-        <AdjustmentForm key={filter.partnerId ?? "all"} partners={partners} defaultPartnerId={filter.partnerId} />
+        <AdjustmentForm
+          key={`${view}-${ownerId ?? "all"}`}
+          partners={partners}
+          sales={sales}
+          defaultKind={view}
+          defaultTargetId={ownerId}
+        />
       </section>
 
       <section className="space-y-3">
         <h2 className="font-semibold">Điều chỉnh</h2>
         {Object.keys(adjParams).length === 0 && (
-          <p className="text-xs text-muted-foreground">Tất cả quán: hiện điều chỉnh trong 90 ngày gần nhất.</p>
+          <p className="text-xs text-muted-foreground">
+            {bySale ? "Tất cả sale" : "Tất cả quán"}: hiện điều chỉnh trong 90 ngày gần nhất.
+          </p>
         )}
         {!valid ? null : adjustments.isPending ? (
           <p className="text-muted-foreground">Đang tải…</p>
         ) : adjustments.error ? (
           <QueryError error={adjustments.error} />
         ) : (
-          <AdjustmentList items={adjustments.data} />
+          <AdjustmentList items={adjustments.data} view={view} />
         )}
       </section>
     </div>

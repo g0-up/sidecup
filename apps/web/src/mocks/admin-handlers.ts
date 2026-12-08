@@ -3,8 +3,16 @@ import type { Category, CategoryInput } from "@/features/admin-categories/api";
 import { MENU_PRICE_MAX, type MenuDetail, type MenuInput, type MenuItemInput, type MenuSummary } from "@/features/admin-menus/api";
 import type { Partner, PartnerInput, QrCode } from "@/features/admin-partners/api";
 import type { Product, ProductInput, Variant, VariantInput } from "@/features/admin-products/api";
+import type { Sale, SaleInput } from "@/features/admin-sales/api";
 import type { Temperature } from "@/shared/lib/product-badge";
-import type { Adjustment, AdjustmentInput, CommissionLine, FunnelLine } from "@/features/admin-reports/api";
+import type {
+  Adjustment,
+  AdjustmentInput,
+  CommissionLine,
+  FunnelLine,
+  SaleCommissionLine,
+  SaleCommissionPartner,
+} from "@/features/admin-reports/api";
 import { addDays, todayISO } from "@/features/admin-reports/period";
 import { formatVND } from "@/shared/lib/money";
 import { db, MOCK_TOKEN } from "./db";
@@ -17,6 +25,7 @@ const err = (status: number, code: string, message: string, details?: Record<str
 const invalid = (fields: Record<string, string>) => err(422, "VALIDATION", "Dữ liệu chưa hợp lệ", { fields });
 
 type MockMenu = Omit<MenuDetail, "partners">;
+type StoredPartner = Omit<Partner, "sale_name" | "sale_active">;
 
 interface AdminState {
   // menu_ids của món suy ra từ menus lúc trả về, như API.
@@ -24,13 +33,31 @@ interface AdminState {
   // product_count suy ra từ category_ids của món lúc trả về.
   categories: Omit<Category, "product_count">[];
   menus: MockMenu[];
-  partners: Partner[];
+  // sale_name/sale_active suy ra từ sales lúc trả về, như API.
+  partners: StoredPartner[];
+  // partners của sale suy ra từ quán lúc trả về.
+  sales: Omit<Sale, "partners">[];
   qrcodes: (QrCode & { partner_id: string })[];
   adjustments: Adjustment[];
+  // Đơn đã thu tiền cho báo cáo hoa hồng: số liệu sale chốt lúc thu tiền, không đổi khi quán đổi sale.
+  paidOrders: PaidOrder[];
 }
 
-const MOCK_PARTNER_ID = "00000000-0000-4000-8000-000000000001";
+interface PaidOrder {
+  code: string;
+  partner_id: string;
+  total: number;
+  paid_day: string; // YYYY-MM-DD giờ Việt Nam
+  sale_id: string | null;
+  sale_commission_rate: number | null;
+}
+
+export const MOCK_PARTNER_ID = "00000000-0000-4000-8000-000000000001";
+export const MOCK_SALE_ID = "00000000-0000-4000-a000-000000000001";
+export const MOCK_SALE_OFF_ID = "00000000-0000-4000-a000-000000000002";
 export const MOCK_MENU_ID = "00000000-0000-4000-9000-000000000001";
+const MOCK_PARTNER_MAY = "00000000-0000-4000-8000-000000000002";
+const MOCK_PARTNER_SAN = "00000000-0000-4000-8000-000000000003";
 
 function fresh(): AdminState {
   const now = new Date().toISOString();
@@ -46,18 +73,15 @@ function fresh(): AdminState {
         updated_at: now,
       },
     ],
+    // Đủ các trạng thái sale: hai quán cùng một sale với % khác nhau, một quán gán sale đã tắt.
     partners: [
-      {
-        id: MOCK_PARTNER_ID,
-        name: "Quán test",
-        commission_rate: 0.1,
-        payout_period: "week",
-        open_hours: [{ days: [1, 2, 3, 4, 5, 6, 7], from: "00:00", to: "23:59" }],
-        active: true,
-        menu_id: MOCK_MENU_ID,
-        created_at: now,
-        updated_at: now,
-      },
+      partnerSeed(MOCK_PARTNER_ID, "Quán test", { sale_id: MOCK_SALE_ID, sale_commission_rate: 0.05 }, now),
+      partnerSeed(MOCK_PARTNER_MAY, "Quán Mây", { sale_id: MOCK_SALE_ID, sale_commission_rate: 0.04 }, now),
+      partnerSeed(MOCK_PARTNER_SAN, "Sân Thượng", { sale_id: MOCK_SALE_OFF_ID, sale_commission_rate: 0.03 }, now),
+    ],
+    sales: [
+      { id: MOCK_SALE_ID, name: "Anh Tuấn", payout_period: "month", active: true, created_at: now, updated_at: now },
+      { id: MOCK_SALE_OFF_ID, name: "Chị Hạnh", payout_period: "week", active: false, created_at: now, updated_at: now },
     ],
     qrcodes: [
       {
@@ -71,6 +95,39 @@ function fresh(): AdminState {
       },
     ],
     adjustments: [],
+    // Hôm nay: Quán test từng thuộc Chị Hạnh (đơn TST-0002) trước khi chuyển sang Anh Tuấn ⇒ "Đã chuyển".
+    paidOrders: [
+      paidSeed("MAY-1042", MOCK_PARTNER_MAY, 85_000, MOCK_SALE_ID, 0.04),
+      paidSeed("MAY-1043", MOCK_PARTNER_MAY, 120_000, MOCK_SALE_ID, 0.04),
+      paidSeed("TST-0001", MOCK_PARTNER_ID, 64_000, MOCK_SALE_ID, 0.05),
+      paidSeed("TST-0002", MOCK_PARTNER_ID, 45_000, MOCK_SALE_OFF_ID, 0.035),
+      paidSeed("SAN-0044", MOCK_PARTNER_SAN, 99_000, MOCK_SALE_OFF_ID, 0.03),
+      paidSeed("SAN-0045", MOCK_PARTNER_SAN, 30_000, null, null),
+    ],
+  };
+}
+
+function paidSeed(code: string, partner_id: string, total: number, sale_id: string | null, rate: number | null): PaidOrder {
+  return { code, partner_id, total, paid_day: todayISO(), sale_id, sale_commission_rate: rate };
+}
+
+function partnerSeed(
+  id: string,
+  name: string,
+  sale: Pick<Partner, "sale_id" | "sale_commission_rate">,
+  now: string,
+): StoredPartner {
+  return {
+    id,
+    name,
+    commission_rate: 0.1,
+    payout_period: "week",
+    open_hours: [{ days: [1, 2, 3, 4, 5, 6, 7], from: "00:00", to: "23:59" }],
+    active: true,
+    menu_id: MOCK_MENU_ID,
+    ...sale,
+    created_at: now,
+    updated_at: now,
   };
 }
 
@@ -199,6 +256,54 @@ function syncProductMenus(productId: string, menuIds: string[] | undefined): Res
   return null;
 }
 
+const partnerView = (p: StoredPartner): Partner => {
+  const sale = state.sales.find((x) => x.id === p.sale_id);
+  return { ...p, sale_name: sale?.name ?? null, sale_active: sale ? sale.active : null };
+};
+
+const saleView = (s: AdminState["sales"][number]): Sale => ({
+  ...s,
+  partners: state.partners
+    .filter((p) => p.sale_id === s.id)
+    .sort((a, b) => a.name.localeCompare(b.name, "vi"))
+    .map((p) => ({ id: p.id, name: p.name, active: p.active, sale_commission_rate: p.sale_commission_rate ?? 0 })),
+});
+
+const saleNotFound = () => err(404, "SALE_NOT_FOUND", "Không tìm thấy sale");
+
+// Kiểm như API: tên không trống, tối đa 100 ký tự, không trùng (không phân biệt hoa thường).
+function checkSale(body: SaleInput, exceptId?: string): SaleInput | Response {
+  const name = body.name?.trim() ?? "";
+  if (!name) return invalid({ name: "Không được để trống" });
+  if ([...name].length > 100) return invalid({ name: "Tên sale tối đa 100 ký tự" });
+  if (body.payout_period !== "week" && body.payout_period !== "month") {
+    return invalid({ payout_period: "Giá trị phải là một trong: week, month" });
+  }
+  if (state.sales.some((x) => x.id !== exceptId && x.name.toLowerCase() === name.toLowerCase())) {
+    return invalid({ name: "Đã có sale tên này" });
+  }
+  return { name, payout_period: body.payout_period, active: body.active ?? true };
+}
+
+// Kiểm gán sale như API: sale và % đi cùng nhau; không gán mới sale đã tắt hay cho quán đã ngừng;
+// quán đang hợp tác với sale đang hoạt động thì không ngừng hợp tác được.
+function checkPartnerSale(body: PartnerInput, stored: StoredPartner | null): Response | null {
+  const saleId = body.sale_id ?? null;
+  const rate = body.sale_commission_rate ?? null;
+  if (saleId && rate === null) return invalid({ sale_commission_rate: "Nhập % cho sale" });
+  if (!saleId && rate !== null) return invalid({ sale_id: "Chọn sale" });
+  if (!saleId) return null;
+  const sale = state.sales.find((x) => x.id === saleId);
+  if (!sale) return invalid({ sale_id: "Sale không tồn tại" });
+  const newLink = saleId !== stored?.sale_id;
+  if (newLink && !sale.active) return invalid({ sale_id: "Sale đã tắt, chọn sale khác" });
+  if (newLink && !body.active) return invalid({ sale_id: "Quán đã ngừng hợp tác, không gán sale được. Bật lại quán trước." });
+  if (stored?.active && !body.active && sale.active) {
+    return invalid({ active: `Quán đang gán cho sale ${sale.name}. Tắt sale hoặc bỏ chọn sale trước khi ngừng hợp tác.` });
+  }
+  return null;
+}
+
 function checkPartnerMenu(body: PartnerInput): Response | null {
   if (!body.menu_id) return invalid({ menu_id: "Chọn menu cho quán" });
   if (!state.menus.some((m) => m.id === body.menu_id)) return invalid({ menu_id: "Menu không tồn tại" });
@@ -212,15 +317,35 @@ function weekRange(which: string): { from: string; to: string } {
   return { from, to: addDays(from, 6) };
 }
 
+function monthRange(which: string): { from: string; to: string } {
+  const [y, m] = todayISO().split("-").map(Number);
+  const first = new Date(Date.UTC(y, m - 1 - (which === "previous" ? 1 : 0), 1));
+  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0));
+  return { from: first.toISOString().slice(0, 10), to: last.toISOString().slice(0, 10) };
+}
+
+// Như API: period=current|previous tính theo kỳ trả của từng quán/sale; from/to là khoảng cố định.
+function reportRange(url: URL, payout: "week" | "month"): { from: string; to: string } {
+  const period = url.searchParams.get("period");
+  const from = url.searchParams.get("from");
+  const to = url.searchParams.get("to");
+  if (!period && from && to) return { from, to };
+  return payout === "month" ? monthRange(period ?? "current") : weekRange(period ?? "current");
+}
+
+const within = (day: string, r: { from: string; to: string }) => day >= r.from && day <= r.to;
+const adjDay = (a: Adjustment) => todayISO(new Date(a.created_at));
+// Làm tròn nửa lên như orders.Commission.
+const commissionOf = (total: number, rate: number) => Math.floor(total * rate + 0.5);
+
 function commissionRows(url: URL): CommissionLine[] {
   const partnerId = url.searchParams.get("partner_id");
-  const period = url.searchParams.get("period");
   const partners = state.partners.filter((p) => !partnerId || p.id === partnerId);
   return partners.map((p) => {
-    const from = url.searchParams.get("from");
-    const to = url.searchParams.get("to");
-    const range = !period && from && to ? { from, to } : weekRange(period ?? "current");
-    const adj = state.adjustments.filter((a) => a.partner_id === p.id);
+    const range = reportRange(url, p.payout_period);
+    const paid = state.paidOrders.filter((o) => o.partner_id === p.id && within(o.paid_day, range));
+    const commission = paid.reduce((s, o) => s + commissionOf(o.total, p.commission_rate), 0);
+    const adj = state.adjustments.filter((a) => a.partner_id === p.id && within(adjDay(a), range));
     const adjustments_total = adj.reduce((s, a) => s + a.amount, 0);
     return {
       partner_id: p.id,
@@ -228,15 +353,63 @@ function commissionRows(url: URL): CommissionLine[] {
       commission_rate: p.commission_rate,
       payout_period: p.payout_period,
       ...range,
-      paid_count: 0,
-      revenue: 0,
+      paid_count: paid.length,
+      revenue: paid.reduce((s, o) => s + o.total, 0),
       failed_count: 0,
-      commission: 0,
+      commission,
       adjustments_total,
       adjustments_count: adj.length,
-      net: adjustments_total,
+      net: commission + adjustments_total,
     };
   });
+}
+
+// Như API: mỗi sale một dòng theo kỳ của sale; quán gồm quán có đơn chốt cho sale trong kỳ và quán đang gán.
+// Sale đã tắt không có số liệu thì ẩn, trừ khi lọc đúng sale đó.
+function saleCommissionRows(url: URL): SaleCommissionLine[] {
+  const saleId = url.searchParams.get("sale_id");
+  return state.sales
+    .filter((x) => !saleId || x.id === saleId)
+    .map((x) => {
+      const range = reportRange(url, x.payout_period);
+      const paid = state.paidOrders.filter((o) => o.sale_id === x.id && within(o.paid_day, range));
+      const ids = new Set([...paid.map((o) => o.partner_id), ...state.partners.filter((p) => p.sale_id === x.id).map((p) => p.id)]);
+      const partners: SaleCommissionPartner[] = state.partners
+        .filter((p) => ids.has(p.id))
+        .sort((a, b) => a.name.localeCompare(b.name, "vi"))
+        .map((p) => {
+          const own = paid.filter((o) => o.partner_id === p.id);
+          const assigned = p.sale_id === x.id;
+          return {
+            partner_id: p.id,
+            partner_name: p.name,
+            current_rate: assigned ? p.sale_commission_rate : null,
+            assigned,
+            paid_count: own.length,
+            revenue: own.reduce((s, o) => s + o.total, 0),
+            commission: own.reduce((s, o) => s + commissionOf(o.total, o.sale_commission_rate ?? 0), 0),
+          };
+        });
+      const adj = state.adjustments.filter((a) => a.sale_id === x.id && within(adjDay(a), range));
+      const commission = partners.reduce((s, p) => s + p.commission, 0);
+      const adjustments_total = adj.reduce((s, a) => s + a.amount, 0);
+      return {
+        sale_id: x.id,
+        sale_name: x.name,
+        payout_period: x.payout_period,
+        active: x.active,
+        ...range,
+        paid_count: paid.length,
+        revenue: paid.reduce((s, o) => s + o.total, 0),
+        commission,
+        adjustments_total,
+        adjustments_count: adj.length,
+        net: commission + adjustments_total,
+        partners,
+      };
+    })
+    .filter((r) => r.active || r.paid_count > 0 || r.adjustments_count > 0 || saleId)
+    .sort((a, b) => a.sale_name.localeCompare(b.sale_name, "vi"));
 }
 
 export const adminHandlers: HttpHandler[] = [
@@ -388,30 +561,66 @@ export const adminHandlers: HttpHandler[] = [
     return HttpResponse.json(menuDetail(m), { status: 201 });
   }),
 
-  http.get("/api/seller/partners", () => HttpResponse.json({ partners: state.partners })),
+  http.get("/api/seller/sales", () => {
+    const sales = [...state.sales].sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name, "vi"));
+    return HttpResponse.json({ sales: sales.map(saleView) });
+  }),
+  http.get("/api/seller/sales/:id", ({ params }) => {
+    const x = state.sales.find((s) => s.id === params.id);
+    return x ? HttpResponse.json(saleView(x)) : saleNotFound();
+  }),
+  http.post("/api/seller/sales", async ({ request }) => {
+    const ok = checkSale((await request.json()) as SaleInput);
+    if (ok instanceof Response) return ok;
+    const now = new Date().toISOString();
+    const x = { id: newId(), ...ok, created_at: now, updated_at: now };
+    state.sales.push(x);
+    return HttpResponse.json(saleView(x), { status: 201 });
+  }),
+  http.put("/api/seller/sales/:id", async ({ params, request }) => {
+    const x = state.sales.find((s) => s.id === params.id);
+    if (!x) return saleNotFound();
+    const ok = checkSale((await request.json()) as SaleInput, x.id);
+    if (ok instanceof Response) return ok;
+    Object.assign(x, ok, { updated_at: new Date().toISOString() });
+    return HttpResponse.json(saleView(x));
+  }),
+
+  http.get("/api/seller/partners", () => HttpResponse.json({ partners: state.partners.map(partnerView) })),
   http.get("/api/seller/partners/:id", ({ params }) => {
     const p = state.partners.find((x) => x.id === params.id);
-    return p ? HttpResponse.json(p) : err(404, "PARTNER_NOT_FOUND", "Không tìm thấy quán");
+    return p ? HttpResponse.json(partnerView(p)) : err(404, "PARTNER_NOT_FOUND", "Không tìm thấy quán");
   }),
   http.post("/api/seller/partners", async ({ request }) => {
     const body = (await request.json()) as PartnerInput;
     if (!body.name?.trim()) return invalid({ name: "Không được để trống" });
-    const bad = checkPartnerMenu(body);
+    const bad = checkPartnerMenu(body) ?? checkPartnerSale(body, null);
     if (bad) return bad;
     const now = new Date().toISOString();
-    const p: Partner = { id: newId(), ...body, created_at: now, updated_at: now };
+    const p: StoredPartner = {
+      id: newId(),
+      ...body,
+      sale_id: body.sale_id ?? null,
+      sale_commission_rate: body.sale_id ? (body.sale_commission_rate ?? null) : null,
+      created_at: now,
+      updated_at: now,
+    };
     state.partners.push(p);
-    return HttpResponse.json(p, { status: 201 });
+    return HttpResponse.json(partnerView(p), { status: 201 });
   }),
   http.put("/api/seller/partners/:id", async ({ params, request }) => {
     const p = state.partners.find((x) => x.id === params.id);
     if (!p) return err(404, "PARTNER_NOT_FOUND", "Không tìm thấy quán");
     const body = (await request.json()) as PartnerInput;
     if (!body.name?.trim()) return invalid({ name: "Không được để trống" });
-    const bad = checkPartnerMenu(body);
+    const bad = checkPartnerMenu(body) ?? checkPartnerSale(body, p);
     if (bad) return bad;
-    Object.assign(p, body, { updated_at: new Date().toISOString() });
-    return HttpResponse.json(p);
+    Object.assign(p, body, {
+      sale_id: body.sale_id ?? null,
+      sale_commission_rate: body.sale_id ? (body.sale_commission_rate ?? null) : null,
+      updated_at: new Date().toISOString(),
+    });
+    return HttpResponse.json(partnerView(p));
   }),
 
   http.get("/api/seller/partners/:id/qrcodes", ({ params }) => {
@@ -459,6 +668,23 @@ export const adminHandlers: HttpHandler[] = [
     );
     return HttpResponse.json({ rows, total });
   }),
+  http.get("/api/seller/reports/sale-commission", ({ request }) => {
+    const url = new URL(request.url);
+    const saleId = url.searchParams.get("sale_id");
+    if (saleId && !state.sales.some((x) => x.id === saleId)) return saleNotFound();
+    const rows = saleCommissionRows(url);
+    const total = rows.reduce(
+      (t, r) => ({
+        paid_count: t.paid_count + r.paid_count,
+        revenue: t.revenue + r.revenue,
+        commission: t.commission + r.commission,
+        adjustments_total: t.adjustments_total + r.adjustments_total,
+        net: t.net + r.net,
+      }),
+      { paid_count: 0, revenue: 0, commission: 0, adjustments_total: 0, net: 0 },
+    );
+    return HttpResponse.json({ rows, total });
+  }),
   http.get("/api/seller/reports/commission/export", ({ request }) => {
     const url = new URL(request.url);
     if (!url.searchParams.get("partner_id")) return invalid({ partner_id: "Chọn một quán để xuất báo cáo" });
@@ -488,22 +714,37 @@ export const adminHandlers: HttpHandler[] = [
     return HttpResponse.json({ from, to, rows });
   }),
   http.get("/api/seller/adjustments", ({ request }) => {
-    const partnerId = new URL(request.url).searchParams.get("partner_id");
-    const list = state.adjustments.filter((a) => !partnerId || a.partner_id === partnerId);
+    const q = new URL(request.url).searchParams;
+    const partnerId = q.get("partner_id");
+    const saleId = q.get("sale_id");
+    if (partnerId && saleId) return invalid({ partner_id: "Chọn quán hoặc sale" });
+    if (q.get("period") && !partnerId && !saleId) return invalid({ partner_id: "Chọn quán hoặc sale khi lọc theo kỳ" });
+    const list = state.adjustments.filter((a) => (!partnerId || a.partner_id === partnerId) && (!saleId || a.sale_id === saleId));
     return HttpResponse.json({ adjustments: [...list].reverse() });
   }),
   http.post("/api/seller/adjustments", async ({ request }) => {
     const body = (await request.json()) as AdjustmentInput;
-    const p = state.partners.find((x) => x.id === body.partner_id);
-    if (!p) return err(404, "PARTNER_NOT_FOUND", "Không tìm thấy quán");
-    if (!body.amount) return invalid({ amount: "Không được bằng 0" });
     if (!body.reason?.trim()) return invalid({ reason: "Không được để trống" });
+    if (!body.partner_id === !body.sale_id) return invalid({ partner_id: "Chọn quán hoặc sale" });
+    const p = body.partner_id ? state.partners.find((x) => x.id === body.partner_id) : undefined;
+    const sale = body.sale_id ? state.sales.find((x) => x.id === body.sale_id) : undefined;
+    if (body.partner_id && !p) return err(404, "PARTNER_NOT_FOUND", "Không tìm thấy quán");
+    if (body.sale_id && !sale) return saleNotFound();
+    if (!body.amount) return invalid({ amount: "Không được bằng 0" });
+    // Mã đơn của sale phải là đơn đã chốt hoa hồng cho đúng sale đó, như API.
+    const code = body.order_code?.trim().toUpperCase() || null;
+    const order = code ? state.paidOrders.find((o) => o.code === code) : undefined;
+    if (code && sale && !order) return invalid({ order_code: "Không tìm thấy đơn với mã này" });
+    if (order && p && order.partner_id !== p.id) return invalid({ order_code: "Đơn này thuộc quán khác" });
+    if (order && sale && order.sale_id !== sale.id) return invalid({ order_code: "Đơn này không tính hoa hồng cho sale này" });
     const a: Adjustment = {
       id: newId(),
-      partner_id: p.id,
-      partner_name: p.name,
+      partner_id: p?.id ?? null,
+      partner_name: p?.name ?? null,
+      sale_id: sale?.id ?? null,
+      sale_name: sale?.name ?? null,
       order_id: null,
-      order_code: body.order_code?.toUpperCase() || null,
+      order_code: code,
       amount: body.amount,
       reason: body.reason.trim(),
       created_by: "seller",

@@ -163,6 +163,51 @@ export class SellerApi {
     return ok(await this.req.post(`/api/seller/orders/${id}/transition`, { data: { to, expected_from: from, ...extra } }));
   }
 
+  async createSale(name: string, payoutPeriod: "week" | "month" = "month") {
+    return ok<{ id: string; name: string }>(await this.req.post("/api/seller/sales", { data: { name, payout_period: payoutPeriod } }));
+  }
+
+  async setSaleActive(id: string, active: boolean) {
+    const sale = await ok<{ name: string; payout_period: string }>(await this.req.get(`/api/seller/sales/${id}`));
+    await ok(await this.req.put(`/api/seller/sales/${id}`, { data: { name: sale.name, payout_period: sale.payout_period, active } }));
+  }
+
+  async saleByName(name: string) {
+    const { sales } = await ok<{ sales: { id: string; name: string; active: boolean }[] }>(await this.req.get("/api/seller/sales"));
+    const sale = sales.find((x) => x.name === name);
+    if (!sale) throw new Error(`không thấy sale ${name}`);
+    return sale;
+  }
+
+  // assignSale gán sale cho quán: PUT quán thay toàn bộ nên đọc quán hiện tại rồi chỉ đổi hai trường sale.
+  async assignSale(partnerId: string, saleId: string | null, rate: number | null) {
+    const p = await ok<Record<string, unknown>>(await this.req.get(`/api/seller/partners/${partnerId}`));
+    const body = {
+      name: p.name,
+      commission_rate: p.commission_rate,
+      payout_period: p.payout_period,
+      open_hours: p.open_hours,
+      active: p.active,
+      menu_id: p.menu_id,
+      sale_id: saleId,
+      sale_commission_rate: rate,
+    };
+    return ok(await this.req.put(`/api/seller/partners/${partnerId}`, { data: body }));
+  }
+
+  async saleCommission(saleId: string) {
+    return ok<{
+      rows: {
+        paid_count: number;
+        revenue: number;
+        commission: number;
+        adjustments_total: number;
+        net: number;
+        partners: { partner_id: string; paid_count: number; commission: number; assigned: boolean }[];
+      }[];
+    }>(await this.req.get(`/api/seller/reports/sale-commission?sale_id=${saleId}&period=current`));
+  }
+
   async commission(partnerId: string) {
     return ok<{ rows: { paid_count: number; revenue: number; commission: number }[] }>(
       await this.req.get(`/api/seller/reports/commission?partner_id=${partnerId}&period=current`),

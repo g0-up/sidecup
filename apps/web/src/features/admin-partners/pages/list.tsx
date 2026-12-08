@@ -10,6 +10,7 @@ import { Button } from "@/shared/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/shared/ui/table";
 import { listPartners, partnersKey } from "../api";
 import { PartnerFormDialog } from "../components/partner-form";
+import { SaleLabel } from "../components/sale-label";
 import { formatRatePercent, PAYOUT_LABEL } from "../format";
 import { summarizeOpenHours } from "../open-hours";
 
@@ -52,13 +53,14 @@ export function Component() {
                 <TableHead>Quán</TableHead>
                 <TableHead>Trạng thái</TableHead>
                 <TableHead>Hoa hồng</TableHead>
+                <TableHead>Sale</TableHead>
                 <TableHead>Kỳ trả</TableHead>
                 <TableHead>Giờ bán</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {partners.map((p) => (
-                // Dưới sm: tên + trạng thái, rồi hoa hồng · kỳ trả, giờ bán.
+                // Dưới sm: tên + trạng thái, rồi hoa hồng · kỳ trả, sale, giờ bán.
                 <TableRow
                   key={p.id}
                   className={cn("max-sm:grid-cols-[minmax(0,1fr)_auto]", !p.active && "text-muted-foreground")}
@@ -78,10 +80,14 @@ export function Component() {
                     <span className="sm:hidden">Hoa hồng </span>
                     {formatRatePercent(p.commission_rate)}
                   </TableCell>
+                  <TableCell className="max-sm:col-span-2 max-sm:row-start-3 max-sm:text-muted-foreground">
+                    <span className="sm:hidden">Sale: </span>
+                    <SaleLabel partner={p} />
+                  </TableCell>
                   <TableCell className="max-sm:col-start-2 max-sm:row-start-2 max-sm:text-right max-sm:text-muted-foreground">
                     {PAYOUT_LABEL[p.payout_period] ?? p.payout_period}
                   </TableCell>
-                  <TableCell className="min-w-48 whitespace-normal max-sm:col-span-2 max-sm:row-start-3 max-sm:min-w-0 max-sm:text-muted-foreground">
+                  <TableCell className="min-w-48 whitespace-normal max-sm:col-span-2 max-sm:row-start-4 max-sm:min-w-0 max-sm:text-muted-foreground">
                     {summarizeOpenHours(p.open_hours)}
                   </TableCell>
                 </TableRow>

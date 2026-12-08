@@ -11,6 +11,7 @@ import { Card, CardContent } from "@/shared/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import { getPartner, partnerKey, type Partner } from "../api";
 import { PartnerFormDialog } from "../components/partner-form";
+import { SaleLabel } from "../components/sale-label";
 import { TableList } from "../components/table-list";
 import { formatRatePercent, PAYOUT_LABEL } from "../format";
 import { summarizeOpenHours } from "../open-hours";
@@ -76,6 +77,10 @@ function PartnerDetail({ partner }: { partner: Partner }) {
               <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[10rem_1fr]">
                 <dt className="text-muted-foreground">Hoa hồng</dt>
                 <dd className="tabular-nums">{formatRatePercent(partner.commission_rate)}</dd>
+                <dt className="text-muted-foreground">Sale</dt>
+                <dd>
+                  <SaleLabel partner={partner} />
+                </dd>
                 <dt className="text-muted-foreground">Kỳ trả</dt>
                 <dd>{PAYOUT_LABEL[partner.payout_period] ?? partner.payout_period}</dd>
                 <dt className="text-muted-foreground">Giờ bán</dt>

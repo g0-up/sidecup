@@ -283,6 +283,8 @@ Hàng trên là luồng chính; ba trạng thái `cancelled`, `rejected`, `faile
 - Tỷ lệ mặc định 15%, lưu riêng cho từng quán; đơn lưu tỷ lệ tại thời điểm thu tiền để đổi tỷ lệ sau này không làm sai số cũ.
 - Người bán chịu toàn bộ chi phí của đơn `failed`, `rejected`, `cancelled`.
 - Đơn `paid` không sửa, không xoá. Sai sót được xử lý bằng bản ghi điều chỉnh (số tiền âm hoặc dương, lý do, người tạo), hiện riêng trong báo cáo.
+- Hoa hồng sale: mỗi quán có tối đa một sale (người giới thiệu quán, không có tài khoản đăng nhập) với tỷ lệ riêng tại quán đó. Khi đơn sang `paid`, nếu sale của quán đang hoạt động thì đơn chốt thêm sale, tỷ lệ và tiền hoa hồng sale (tổng đơn × tỷ lệ, làm tròn như hoa hồng quán), cộng thêm chứ không trừ vào hoa hồng quán. Sale có kỳ trả tuần hoặc tháng riêng, báo cáo theo sale tách theo quán và nhận điều chỉnh như quán. Đơn thu tiền trước khi gán sale không được tính lại.
+- Quán đang gán cho sale đang hoạt động không ngừng hợp tác được, trừ khi bỏ sale trong cùng lần lưu (hoặc tắt sale trước). Không gán sale mới cho quán đã ngừng hợp tác.
 
 **Thoả thuận với chủ quán** (cần chốt trước khi đặt mã)
 
@@ -322,18 +324,21 @@ Hệ thống nhỏ, một máy chủ là đủ; ưu tiên ít thành phần đ�
 **Mô hình dữ liệu tối thiểu**
 
 ```sql
-partners        (id, name, commission_rate, payout_period, open_hours, active, menu_id)   -- payout_period: week | month
+partners        (id, name, commission_rate, payout_period, open_hours, active, menu_id,
+                 sale_id NULL, sale_commission_rate NULL)   -- payout_period: week | month
+sales           (id, name UNIQUE không phân biệt hoa thường, payout_period, active)
 menus           (id, name UNIQUE không phân biệt hoa thường)
 menu_items      (menu_id, product_id, price)   -- price NULL = giá gốc của món
 qr_codes        (token PK, partner_id, table_label, active, created_at, revoked_at)
 products        (id, name, price, image_url, has_sweet, has_ice, available, sort)
 orders          (id, code, qr_token, partner_id, table_label,      -- ghi cứng lúc tạo
                  items JSON, note, total, commission_rate,
+                 sale_id, sale_commission_rate, sale_commission_amount,   -- chốt lúc paid, NULL khi không có sale hoạt động
                  status, cancel_reason, payment_method,
                  created_at, accepted_at, delivering_at, paid_at, closed_at,
                  customer_phone, client_id, idempotency_key UNIQUE)
 order_events    (order_id, from_status, to_status, actor, at)
-adjustments     (id, partner_id, order_id NULL, amount, reason, created_by, created_at)
+adjustments     (id, partner_id NULL, sale_id NULL, order_id NULL, amount, reason, created_by, created_at)   -- đúng một trong partner_id/sale_id
 page_views      (qr_token, day, client_id)                          -- phục vụ phễu G4
 settings        (accepting_orders, eta_minutes)
 

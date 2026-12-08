@@ -8,8 +8,12 @@ export const PERIOD_LABEL: Record<PeriodMode, string> = {
   range: "Khoảng ngày",
 };
 
+// Báo cáo hoa hồng xem theo quán hoặc theo sale (`?view=sale`).
+export type ReportView = "partner" | "sale";
+
 export interface ReportFilter {
   partnerId: string | null; // null = tất cả quán
+  saleId: string | null; // null = tất cả sale
   mode: PeriodMode;
   day: string; // YYYY-MM-DD, dùng khi mode = day
   from: string; // YYYY-MM-DD, dùng khi mode = range
@@ -48,7 +52,7 @@ export function lastNDays(n: number, now: Date = new Date()): { from: string; to
 
 export function defaultFilter(now: Date = new Date()): ReportFilter {
   const today = todayISO(now);
-  return { partnerId: null, mode: "current", day: today, from: addDays(today, -6), to: today };
+  return { partnerId: null, saleId: null, mode: "current", day: today, from: addDays(today, -6), to: today };
 }
 
 // validateRange trả lỗi tiếng Việt (giống API) hoặc null.
@@ -79,9 +83,17 @@ export function commissionParams(f: ReportFilter): ReportParams {
   return { partner_id, ...dates(f) };
 }
 
-// adjustmentParams: API chỉ lọc điều chỉnh theo kỳ khi đã chọn một quán (mỗi quán một kỳ);
-// "tất cả quán" + kỳ thì lấy 90 ngày gần nhất (mặc định của API).
-export function adjustmentParams(f: ReportFilter): ReportParams {
-  if ((f.mode === "current" || f.mode === "previous") && f.partnerId === null) return {};
-  return commissionParams(f);
+// saleCommissionParams: như commissionParams, kỳ hiện tại/kỳ trước tính theo kỳ trả của từng sale.
+export function saleCommissionParams(f: ReportFilter): ReportParams {
+  const sale_id = f.saleId ?? undefined;
+  if (f.mode === "current" || f.mode === "previous") return { sale_id, period: f.mode };
+  return { sale_id, ...dates(f) };
+}
+
+// adjustmentParams: API chỉ lọc điều chỉnh theo kỳ khi đã chọn một quán hoặc một sale (mỗi bên một kỳ);
+// "tất cả" + kỳ thì lấy 90 ngày gần nhất (mặc định của API).
+export function adjustmentParams(f: ReportFilter, view: ReportView = "partner"): ReportParams {
+  const owner = view === "sale" ? f.saleId : f.partnerId;
+  if ((f.mode === "current" || f.mode === "previous") && owner === null) return {};
+  return view === "sale" ? saleCommissionParams(f) : commissionParams(f);
 }

@@ -31,6 +31,39 @@ export interface CommissionReport {
   total: CommissionTotal;
 }
 
+// Phần của một quán trong hoa hồng của sale. current_rate chỉ có khi quán còn gán cho sale này;
+// quán đã chuyển sang sale khác (hoặc bỏ sale) có assigned=false.
+export interface SaleCommissionPartner {
+  partner_id: string;
+  partner_name: string;
+  current_rate: number | null;
+  assigned: boolean;
+  paid_count: number;
+  revenue: number;
+  commission: number;
+}
+
+export interface SaleCommissionLine {
+  sale_id: string;
+  sale_name: string;
+  payout_period: "week" | "month";
+  active: boolean;
+  from: string;
+  to: string;
+  paid_count: number;
+  revenue: number;
+  commission: number;
+  adjustments_total: number;
+  adjustments_count: number;
+  net: number;
+  partners: SaleCommissionPartner[];
+}
+
+export interface SaleCommissionReport {
+  rows: SaleCommissionLine[];
+  total: Omit<CommissionTotal, "failed_count">;
+}
+
 export interface FunnelLine {
   partner_id: string;
   partner_name: string;
@@ -46,10 +79,13 @@ export interface FunnelReport {
   rows: FunnelLine[];
 }
 
+// Điều chỉnh thuộc đúng một quán hoặc một sale; phía còn lại null.
 export interface Adjustment {
   id: string;
-  partner_id: string;
-  partner_name: string;
+  partner_id: string | null;
+  partner_name: string | null;
+  sale_id: string | null;
+  sale_name: string | null;
   order_id: string | null;
   order_code: string | null;
   amount: number;
@@ -59,7 +95,8 @@ export interface Adjustment {
 }
 
 export interface AdjustmentInput {
-  partner_id: string;
+  partner_id?: string;
+  sale_id?: string;
   amount: number;
   reason: string;
   order_code?: string;
@@ -67,11 +104,16 @@ export interface AdjustmentInput {
 
 export const reportsKey = ["seller", "reports"] as const;
 export const commissionKey = (p: ReportParams) => [...reportsKey, "commission", p] as const;
+export const saleCommissionKey = (p: ReportParams) => [...reportsKey, "sale-commission", p] as const;
 export const funnelKey = (p: ReportParams) => [...reportsKey, "funnel", p] as const;
 export const adjustmentsKey = (p: ReportParams) => [...reportsKey, "adjustments", p] as const;
 
 export function getCommission(p: ReportParams, signal?: AbortSignal) {
   return request<CommissionReport>(`/api/seller/reports/commission${query(p)}`, { signal });
+}
+
+export function getSaleCommission(p: ReportParams, signal?: AbortSignal) {
+  return request<SaleCommissionReport>(`/api/seller/reports/sale-commission${query(p)}`, { signal });
 }
 
 // Bản tóm tắt text do server soạn (không có SĐT khách); client không ghép thêm dữ liệu đơn.
