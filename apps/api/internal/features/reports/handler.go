@@ -20,6 +20,7 @@ func NewHandler(svc *Service) *Handler { return &Handler{svc: svc} }
 func (h *Handler) RegisterSeller(g *gin.RouterGroup) {
 	g.GET("/reports/commission", h.commission)
 	g.GET("/reports/commission/export", h.export)
+	g.GET("/reports/sale-commission", h.saleCommission)
 	g.GET("/reports/funnel", h.funnel)
 	g.GET("/adjustments", h.listAdjustments)
 	g.POST("/adjustments", h.createAdjustment)
@@ -34,6 +35,13 @@ func parseQuery(c *gin.Context) (Query, error) {
 		}
 		q.PartnerID = &id
 	}
+	if raw := c.Query("sale_id"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			return q, apperr.Field("sale_id", "Mã sale không hợp lệ")
+		}
+		q.SaleID = &id
+	}
 	return q, nil
 }
 
@@ -47,6 +55,23 @@ func (h *Handler) commission(c *gin.Context) {
 		q.Period = PeriodCurrent
 	}
 	rep, err := h.svc.Commission(c.Request.Context(), q)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, rep)
+}
+
+func (h *Handler) saleCommission(c *gin.Context) {
+	q, err := parseQuery(c)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if q.Period == "" && q.From == "" && q.To == "" {
+		q.Period = PeriodCurrent
+	}
+	rep, err := h.svc.SaleCommission(c.Request.Context(), q)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

@@ -3,11 +3,13 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -68,4 +70,10 @@ func Close(gdb *gorm.DB) error {
 // WithTx chạy fn trong một transaction; fn trả lỗi thì rollback.
 func WithTx(ctx context.Context, gdb *gorm.DB, fn func(tx *gorm.DB) error) error {
 	return gdb.WithContext(ctx).Transaction(fn)
+}
+
+// IsPgError cho biết err là lỗi PostgreSQL mã code; constraint rỗng thì không so tên ràng buộc.
+func IsPgError(err error, code, constraint string) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == code && (constraint == "" || pgErr.ConstraintName == constraint)
 }

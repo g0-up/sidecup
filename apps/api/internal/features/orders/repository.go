@@ -100,15 +100,27 @@ func (Repository) ExpiredSent(ctx context.Context, tx *gorm.DB, cutoff time.Time
 	return ids, err
 }
 
-// PaidInputs đọc tổng tiền đơn và tỷ lệ hoa hồng hiện tại của quán, trong transaction chuyển sang `paid`.
-func (Repository) PaidInputs(ctx context.Context, tx *gorm.DB, id uuid.UUID) (int64, decimal.Decimal, error) {
-	var row struct {
-		Total          int64
-		CommissionRate decimal.Decimal
+// PaidInputs là dữ liệu ghi cứng lên đơn lúc chuyển sang `paid`.
+type PaidInputs struct {
+	Total          int64
+	CommissionRate decimal.Decimal
+	SaleID         *uuid.UUID // nil khi quán không có sale hoặc sale đang tắt
+	SaleRate       decimal.NullDecimal
+}
+
+// PaidInputs đọc tổng tiền đơn, tỷ lệ hiện tại của quán và của sale (chỉ khi sale đang hoạt động),
+// trong transaction chuyển sang `paid`.
+func (Repository) PaidInputs(ctx context.Context, tx *gorm.DB, id uuid.UUID) (PaidInputs, error) {
+	var in PaidInputs
+	err := tx.WithContext(ctx).Raw(`SELECT o.total, p.commission_rate, s.id AS sale_id, p.sale_commission_rate AS sale_rate
+		FROM orders o
+		JOIN partners p ON p.id = o.partner_id
+		LEFT JOIN sales s ON s.id = p.sale_id AND s.active
+		WHERE o.id = ?`, id).Scan(&in).Error
+	if in.SaleID == nil {
+		in.SaleRate = decimal.NullDecimal{}
 	}
-	err := tx.WithContext(ctx).Raw(`SELECT o.total, p.commission_rate FROM orders o
-		JOIN partners p ON p.id = o.partner_id WHERE o.id = ?`, id).Scan(&row).Error
-	return row.Total, row.CommissionRate, err
+	return in, err
 }
 
 func (Repository) InsertEvent(ctx context.Context, tx *gorm.DB, e Event) error {

@@ -17,6 +17,8 @@ type PartnerOpts struct {
 	OpenHours string // JSON
 	Inactive  bool
 	MenuID    *uuid.UUID // nil = tạo menu riêng (trống) cho quán
+	SaleID    *uuid.UUID // sale phụ trách; cần SaleRate đi kèm
+	SaleRate  string     // numeric, ví dụ "0.0500"
 }
 
 func SeedPartner(t testing.TB, gdb *gorm.DB, o PartnerOpts) uuid.UUID {
@@ -39,9 +41,35 @@ func SeedPartner(t testing.TB, gdb *gorm.DB, o PartnerOpts) uuid.UUID {
 	} else {
 		menuID = SeedMenu(t, gdb, "Menu "+o.Name+" "+uuid.NewString()[:8])
 	}
+	var saleRate *string
+	if o.SaleID != nil {
+		saleRate = &o.SaleRate
+	}
 	var id uuid.UUID
-	require.NoError(t, gdb.Raw(`INSERT INTO partners (name, commission_rate, payout_period, open_hours, active, menu_id)
-		VALUES (?, ?::numeric, ?, ?::jsonb, ?, ?) RETURNING id`, o.Name, o.Rate, o.Period, o.OpenHours, !o.Inactive, menuID).Row().Scan(&id))
+	require.NoError(t, gdb.Raw(`INSERT INTO partners (name, commission_rate, payout_period, open_hours, active, menu_id,
+		sale_id, sale_commission_rate)
+		VALUES (?, ?::numeric, ?, ?::jsonb, ?, ?, ?, ?::numeric) RETURNING id`,
+		o.Name, o.Rate, o.Period, o.OpenHours, !o.Inactive, menuID, o.SaleID, saleRate).Row().Scan(&id))
+	return id
+}
+
+type SaleOpts struct {
+	Name     string
+	Period   string // mặc định "month"
+	Inactive bool
+}
+
+func SeedSale(t testing.TB, gdb *gorm.DB, o SaleOpts) uuid.UUID {
+	t.Helper()
+	if o.Name == "" {
+		o.Name = "Sale test " + uuid.NewString()[:8]
+	}
+	if o.Period == "" {
+		o.Period = "month"
+	}
+	var id uuid.UUID
+	require.NoError(t, gdb.Raw(`INSERT INTO sales (name, payout_period, active) VALUES (?, ?, ?) RETURNING id`,
+		o.Name, o.Period, !o.Inactive).Row().Scan(&id))
 	return id
 }
 

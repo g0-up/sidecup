@@ -30,3 +30,35 @@ func (r *Repository) MenuExists(ctx context.Context, tx *gorm.DB, id uuid.UUID) 
 	err := tx.WithContext(ctx).Raw(`SELECT id FROM menus WHERE id = ? FOR KEY SHARE`, id).Scan(&found).Error
 	return len(found) > 0, err
 }
+
+// SaleRef là tên và trạng thái của sale gán cho quán.
+type SaleRef struct {
+	ID     uuid.UUID
+	Name   string
+	Active bool
+}
+
+func (r *Repository) Sales(ctx context.Context, tx *gorm.DB, ids []uuid.UUID) (map[uuid.UUID]SaleRef, error) {
+	out := map[uuid.UUID]SaleRef{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var rows []SaleRef
+	if err := tx.WithContext(ctx).Table("sales").Select("id, name, active").Where("id IN ?", ids).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.ID] = row
+	}
+	return out, nil
+}
+
+// LockSale đọc sale với FOR SHARE tới hết transaction: không ai bật/tắt sale chen giữa lúc kiểm và lúc ghi quán.
+func (r *Repository) LockSale(ctx context.Context, tx *gorm.DB, id uuid.UUID) (SaleRef, bool, error) {
+	var rows []SaleRef
+	err := tx.WithContext(ctx).Raw(`SELECT id, name, active FROM sales WHERE id = ? FOR SHARE`, id).Scan(&rows).Error
+	if err != nil || len(rows) == 0 {
+		return SaleRef{}, false, err
+	}
+	return rows[0], true, nil
+}

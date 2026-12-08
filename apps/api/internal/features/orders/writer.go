@@ -25,8 +25,10 @@ type Writer struct{}
 const maxCodeAttempts = 3
 
 // updatableColumns là các cột chuyển trạng thái được phép đổi. total, items, partner_*, client_id… bất biến sau khi tạo.
+// commission_* và sale_* chỉ được set khi chuyển sang `paid`.
 var updatableColumns = []string{
 	"status", "cancel_reason", "payment_method", "commission_rate", "commission_amount",
+	"sale_id", "sale_commission_rate", "sale_commission_amount",
 	"accepted_at", "delivering_at", "paid_at", "closed_at",
 }
 

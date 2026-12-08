@@ -341,11 +341,11 @@ func (s *Service) transition(ctx context.Context, id uuid.UUID, actor Actor, fro
 
 func (s *Service) transitionTx(ctx context.Context, tx *gorm.DB, id uuid.UUID, actor Actor, from, to Status, opts TransitionOpts) (*Order, error) {
 	if to == StatusPaid {
-		total, rate, err := s.repo.PaidInputs(ctx, tx, id)
+		in, err := s.repo.PaidInputs(ctx, tx, id)
 		if err != nil {
 			return nil, err
 		}
-		opts.Total, opts.CommissionRate = total, rate
+		opts.Total, opts.CommissionRate, opts.SaleID, opts.SaleRate = in.Total, in.CommissionRate, in.SaleID, in.SaleRate
 	}
 	now := s.clock.Now()
 	order, err := s.writer.UpdateWhereStatus(ctx, tx, id, from, applyTransition(to, now, opts))

@@ -45,7 +45,7 @@ func URL() string { return dsn }
 
 var appTables = []string{
 	"notification_outbox", "order_events", "adjustments", "orders", "page_views",
-	"qr_codes", "menu_items", "product_categories", "categories", "product_variants", "products", "partners", "menus", "settings", "notifier_heartbeat", "zalo_account",
+	"qr_codes", "sales", "menu_items", "product_categories", "categories", "product_variants", "products", "partners", "menus", "settings", "notifier_heartbeat", "zalo_account",
 }
 
 func Reset(t testing.TB, gdb *gorm.DB) {

@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 
 	"sidecup/api/internal/platform/apperr"
@@ -125,7 +124,7 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
 		return tx.WithContext(ctx).Delete(&Menu{}, "id = ?", id).Error
 	})
 	// Khoá ngoại partners.menu_id là chốt chặn cuối.
-	if isPgError(err, "23503", "") {
+	if db.IsPgError(err, "23503", "") {
 		return errInUse
 	}
 	return err
@@ -232,13 +231,8 @@ func withMenu(items []Item, menuID uuid.UUID) []Item {
 
 // mapNameErr đổi lỗi trùng tên từ unique index thành lỗi theo trường, để hai lần lưu song song cùng một câu báo.
 func mapNameErr(err error) error {
-	if isPgError(err, "23505", "menus_name_lower_key") {
+	if db.IsPgError(err, "23505", "menus_name_lower_key") {
 		return errNameDup
 	}
 	return err
-}
-
-func isPgError(err error, code, constraint string) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == code && (constraint == "" || pgErr.ConstraintName == constraint)
 }

@@ -24,6 +24,7 @@ import (
 	"sidecup/api/internal/features/products"
 	"sidecup/api/internal/features/qrcodes"
 	"sidecup/api/internal/features/reports"
+	"sidecup/api/internal/features/sales"
 	"sidecup/api/internal/features/settings"
 	"sidecup/api/internal/features/zalo"
 	"sidecup/api/internal/platform/db"
@@ -41,7 +42,7 @@ func TestMigrateRoundTrip(t *testing.T) {
 	require.NoError(t, db.Migrate(url, db.Up))
 	v, _, err = db.Version(url)
 	require.NoError(t, err)
-	assert.Equal(t, uint(10), v)
+	assert.Equal(t, uint(11), v)
 }
 
 // Chuyển món ẩn theo quán sang menu: mỗi quán vẫn hiện đúng các món như trước, tên menu không trùng.
@@ -343,13 +344,41 @@ func TestProductVariantConstraints(t *testing.T) {
 	assert.Equal(t, "23505", pgErr.Code)
 }
 
+// Quán có sale phải có tỷ lệ; hoa hồng sale chỉ ghi trên đơn `paid`; điều chỉnh thuộc đúng một quán hoặc một sale.
+func TestSalesConstraints(t *testing.T) {
+	gdb := testdb.Open(t)
+	sale := testdb.SeedSale(t, gdb, testdb.SaleOpts{Name: "Anh Tuấn"})
+	partner := testdb.SeedPartner(t, gdb, testdb.PartnerOpts{Name: "Quán Mây"})
+	check := func(err error, constraint string) {
+		t.Helper()
+		var pgErr *pgconn.PgError
+		require.ErrorAs(t, err, &pgErr)
+		assert.Equal(t, constraint, pgErr.ConstraintName)
+	}
+
+	check(gdb.Exec(`INSERT INTO sales (name) VALUES ('ANH TUẤN')`).Error, "sales_name_lower_key")
+	check(gdb.Exec(`UPDATE partners SET sale_id = ? WHERE id = ?`, sale, partner).Error, "partners_sale_rate_check")
+	check(gdb.Exec(`UPDATE partners SET sale_commission_rate = 0.05 WHERE id = ?`, partner).Error, "partners_sale_rate_check")
+	require.NoError(t, gdb.Exec(`UPDATE partners SET sale_id = ?, sale_commission_rate = 0.05 WHERE id = ?`, sale, partner).Error)
+
+	check(gdb.Exec(`INSERT INTO adjustments (amount, reason, created_by) VALUES (1, 'x', 'seller')`).Error, "adjustments_target_check")
+	check(gdb.Exec(`INSERT INTO adjustments (partner_id, sale_id, amount, reason, created_by) VALUES (?, ?, 1, 'x', 'seller')`,
+		partner, sale).Error, "adjustments_target_check")
+	require.NoError(t, gdb.Exec(`INSERT INTO adjustments (sale_id, amount, reason, created_by) VALUES (?, -1000, 'x', 'seller')`, sale).Error)
+
+	check(gdb.Exec(`INSERT INTO orders (code, qr_token, partner_id, partner_name, table_label, items, total, status,
+		client_id, idempotency_key, sale_id, sale_commission_rate, sale_commission_amount)
+		VALUES ('ABC123', 't', ?, 'Quán Mây', 'B1', '[]', 1000, 'sent', 'c', 'k', ?, 0.05, 50)`, partner, sale).Error,
+		"orders_sale_snapshot_check")
+}
+
 // TestModelsMatchSchema bắt lệch giữa struct GORM và migration (không dùng AutoMigrate).
 func TestModelsMatchSchema(t *testing.T) {
 	gdb := testdb.Open(t)
 	models := []any{
 		&partners.Partner{}, &menus.Menu{}, &menus.Item{}, &products.Product{}, &products.Variant{}, &qrcodes.QRCode{},
 		&categories.Category{}, &categories.ProductCategory{},
-		&orders.Order{}, &orders.Event{}, &reports.Adjustment{}, &menu.PageView{},
+		&orders.Order{}, &orders.Event{}, &reports.Adjustment{}, &menu.PageView{}, &sales.Sale{},
 		&settings.Settings{}, &notifications.Outbox{}, &notifications.Heartbeat{}, &zalo.Account{},
 	}
 	cache := &sync.Map{}

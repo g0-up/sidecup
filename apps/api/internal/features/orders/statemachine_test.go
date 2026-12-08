@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 )
@@ -55,6 +56,15 @@ func TestApplyTransitionColumns(t *testing.T) {
 	paid := applyTransition(StatusPaid, now, TransitionOpts{PaymentMethod: PaymentCash, CommissionRate: decimal.RequireFromString("0.15"), Total: 45000})
 	assert.Equal(t, []string{"status", "paid_at", "closed_at", "payment_method", "commission_rate", "commission_amount"}, cols(paid))
 	assert.Equal(t, int64(6750), paid.entries[5].val)
+	saleID := uuid.New()
+	withSale := applyTransition(StatusPaid, now, TransitionOpts{PaymentMethod: PaymentCash, CommissionRate: decimal.RequireFromString("0.15"),
+		Total: 33333, SaleID: &saleID, SaleRate: decimal.NewNullDecimal(decimal.RequireFromString("0.05"))})
+	assert.Equal(t, []string{"status", "paid_at", "closed_at", "payment_method", "commission_rate", "commission_amount",
+		"sale_id", "sale_commission_rate", "sale_commission_amount"}, cols(withSale))
+	assert.Equal(t, saleID, withSale.entries[6].val)
+	assert.Equal(t, int64(1667), withSale.entries[8].val, "33.333 × 5% = 1.666,65 làm tròn lên")
+	_, _, err := withSale.build("id", StatusDelivering)
+	assert.NoError(t, err)
 	// Mọi SetClause sinh ra đều build được (nằm trong allowlist của Writer).
 	for _, to := range allStatuses {
 		_, _, err := applyTransition(to, now, TransitionOpts{}).build("id", StatusSent)

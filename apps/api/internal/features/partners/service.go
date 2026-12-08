@@ -35,11 +35,7 @@ func (s *Service) List(ctx context.Context) ([]View, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]View, len(ps))
-	for i, p := range ps {
-		out[i] = ToView(p)
-	}
-	return out, nil
+	return s.views(ctx, s.db, ps...)
 }
 
 func (s *Service) Get(ctx context.Context, id uuid.UUID) (View, error) {
@@ -50,7 +46,7 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	return ToView(p), nil
+	return s.view(ctx, s.db, p)
 }
 
 func (s *Service) Create(ctx context.Context, req UpsertReq) (View, error) {
@@ -58,17 +54,26 @@ func (s *Service) Create(ctx context.Context, req UpsertReq) (View, error) {
 	if err := apply(&p, req); err != nil {
 		return View{}, err
 	}
+	var view View
 	err := db.WithTx(ctx, s.db, func(tx *gorm.DB) error {
 		if err := s.checkMenu(ctx, tx, p.MenuID); err != nil {
 			return err
 		}
-		return tx.Create(&p).Error
+		if err := s.checkSale(ctx, tx, Partner{}, p); err != nil {
+			return err
+		}
+		if err := tx.Create(&p).Error; err != nil {
+			return err
+		}
+		var err error
+		view, err = s.view(ctx, tx, p)
+		return err
 	})
 	if err != nil {
 		return View{}, err
 	}
 	s.menu.BroadcastPartner(ctx, p.ID)
-	return ToView(p), nil
+	return view, nil
 }
 
 func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpsertReq) (View, error) {
@@ -81,21 +86,26 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpsertReq) (View
 		if err != nil {
 			return err
 		}
+		stored := p
 		if err := apply(&p, req); err != nil {
 			return err
 		}
 		if err := s.checkMenu(ctx, tx, p.MenuID); err != nil {
 			return err
 		}
+		if err := s.checkSale(ctx, tx, stored, p); err != nil {
+			return err
+		}
 		err = tx.Model(&p).Updates(map[string]any{
 			"name": p.Name, "commission_rate": p.CommissionRate, "payout_period": p.PayoutPeriod,
 			"open_hours": p.OpenHours, "active": p.Active, "menu_id": p.MenuID,
+			"sale_id": p.SaleID, "sale_commission_rate": p.SaleCommissionRate,
 		}).Error
 		if err != nil {
 			return err
 		}
-		view = ToView(p)
-		return nil
+		view, err = s.view(ctx, tx, p)
+		return err
 	})
 	if err != nil {
 		return View{}, err
@@ -115,6 +125,67 @@ func (s *Service) checkMenu(ctx context.Context, tx *gorm.DB, id uuid.UUID) erro
 	return nil
 }
 
+// checkSale kiểm sale của quán sau khi lưu (next) so với bản đang lưu (stored; rỗng khi tạo mới).
+// Liên kết mới phải tới sale đang hoạt động và quán đang hợp tác. Giữ nguyên liên kết cũ thì luôn được,
+// để sửa quán có sale đã tắt không bị chặn. Quán đang gán cho sale hoạt động thì không được ngừng hợp tác;
+// bỏ sale trong cùng lần lưu thì được, sale và các quán khác của sale không bị ảnh hưởng.
+func (s *Service) checkSale(ctx context.Context, tx *gorm.DB, stored, next Partner) error {
+	if next.SaleID == nil {
+		return nil
+	}
+	sale, ok, err := s.repo.LockSale(ctx, tx, *next.SaleID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return apperr.Field("sale_id", "Sale không tồn tại")
+	}
+	newLink := stored.SaleID == nil || *stored.SaleID != *next.SaleID
+	switch {
+	case newLink && !sale.Active:
+		return apperr.Field("sale_id", "Sale đã tắt, chọn sale khác")
+	case newLink && !next.Active:
+		return apperr.Field("sale_id", "Quán đã ngừng hợp tác, không gán sale được. Bật lại quán trước.")
+	case stored.Active && !next.Active && sale.Active:
+		return apperr.Field("active", "Quán đang gán cho sale "+sale.Name+
+			". Tắt sale hoặc bỏ chọn sale trước khi ngừng hợp tác.")
+	}
+	return nil
+}
+
+func (s *Service) view(ctx context.Context, tx *gorm.DB, p Partner) (View, error) {
+	vs, err := s.views(ctx, tx, p)
+	if err != nil {
+		return View{}, err
+	}
+	return vs[0], nil
+}
+
+// views đổi quán sang View và điền tên, trạng thái sale bằng một truy vấn.
+func (s *Service) views(ctx context.Context, tx *gorm.DB, ps ...Partner) ([]View, error) {
+	var ids []uuid.UUID
+	for _, p := range ps {
+		if p.SaleID != nil {
+			ids = append(ids, *p.SaleID)
+		}
+	}
+	refs, err := s.repo.Sales(ctx, tx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]View, len(ps))
+	for i, p := range ps {
+		out[i] = ToView(p)
+		if p.SaleID == nil {
+			continue
+		}
+		if ref, ok := refs[*p.SaleID]; ok {
+			out[i].SaleName, out[i].SaleActive = &ref.Name, &ref.Active
+		}
+	}
+	return out, nil
+}
+
 // apply chuẩn hoá request vào model.
 func apply(p *Partner, req UpsertReq) error {
 	name := strings.TrimSpace(req.Name)
@@ -131,12 +202,27 @@ func apply(p *Partner, req UpsertReq) error {
 	if req.MenuID == uuid.Nil {
 		return apperr.Field("menu_id", "Chọn menu cho quán")
 	}
+	switch {
+	case req.SaleID != nil && req.SaleCommissionRate == nil:
+		return apperr.Field("sale_commission_rate", "Nhập % cho sale")
+	case req.SaleID == nil && req.SaleCommissionRate != nil:
+		return apperr.Field("sale_id", "Chọn sale")
+	}
+	saleRate := decimal.NullDecimal{}
+	if req.SaleCommissionRate != nil {
+		saleRate = decimal.NewNullDecimal(decimal.NewFromFloat(*req.SaleCommissionRate))
+		if !saleRate.Decimal.Equal(saleRate.Decimal.Round(4)) {
+			return apperr.Field("sale_commission_rate", "Tỷ lệ hoa hồng tối đa 4 chữ số thập phân (ví dụ 0.1500)")
+		}
+	}
 
 	p.Name = name
 	p.CommissionRate = rate
 	p.PayoutPeriod = req.PayoutPeriod
 	p.OpenHours = req.OpenHours.Normalize()
 	p.MenuID = req.MenuID
+	p.SaleID = req.SaleID
+	p.SaleCommissionRate = saleRate
 	if req.Active != nil {
 		p.Active = *req.Active
 	}

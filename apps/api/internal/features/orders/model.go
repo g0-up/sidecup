@@ -112,15 +112,19 @@ type Order struct {
 	PaymentMethod    *string             `gorm:"column:payment_method"`
 	CommissionRate   decimal.NullDecimal `gorm:"column:commission_rate;type:numeric(5,4)"`
 	CommissionAmount *int64              `gorm:"column:commission_amount"`
-	CustomerPhone    *string             `gorm:"column:customer_phone"`
-	ClientID         string              `gorm:"column:client_id"`
-	IdempotencyKey   string              `gorm:"column:idempotency_key"`
-	CreatedAt        time.Time           `gorm:"column:created_at"`
-	AcceptedAt       *time.Time          `gorm:"column:accepted_at"`
-	DeliveringAt     *time.Time          `gorm:"column:delivering_at"`
-	PaidAt           *time.Time          `gorm:"column:paid_at"`
-	ClosedAt         *time.Time          `gorm:"column:closed_at"`
-	UpdatedAt        time.Time           `gorm:"column:updated_at;autoUpdateTime"`
+	// Hoa hồng sale ghi cứng lúc `paid`; NULL khi quán không có sale hoặc sale đang tắt.
+	SaleID               *uuid.UUID          `gorm:"column:sale_id;type:uuid"`
+	SaleCommissionRate   decimal.NullDecimal `gorm:"column:sale_commission_rate;type:numeric(5,4)"`
+	SaleCommissionAmount *int64              `gorm:"column:sale_commission_amount"`
+	CustomerPhone        *string             `gorm:"column:customer_phone"`
+	ClientID             string              `gorm:"column:client_id"`
+	IdempotencyKey       string              `gorm:"column:idempotency_key"`
+	CreatedAt            time.Time           `gorm:"column:created_at"`
+	AcceptedAt           *time.Time          `gorm:"column:accepted_at"`
+	DeliveringAt         *time.Time          `gorm:"column:delivering_at"`
+	PaidAt               *time.Time          `gorm:"column:paid_at"`
+	ClosedAt             *time.Time          `gorm:"column:closed_at"`
+	UpdatedAt            time.Time           `gorm:"column:updated_at;autoUpdateTime"`
 }
 
 func (Order) TableName() string { return "orders" }

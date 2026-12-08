@@ -4,6 +4,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 )
 
@@ -37,6 +38,9 @@ type TransitionOpts struct {
 	Reason         string
 	CommissionRate decimal.Decimal // chỉ dùng khi tới `paid`, đọc từ quán trong cùng transaction
 	Total          int64
+	// Sale đang hoạt động của quán và tỷ lệ của sale tại quán, lúc tới `paid`; nil = không tính hoa hồng sale.
+	SaleID   *uuid.UUID
+	SaleRate decimal.NullDecimal
 }
 
 // applyTransition là nơi duy nhất biết chuyển tới `to` phải set những cột nào.
@@ -52,6 +56,11 @@ func applyTransition(to Status, now time.Time, opts TransitionOpts) SetClause {
 			Set("payment_method", opts.PaymentMethod).
 			Set("commission_rate", opts.CommissionRate).
 			Set("commission_amount", Commission(opts.Total, opts.CommissionRate))
+		if opts.SaleID != nil && opts.SaleRate.Valid {
+			set = set.Set("sale_id", *opts.SaleID).
+				Set("sale_commission_rate", opts.SaleRate.Decimal).
+				Set("sale_commission_amount", Commission(opts.Total, opts.SaleRate.Decimal))
+		}
 	case StatusRejected, StatusCancelled, StatusFailed:
 		set = set.Set("closed_at", now).Set("cancel_reason", opts.Reason)
 	}
