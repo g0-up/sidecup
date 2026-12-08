@@ -138,6 +138,15 @@ Lùi: dừng `api`, khôi phục bản sao lưu ở bước 1, gắn lại nhãn
 
 Lùi: dừng `api`, khôi phục bản sao lưu ở bước 2 (`pg_restore --clean --if-exists`), gắn lại nhãn `:before-variants`, rồi `up -d --no-build`. Không chạy file down ở production: món đã gộp không tách lại được như cũ.
 
+`000011_sales` chỉ thêm: bảng `sales`; cột `sale_id`, `sale_commission_rate` (nullable) cho `partners`; ba cột `sale_*` cho `orders`; `adjustments.partner_id` thành nullable, thêm `sale_id` và ràng buộc đúng một trong hai. Không đổi dữ liệu cũ: chưa quán nào có sale, đơn đã thu tiền không được tính lại. Với **từng khách**:
+
+1. Sao lưu DB (mục dưới).
+2. Gắn nhãn `:before-sales` cho **image container đang chạy**, không phải tag `latest` (hai cái có thể lệch nhau nếu đã build mà chưa lên bản): `docker tag $(docker inspect -f '{{.Image}}' sidecup-<khách>-api-1) sidecup-<khách>-api:before-sales`, tương tự cho `-web`.
+3. `make homelab-up CUSTOMER=<khách>` (hoặc `make prod-up`).
+4. Kiểm tra: `SELECT version, dirty FROM schema_migrations` ra `11|f`; số đơn, quán, điều chỉnh không đổi; `GET /api/seller/sales` không có phiên trả `401` (route đã có), có phiên trả `{sales:[]}`.
+
+Lùi: dừng `api`, khôi phục bản sao lưu ở bước 1, gắn lại nhãn `:before-sales`, rồi `up -d --no-build`. Không chạy file down ở production: nó xoá sale, điều chỉnh của sale và hoa hồng sale đã chốt trên đơn.
+
 ## Sao lưu
 
 PRD yêu cầu sao lưu hằng ngày ra ngoài VPS. Lệnh thủ công:

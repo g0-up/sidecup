@@ -1,7 +1,7 @@
 ---
 title: "Salespeople (sale) with their own commission per café"
 description: "The owner creates salespeople, assigns each café to at most one of them with a per-café sale rate, and sees a commission report by sale with a per-café breakdown and manual adjustments. Sale commission is snapshotted on the order at `paid`, on top of the café's commission. Sales have no login."
-status: in-progress
+status: completed
 priority: P1
 effort: 3d
 branch: master
@@ -13,7 +13,7 @@ created: 2026-12-08
 
 # Salespeople and sale commission
 
-Status: in-progress (deploy pending approval) · Branch: master · Mode: auto (schema + API + web) · Scope: HOLD
+Status: completed (deployed to tiendouong 2026-12-08) · Branch: master · Mode: auto (schema + API + web) · Scope: HOLD
 
 Inputs:
 - Accepted brainstorm: [`../reports/brainstorm-261208-2130-sales-commission.md`](../reports/brainstorm-261208-2130-sales-commission.md). Outcome, decisions, non-goals and acceptance criteria come from there and are not repeated in full.
@@ -100,7 +100,18 @@ GET /reports/sale-commission ─► SUM(orders.sale_commission_amount) by sale, 
 
 ## Results (2026-12-08)
 
-Code, tests and docs are done. **Not deployed:** deploying to tiendouong needs the owner's go-ahead (commit, DB backup, `:before-sales` image tags, `make homelab-up CUSTOMER=tiendouong`).
+Code, tests and docs are done. Commits `ba45422`, `2c0cc42` and `58e79ff` were pushed to `origin/master`.
+
+Deployed to tiendouong on 2026-12-08 at 22:46 with the owner's go-ahead:
+- Backup: `~/backups/sidecup/sidecup-tiendouong-before-sales-20261208-2245.dump` (17 data tables; schema at version 10; 23 orders, 3 cafés, 5 adjustments).
+- Rollback tags: `sidecup-tiendouong-api:before-sales` (`74e0d3467c20`) and `-web:before-sales` (`d65769e4033b`). These are the images the containers were actually running. The api container was on `74e0d3467c20` and not on `:latest` (`96ee308a96e1`), so the tags were taken from `docker inspect` and the runbook now says to do the same.
+- `make homelab-up CUSTOMER=tiendouong`. After it:
+  - `schema_migrations` is `11|f`, with the same order, café and adjustment counts and 0 sales.
+  - `api` and `postgres` are healthy, and `/api/healthz` returns 200.
+  - `/api/seller/sales` and `/api/seller/reports/sale-commission` return 401 without a session, while an unknown seller path returns 404, which shows the routes are mounted.
+  - The web bundle contains "Theo sale" and "Hoa hồng theo sale".
+- Not checked: an authenticated `GET /api/seller/sales` returning `{sales:[]}`. No seller session was available to the agent; the owner can confirm by opening `/seller/sales`.
+- Rollback: stop `api`, `pg_restore --clean --if-exists` the dump, re-tag the `:before-sales` images to `latest`, then `up -d --no-build api web`.
 
 Acceptance criteria:
 

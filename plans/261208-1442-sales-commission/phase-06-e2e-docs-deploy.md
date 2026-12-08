@@ -56,7 +56,7 @@ Keep existing specs untouched; the shared fixture creates cafés without a sale,
 - [x] Docs.
 - [x] Review and fix findings.
 - [x] `make test`, `make lint`, `make build`, `make size`.
-- [ ] Deploy after approval; record results in `plan.md`.
+- [x] Deploy after approval; record results in `plan.md`.
 
 ## Verification
 
