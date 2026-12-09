@@ -4,7 +4,6 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { errorMessage } from "@/shared/api/errors";
 import { useDocumentHead } from "@/shared/hooks/use-document-head";
-import { cn } from "@/shared/lib/utils";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/shared/ui/table";
@@ -20,7 +19,8 @@ export function Component() {
   const navigate = useNavigate();
   useDocumentHead({ title: "Quán — Gọi nước" });
 
-  const partners = [...(data ?? [])].sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name, "vi"));
+  // Chỉ hiện quán đang hợp tác; quán đã ngừng vẫn mở được qua /seller/partners/:id.
+  const partners = (data ?? []).filter((p) => p.active).sort((a, b) => a.name.localeCompare(b.name, "vi"));
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-4">
@@ -44,7 +44,7 @@ export function Component() {
           </Button>
         </div>
       ) : partners.length === 0 ? (
-        <p className="text-muted-foreground">Chưa có quán nào. Bấm “Thêm quán” để bắt đầu.</p>
+        <p className="text-muted-foreground">Chưa có quán nào đang hợp tác. Bấm “Thêm quán” để bắt đầu.</p>
       ) : (
         <div className="overflow-hidden rounded-lg border bg-background">
           <Table stacked>
@@ -63,7 +63,7 @@ export function Component() {
                 // Dưới sm: tên + trạng thái, rồi hoa hồng · kỳ trả, sale, giờ bán.
                 <TableRow
                   key={p.id}
-                  className={cn("max-sm:grid-cols-[minmax(0,1fr)_auto]", !p.active && "text-muted-foreground")}
+                  className="max-sm:grid-cols-[minmax(0,1fr)_auto]"
                 >
                   <TableCell className="font-medium max-sm:col-start-1 max-sm:row-start-1">
                     <Link
