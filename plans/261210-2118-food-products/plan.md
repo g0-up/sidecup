@@ -1,7 +1,7 @@
 ---
 title: "Bán thêm đồ ăn: món không phân biệt nóng/lạnh"
 description: "Người bán tạo đồ ăn với một giá duy nhất (có giá riêng theo menu), khách đặt đồ ăn cùng đồ uống trong một đơn; trang khách đếm theo món, tối đa 50 món mỗi đơn, giỏ có đồ ăn ghi \"Đặt món\"; mỗi dòng đơn và tin Zalo hiện đủ nội dung và giá."
-status: pending
+status: completed
 priority: P1
 effort: 3d
 branch: master
@@ -13,7 +13,7 @@ created: 2026-12-10
 
 # Bán thêm đồ ăn
 
-Trạng thái: pending · Nhánh: master · Mode: auto → hard (migration schema, đổi payload công khai), tự scout, không cần research ngoài · Scope: HOLD
+Trạng thái: completed (đã deploy tiendouong 2026-12-10) · Nhánh: master · Mode: auto → hard (migration schema, đổi payload công khai), tự scout, không cần research ngoài · Scope: HOLD
 
 Đầu vào: hợp đồng brainstorm đã chốt với người dùng ngày 2026-12-10 (cách A). Kế thừa mô hình loại món từ [`261206-0124-drink-variants-category-steppers`](../261206-0124-drink-variants-category-steppers/plan.md).
 
@@ -78,11 +78,11 @@ Trạng thái: pending · Nhánh: master · Mode: auto → hard (migration schem
 
 | # | Phase | Trạng thái | Effort | Phụ thuộc |
 |---|-------|------------|--------|-----------|
-| 1 | [Migration, model, seed](./phase-01-db-migration.md) | pending | 0.25d | — |
-| 2 | [API: món, loại, menu, trang khách, đơn, tin Zalo](./phase-02-api.md) | pending | 0.75d | 1 |
-| 3 | [Web người bán: Bảng giá, Chi tiết, menu, thẻ đơn](./phase-03-web-seller.md) | pending | 0.75d | 2 (hợp đồng) |
-| 4 | [Web khách: dòng đồ ăn, giỏ, "món", tối đa 50 món, "Đặt món"](./phase-04-web-customer.md) | pending | 0.75d | 2 (hợp đồng), 3 (kiểu dùng chung) |
-| 5 | [E2E, tài liệu, sao lưu và deploy tiendouong](./phase-05-e2e-docs-deploy.md) | pending | 0.5d | 1–4 |
+| 1 | [Migration, model, seed](./phase-01-db-migration.md) | completed | 0.25d | — |
+| 2 | [API: món, loại, menu, trang khách, đơn, tin Zalo](./phase-02-api.md) | completed | 0.75d | 1 |
+| 3 | [Web người bán: Bảng giá, Chi tiết, menu, thẻ đơn](./phase-03-web-seller.md) | completed | 0.75d | 2 (hợp đồng) |
+| 4 | [Web khách: dòng đồ ăn, giỏ, "món", tối đa 50 món, "Đặt món"](./phase-04-web-customer.md) | completed | 0.75d | 2 (hợp đồng), 3 (kiểu dùng chung) |
+| 5 | [E2E, tài liệu, sao lưu và deploy tiendouong](./phase-05-e2e-docs-deploy.md) | completed | 0.5d | 1–4 |
 
 Chạy tuần tự. Phase 3 và 4 cùng sửa `apps/web/src/shared/lib/product-badge.ts` và `apps/web/src/mocks/*`: phase 3 thêm kiểu `VariantKey` dùng chung, phase 4 chỉ dùng lại.
 
@@ -120,6 +120,31 @@ Chạy tuần tự. Phase 3 và 4 cùng sửa `apps/web/src/shared/lib/product-b
 - **Tin Zalo dài hơn:** đơn 30 dòng thành tin khoảng 35 dòng. Kiểm giới hạn độ dài tin của Zalo trong `apps/api/internal/features/zalo` khi làm phase 2; nếu có giới hạn thì cắt danh sách và ghi "… và N món khác".
 - **Tin trong hàng đợi lúc deploy:** payload cũ không có `item_lines` nên vẫn in như trước, không lỗi.
 - **Tab menu cũ** gửi `items` không có `price` sẽ xoá giá riêng của đồ ăn ở menu đó (PUT thay toàn bộ items). Rủi ro giống hành vi hiện tại khi tab cũ thiếu trường mới.
+
+## Kết quả (2026-12-10)
+
+Mã, test và tài liệu xong; commit `041fdab`, `4718fe7`, `6f7ae15`, `e6a4031` đã đẩy lên `origin/master`.
+
+Kiểm cục bộ:
+- `make lint`, test Go, 271 test web, `make build` và giới hạn kích thước bundle (115,3 KB và 104,6 KB, dưới 120 KB) đều qua.
+- Test tích hợp Go (`-tags integration`) qua hết trên Postgres tạm. Lần chạy đầu bắt một kỳ vọng sai trong `TestFoodProductConstraints`: dòng `none` có đá bị ràng buộc cũ `product_variants_check` chặn trước `product_variants_none_check`, vì Postgres kiểm CHECK theo thứ tự tên. Đã sửa test; migration đúng.
+- E2E Chromium 20/20 qua, kể cả hai test `food.spec.ts`. WebKit không chạy được trên máy này vì thiếu thư viện hệ thống (libavif, libmanette…).
+- Postgres dev qua entrypoint mặc định không khởi động được trên máy này (AppArmor chặn signal). Test tích hợp và e2e chạy trên Postgres tạm: user 70, dữ liệu trên tmpfs, `initdb` rồi `exec postgres`. Không nới AppArmor và không sửa file compose trong repo.
+
+Deploy tiendouong ngày 2026-12-10 lúc 22:38, ngoài giờ bán (quán mở 07:00–21:00), theo yêu cầu của chủ:
+- Sao lưu: `~/backups/sidecup/sidecup-tiendouong-before-food-20261210-2233.dump` (18 bảng dữ liệu; schema version 11; 23 đơn, 30 món, 35 loại, 54 `menu_items`, 5 quán).
+- Diễn tập trên Postgres tạm khôi phục từ bản sao lưu: `migrate up` lên `12|f`, số liệu không đổi, dấu vân tay md5 của giá và đơn trùng production. Tạo một đồ ăn kèm giá menu, chạy file down (xoá sạch món và `menu_items` của nó, giữ 30 món, 54 `menu_items`), rồi `migrate up` lại.
+- Nhãn lùi lấy từ image container đang chạy: `sidecup-tiendouong-api:before-food` (`158d169872ec`) và `-web:before-food` (`c25a2bd84dbb`). Bản mới: api `659dd9f40e11`, web `c66202d47ee6`.
+- `make homelab-up CUSTOMER=tiendouong`. Sau khi lên bản:
+  - `schema_migrations` ra `12|f`. Vẫn 23 đơn, 30 món (đều `drink`), 35 loại, 54 `menu_items`, 5 quán. Dấu vân tay giá và đơn trùng trước khi lên bản.
+  - `api` healthy; `https://tiendouong-api.sidecup.app/api/healthz` trả `{"status":"ok"}`.
+  - `GET /api/t/<mã>` trả 200 với danh sách món như cũ. `/api/seller/products` không có phiên trả 401.
+  - Asset web đang phục vụ có "Đặt món", "Gọi thêm món", "Đồ ăn" và "Bỏ hết loại".
+- Chưa kiểm:
+  - Đơn thử có đồ ăn và tin Zalo theo từng dòng. Lúc deploy quán ngoài giờ bán (API trả `OUTSIDE_HOURS`), và tạo đồ ăn trên dữ liệu thật là việc của chủ.
+  - Giới hạn 50 món trên production, cũng vì `OUTSIDE_HOURS` trả về trước. Test tích hợp và e2e đã phủ phần này.
+  - Chủ có thể tự kiểm: tạo một đồ ăn ở Bảng giá, đặt thử trong giờ bán, rồi huỷ đơn.
+- Lùi: dừng `api`, `pg_restore --clean --if-exists` bản sao lưu, gắn lại nhãn `:before-food` thành `latest` cho `-api` và `-web`, rồi `up -d --no-build api web`.
 
 ## Rollback
 

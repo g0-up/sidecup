@@ -1,7 +1,7 @@
 ---
 phase: 3
 title: "Web người bán: Bảng giá, Chi tiết, menu, thẻ đơn"
-status: pending
+status: completed
 priority: P1
 effort: "0.75d"
 dependencies: [2]

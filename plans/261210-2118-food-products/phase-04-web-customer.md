@@ -1,7 +1,7 @@
 ---
 phase: 4
 title: "Web khách: dòng đồ ăn, giỏ, \"món\", tối đa 50 món, \"Đặt món\""
-status: pending
+status: completed
 priority: P1
 effort: "0.75d"
 dependencies: [2, 3]

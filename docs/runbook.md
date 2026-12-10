@@ -147,6 +147,15 @@ Lùi: dừng `api`, khôi phục bản sao lưu ở bước 2 (`pg_restore --cle
 
 Lùi: dừng `api`, khôi phục bản sao lưu ở bước 1, gắn lại nhãn `:before-sales`, rồi `up -d --no-build`. Không chạy file down ở production: nó xoá sale, điều chỉnh của sale và hoa hồng sale đã chốt trên đơn.
 
+`000012_food_products` chỉ thêm: cột `products.kind` (mặc định `drink`), loại `none` cho `product_variants` (đồ ăn: một giá, không dung tích, không đá) và cột `menu_items.price` (giá riêng của đồ ăn trong menu). Mọi món cũ thành đồ uống; giá, loại và đơn cũ không đổi. Với **từng khách**:
+
+1. Sao lưu DB (mục dưới).
+2. Gắn nhãn `:before-food` cho image container đang chạy như bản `000011` (`docker inspect -f '{{.Image}}' sidecup-<khách>-api-1`, tương tự `-web`).
+3. `make homelab-up CUSTOMER=<khách>` ngoài giờ bán: trang khách mở từ trước phải tải lại mới hiện được đồ ăn.
+4. Kiểm tra: `schema_migrations` ra `12|f`; số món, loại, `menu_items`, đơn không đổi; `SELECT kind, count(*) FROM products GROUP BY kind` chỉ có `drink`.
+
+Lùi: dừng `api`, khôi phục bản sao lưu ở bước 1, gắn lại nhãn `:before-food`, rồi `up -d --no-build`. Khi chưa ai tạo đồ ăn, file down cũng lùi được (nó xoá đồ ăn, loại `none` và giá menu của đồ ăn trước khi bỏ cột), nhưng khôi phục bản sao lưu vẫn là cách mặc định.
+
 ## Sao lưu
 
 PRD yêu cầu sao lưu hằng ngày ra ngoài VPS. Lệnh thủ công:

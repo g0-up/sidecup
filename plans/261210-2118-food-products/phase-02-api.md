@@ -1,7 +1,7 @@
 ---
 phase: 2
 title: "API: món, loại, menu, trang khách, đơn, tin Zalo"
-status: pending
+status: completed
 priority: P1
 effort: "0.75d"
 dependencies: [1]
