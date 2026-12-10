@@ -27,8 +27,10 @@ type Payload struct {
 	CancelReason string    `json:"cancel_reason,omitempty"`
 	Total        int64     `json:"total"`
 	ItemsSummary string    `json:"items_summary"`
-	SellerURL    string    `json:"seller_url"`
-	OrderURL     string    `json:"order_url"`
+	// ItemLines là từng dòng món kèm thành tiền ("1 Bánh mì: 30.000đ"); payload cũ không có.
+	ItemLines []string `json:"item_lines,omitempty"`
+	SellerURL string   `json:"seller_url"`
+	OrderURL  string   `json:"order_url"`
 }
 
 // OutboxRepo ghi bảng notification_outbox.

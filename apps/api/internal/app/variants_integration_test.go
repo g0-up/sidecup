@@ -146,7 +146,7 @@ func TestDeleteVariantClearsItsMenuPrice(t *testing.T) {
 	require.Equal(t, http.StatusOK, r.Code, string(r.Body))
 	var d menuDetail
 	s.get("/api/seller/menus/"+f.MenuID.String()).JSON(t, &d)
-	assert.Contains(t, d.Items, menuItem{cacao.String(), price(24000), nil}, "giá lạnh giữ nguyên, giá nóng bị xoá")
+	assert.Contains(t, d.Items, menuItem{cacao.String(), price(24000), nil, nil}, "giá lạnh giữ nguyên, giá nóng bị xoá")
 
 	// Một tab menu cũ lưu lại giá nóng sau khi loại đã bị bỏ: giá đó không được sống lại khi thêm lại loại.
 	testdb.SetMenuPrice(t, h.DB, f.MenuID, cacao, "hot", 30000)

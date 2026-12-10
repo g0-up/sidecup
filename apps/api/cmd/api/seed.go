@@ -57,11 +57,15 @@ func seedCmd() error {
 			      ('00000000-0000-4000-a000-000000000601', 'Sữa tươi trân châu đường đen', 601),
 			      ('00000000-0000-4000-a000-000000000602', 'Sữa chuối trân châu đường đen', 602),
 			      ('00000000-0000-4000-a000-000000000105', 'Cacao', 105),
-			      ('00000000-0000-4000-a000-000000000701', 'Trà gừng', 701)
+			      ('00000000-0000-4000-a000-000000000701', 'Trà gừng', 701),
+			      ('00000000-0000-4000-a000-000000000801', 'Bánh mì', 801),
+			      ('00000000-0000-4000-a000-000000000802', 'Bánh flan', 802)
 			  ) AS v(id, name, sort)
 			  WHERE NOT EXISTS (SELECT 1 FROM products p WHERE p.name = v.name)
 			  ON CONFLICT (id) DO NOTHING`, nil},
-			// Món mẫu có loại lạnh; Cacao có cả lạnh và nóng, Trà gừng chỉ nóng.
+			{`UPDATE products SET kind = 'food', has_sweet = false
+			  WHERE id IN ('00000000-0000-4000-a000-000000000801', '00000000-0000-4000-a000-000000000802')`, nil},
+			// Món mẫu có loại lạnh; Cacao có cả lạnh và nóng, Trà gừng chỉ nóng; đồ ăn có một loại "none".
 			{`INSERT INTO product_variants (product_id, temperature, volume_ml, price, has_ice)
 			  SELECT p.id, v.temperature, v.volume_ml, v.price, v.has_ice
 			  FROM (VALUES
@@ -85,9 +89,16 @@ func seedCmd() error {
 			      ('00000000-0000-4000-a000-000000000602', 'cold', 500, 38000, true),
 			      ('00000000-0000-4000-a000-000000000105', 'cold', 500, 35000, true),
 			      ('00000000-0000-4000-a000-000000000105', 'hot', 360, 32000, false),
-			      ('00000000-0000-4000-a000-000000000701', 'hot', 300, 25000, false)
+			      ('00000000-0000-4000-a000-000000000701', 'hot', 300, 25000, false),
+			      ('00000000-0000-4000-a000-000000000801', 'none', NULL, 25000, false),
+			      ('00000000-0000-4000-a000-000000000802', 'none', NULL, 15000, false)
 			  ) AS v(id, temperature, volume_ml, price, has_ice)
 			  JOIN products p ON p.id = v.id::uuid
+			  ON CONFLICT DO NOTHING`, nil},
+			{`INSERT INTO categories (name, sort) VALUES ('Đồ ăn', 800) ON CONFLICT (lower(name)) DO NOTHING`, nil},
+			{`INSERT INTO product_categories (product_id, category_id)
+			  SELECT p.id, c.id FROM products p CROSS JOIN categories c
+			  WHERE lower(c.name) = lower('Đồ ăn') AND p.kind = 'food' AND p.id::text LIKE '00000000-0000-4000-a000-%'
 			  ON CONFLICT DO NOTHING`, nil},
 			{`INSERT INTO menus (name) VALUES ('Menu chung') ON CONFLICT (lower(name)) DO NOTHING`, nil},
 			{`INSERT INTO menu_items (menu_id, product_id)

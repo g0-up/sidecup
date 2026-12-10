@@ -192,7 +192,10 @@ func TestCreateOrderRejections(t *testing.T) {
 	assert.Equal(t, http.StatusUnprocessableEntity, r.Code)
 	assert.Contains(t, string(r.Body), `"phone"`)
 
-	r, _ = cust.placeOrder(f.Token, orderBody(line(f.Tea, 21)))
+	r, _ = cust.placeOrder(f.Token, orderBody(line(f.Tea, 51)))
+	assert.Equal(t, http.StatusUnprocessableEntity, r.Code)
+	assert.Equal(t, "Tối đa 50 món mỗi đơn", fieldErr(t, r)["items"])
+	r, _ = cust.placeOrder(f.Token, orderBody(line(f.Tea, 0)))
 	assert.Equal(t, http.StatusUnprocessableEntity, r.Code)
 
 	r, _ = cust.placeOrder(f.Token, orderBody(map[string]any{"product_id": f.Water, "qty": 1, "ice": "none"}))

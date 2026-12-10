@@ -36,7 +36,7 @@ func (r *Repository) Get(ctx context.Context, tx *gorm.DB, id uuid.UUID, lock st
 
 func (r *Repository) Items(ctx context.Context, tx *gorm.DB, menuID uuid.UUID) ([]ItemView, error) {
 	out := []ItemView{}
-	err := tx.WithContext(ctx).Table("menu_items AS mi").Select("mi.product_id, mi.cold_price, mi.hot_price").
+	err := tx.WithContext(ctx).Table("menu_items AS mi").Select("mi.product_id, mi.cold_price, mi.hot_price, mi.price").
 		Joins("JOIN products p ON p.id = mi.product_id").
 		Where("mi.menu_id = ?", menuID).Order("p.sort, p.name").Scan(&out).Error
 	return out, err
@@ -62,8 +62,8 @@ func (r *Repository) ReplaceItems(ctx context.Context, tx *gorm.DB, menuID uuid.
 }
 
 func (r *Repository) CopyItems(ctx context.Context, tx *gorm.DB, from, to uuid.UUID) error {
-	return tx.WithContext(ctx).Exec(`INSERT INTO menu_items (menu_id, product_id, cold_price, hot_price)
-		SELECT ?, product_id, cold_price, hot_price FROM menu_items WHERE menu_id = ?`, to, from).Error
+	return tx.WithContext(ctx).Exec(`INSERT INTO menu_items (menu_id, product_id, cold_price, hot_price, price)
+		SELECT ?, product_id, cold_price, hot_price, price FROM menu_items WHERE menu_id = ?`, to, from).Error
 }
 
 func (r *Repository) CountProducts(ctx context.Context, tx *gorm.DB, ids []uuid.UUID) (int64, error) {

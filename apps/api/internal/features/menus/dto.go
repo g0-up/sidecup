@@ -20,6 +20,8 @@ type ItemView struct {
 	ProductID uuid.UUID `json:"product_id"`
 	ColdPrice *int64    `json:"cold_price"`
 	HotPrice  *int64    `json:"hot_price"`
+	// Giá riêng của đồ ăn trong menu này; null dùng giá Bảng giá.
+	Price *int64 `json:"price"`
 }
 
 type PartnerRef struct {
@@ -41,6 +43,8 @@ type ItemReq struct {
 	// Giá riêng của loại lạnh / nóng trong menu; null dùng giá gốc của loại đó.
 	ColdPrice *int64 `json:"cold_price"`
 	HotPrice  *int64 `json:"hot_price"`
+	// Giá riêng của đồ ăn trong menu này; null dùng giá Bảng giá.
+	Price *int64 `json:"price"`
 }
 
 type UpsertReq struct {

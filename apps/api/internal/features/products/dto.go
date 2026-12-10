@@ -6,9 +6,9 @@ import (
 
 // VariantView là một loại phục vụ của món; trang khách dùng cùng dạng với giá đã theo menu.
 type VariantView struct {
-	// "cold" hoặc "hot".
+	// "cold", "hot" (đồ uống) hoặc "none" (đồ ăn).
 	Temperature string `json:"temperature"`
-	// Dung tích (ml); null chỉ có ở loại chuyển từ dữ liệu cũ.
+	// Dung tích (ml); null ở loại "none" và loại chuyển từ dữ liệu cũ.
 	VolumeML  *int  `json:"volume_ml"`
 	Price     int64 `json:"price"`
 	Available bool  `json:"available"`
@@ -20,16 +20,18 @@ func ToVariantView(v Variant) VariantView {
 }
 
 type View struct {
-	ID       uuid.UUID `json:"id"`
-	Name     string    `json:"name"`
-	ImageURL *string   `json:"image_url"`
-	HasSweet bool      `json:"has_sweet"`
-	Sort     int       `json:"sort"`
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	// "drink" hoặc "food".
+	Kind     string  `json:"kind"`
+	ImageURL *string `json:"image_url"`
+	HasSweet bool    `json:"has_sweet"`
+	Sort     int     `json:"sort"`
 	// Các menu có món này; luôn là mảng.
 	MenuIDs []uuid.UUID `json:"menu_ids"`
 	// Các danh mục có món này, theo thứ tự danh mục; luôn là mảng.
 	CategoryIDs []uuid.UUID `json:"category_ids"`
-	// Các loại của món, lạnh trước nóng; luôn là mảng (món mới tạo chưa có loại nào).
+	// Các loại của món theo thứ tự cold, hot, none; luôn là mảng (món mới tạo chưa có loại nào).
 	Variants []VariantView `json:"variants"`
 }
 
@@ -45,13 +47,15 @@ func ToView(p Product, menuIDs, categoryIDs []uuid.UUID, variants []Variant) Vie
 		vs[i] = ToVariantView(v)
 	}
 	return View{
-		ID: p.ID, Name: p.Name, ImageURL: p.ImageURL, HasSweet: p.HasSweet, Sort: p.Sort,
+		ID: p.ID, Name: p.Name, Kind: p.Kind, ImageURL: p.ImageURL, HasSweet: p.HasSweet, Sort: p.Sort,
 		MenuIDs: menuIDs, CategoryIDs: categoryIDs, Variants: vs,
 	}
 }
 
 type UpsertReq struct {
-	Name     string  `json:"name" validate:"required,max=100"`
+	Name string `json:"name" validate:"required,max=100"`
+	// "drink" hoặc "food"; nil = đồ uống khi tạo, giữ nguyên khi sửa. Chỉ đổi được khi món chưa có loại nào.
+	Kind     *string `json:"kind" validate:"omitempty,oneof=drink food"`
 	ImageURL *string `json:"image_url" validate:"omitempty,max=500"`
 	HasSweet bool    `json:"has_sweet"`
 	Sort     int     `json:"sort" validate:"gte=-10000,lte=10000"`
@@ -61,9 +65,10 @@ type UpsertReq struct {
 	CategoryIDs *[]uuid.UUID `json:"category_ids"`
 }
 
-// VariantReq thêm hoặc sửa một loại. Loại nóng luôn lưu has_ice = false.
+// VariantReq thêm hoặc sửa một loại. Loại nóng luôn lưu has_ice = false; loại "none" luôn lưu
+// volume_ml = null và has_ice = false.
 type VariantReq struct {
-	// Bắt buộc, 1–5000 ml.
+	// Bắt buộc với loại cold/hot, 1–5000 ml; bỏ qua với loại "none".
 	VolumeML *int  `json:"volume_ml"`
 	Price    int64 `json:"price" validate:"gte=0,lte=10000000"`
 	HasIce   bool  `json:"has_ice"`

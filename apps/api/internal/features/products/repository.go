@@ -120,7 +120,7 @@ func lockCategories(ctx context.Context, tx *gorm.DB, ids []uuid.UUID) (int64, e
 	return int64(len(found)), err
 }
 
-// variantsByProduct trả map món → các loại của món, lạnh trước nóng; ids rỗng nghĩa là mọi món.
+// variantsByProduct trả map món → các loại của món theo thứ tự cold, hot, none; ids rỗng nghĩa là mọi món.
 func variantsByProduct(ctx context.Context, tx *gorm.DB, ids ...uuid.UUID) (map[uuid.UUID][]Variant, error) {
 	var rows []Variant
 	q := tx.WithContext(ctx).Order("product_id, temperature")
@@ -156,10 +156,7 @@ func upsertVariant(ctx context.Context, tx *gorm.DB, v Variant, available *bool)
 // dựng lại thay vì lưu đè giá cũ.
 func clearMenuPrices(ctx context.Context, tx *gorm.DB, productID uuid.UUID, temperature string) error {
 	tx = tx.WithContext(ctx)
-	col := "cold_price"
-	if temperature == TemperatureHot {
-		col = "hot_price"
-	}
+	col := MenuPriceColumn(temperature)
 	var locked []uuid.UUID
 	if err := tx.Raw(`SELECT id FROM menus WHERE id IN (SELECT menu_id FROM menu_items WHERE product_id = ? AND `+col+` IS NOT NULL)
 		ORDER BY id FOR NO KEY UPDATE`, productID).Scan(&locked).Error; err != nil {

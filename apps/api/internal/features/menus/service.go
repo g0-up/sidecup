@@ -206,10 +206,10 @@ func normalize(req UpsertReq) (string, []Item, error) {
 	idx := map[uuid.UUID]int{}
 	items := make([]Item, 0, len(req.Items))
 	for _, it := range req.Items {
-		if !validPrice(it.ColdPrice) || !validPrice(it.HotPrice) {
+		if !validPrice(it.ColdPrice) || !validPrice(it.HotPrice) || !validPrice(it.Price) {
 			return "", nil, apperr.Field("items", "Giá phải từ 0 đến 10.000.000")
 		}
-		item := Item{ProductID: it.ProductID, ColdPrice: it.ColdPrice, HotPrice: it.HotPrice}
+		item := Item{ProductID: it.ProductID, ColdPrice: it.ColdPrice, HotPrice: it.HotPrice, Price: it.Price}
 		if i, ok := idx[it.ProductID]; ok {
 			items[i] = item
 			continue

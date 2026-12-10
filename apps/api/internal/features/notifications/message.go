@@ -18,7 +18,8 @@ var customerStatusLabels = map[string]string{
 // Đơn tự huỷ là trạng thái huỷ duy nhất báo khách (khách tự huỷ thì đã biết).
 const timeoutCancelLabel = "Đã huỷ do quán không nhận kịp"
 
-// RenderCustomerStatus dựng tin Zalo gửi khách khi đơn đổi trạng thái. Không chứa SĐT.
+// RenderCustomerStatus dựng tin Zalo gửi khách khi đơn đổi trạng thái: từng dòng món kèm giá trước dòng Tổng
+// (payload cũ không có dòng món thì in như trước). Không chứa SĐT.
 func RenderCustomerStatus(p Payload) string {
 	label, ok := customerStatusLabels[p.Status]
 	if !ok {
@@ -31,6 +32,9 @@ func RenderCustomerStatus(p Payload) string {
 	fmt.Fprintf(&b, "Sidecup – đơn #%s\n", p.Code)
 	fmt.Fprintf(&b, "%s · Bàn %s\n", p.PartnerName, p.TableLabel)
 	fmt.Fprintf(&b, "Trạng thái: %s\n", label)
+	for _, line := range p.ItemLines {
+		fmt.Fprintf(&b, "%s\n", line)
+	}
 	fmt.Fprintf(&b, "Tổng: %s", reports.FormatVND(p.Total))
 	if p.OrderURL != "" {
 		fmt.Fprintf(&b, "\nXem đơn: %s", p.OrderURL)

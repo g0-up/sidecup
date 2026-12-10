@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"sidecup/api/internal/platform/apperr"
 	"sidecup/api/internal/platform/db"
@@ -21,6 +22,9 @@ type MenuBroadcaster interface {
 var (
 	errNotFound        = apperr.NotFound("PRODUCT_NOT_FOUND", "Không tìm thấy món")
 	errVariantNotFound = apperr.NotFound("VARIANT_NOT_FOUND", "Món chưa có loại này")
+	errKindLocked      = apperr.Field("kind", "Bỏ hết loại trước khi đổi Đồ uống/Đồ ăn")
+	errFoodVariant     = apperr.Field("temperature", "Đồ ăn chỉ có một giá")
+	errDrinkVariant    = apperr.Field("temperature", "Đồ uống chỉ có loại lạnh hoặc nóng")
 )
 
 const (
@@ -63,7 +67,7 @@ func (s *Service) List(ctx context.Context) ([]View, error) {
 
 // Create tạo món chưa có loại nào; khách chỉ thấy món sau khi thêm ít nhất một loại.
 func (s *Service) Create(ctx context.Context, req UpsertReq) (View, error) {
-	var p Product
+	p := Product{Kind: KindDrink}
 	if err := apply(&p, req); err != nil {
 		return View{}, err
 	}
@@ -93,11 +97,20 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpsertReq) (View
 		if err != nil {
 			return err
 		}
+		if req.Kind != nil && *req.Kind != p.Kind {
+			var n int64
+			if err := tx.WithContext(ctx).Model(&Variant{}).Where("product_id = ?", id).Count(&n).Error; err != nil {
+				return err
+			}
+			if n > 0 {
+				return errKindLocked
+			}
+		}
 		if err := apply(&p, req); err != nil {
 			return err
 		}
 		err = tx.WithContext(ctx).Model(&p).Updates(map[string]any{
-			"name": p.Name, "image_url": p.ImageURL, "has_sweet": p.HasSweet, "sort": p.Sort,
+			"name": p.Name, "kind": p.Kind, "image_url": p.ImageURL, "has_sweet": p.HasSweet, "sort": p.Sort,
 		}).Error
 		if err != nil {
 			return err
@@ -120,7 +133,8 @@ func (s *Service) PutVariant(ctx context.Context, id uuid.UUID, temperature stri
 	if err := checkTemperature(temperature); err != nil {
 		return View{}, false, err
 	}
-	if req.VolumeML == nil || *req.VolumeML < minVolumeML || *req.VolumeML > maxVolumeML {
+	none := temperature == TemperatureNone
+	if !none && (req.VolumeML == nil || *req.VolumeML < minVolumeML || *req.VolumeML > maxVolumeML) {
 		return View{}, false, apperr.Field("volume_ml", "Dung tích từ 1 đến 5000 ml")
 	}
 	var (
@@ -132,9 +146,16 @@ func (s *Service) PutVariant(ctx context.Context, id uuid.UUID, temperature stri
 		if err != nil {
 			return err
 		}
-		// Loại nóng không có đá: ép thay vì báo lỗi, form web không hiện ô đá cho loại nóng.
+		if err := checkKindVariant(p.Kind, temperature); err != nil {
+			return err
+		}
+		// Loại nóng và loại "none" không có đá, loại "none" không có dung tích: ép thay vì báo lỗi,
+		// form web không hiện các ô này.
 		v := Variant{ProductID: id, Temperature: temperature, VolumeML: req.VolumeML, Price: req.Price,
 			HasIce: req.HasIce && temperature == TemperatureCold}
+		if none {
+			v.VolumeML = nil
+		}
 		if created, err = upsertVariant(ctx, tx, v, req.Available); err != nil {
 			return err
 		}
@@ -205,8 +226,20 @@ func (s *Service) changeVariant(ctx context.Context, id uuid.UUID, temperature s
 }
 
 func checkTemperature(t string) error {
-	if t != TemperatureCold && t != TemperatureHot {
+	if t != TemperatureCold && t != TemperatureHot && t != TemperatureNone {
 		return errVariantNotFound
+	}
+	return nil
+}
+
+// checkKindVariant: đồ ăn chỉ có loại "none", đồ uống chỉ có loại lạnh/nóng.
+func checkKindVariant(kind, temperature string) error {
+	food := kind == KindFood
+	if food && temperature != TemperatureNone {
+		return errFoodVariant
+	}
+	if !food && temperature == TemperatureNone {
+		return errDrinkVariant
 	}
 	return nil
 }
@@ -275,9 +308,11 @@ func dedupe(ids []uuid.UUID) []uuid.UUID {
 	return out
 }
 
+// get khoá dòng món tới hết transaction: đổi kind (cần món chưa có loại) và thêm loại (cần đúng kind)
+// chạy tuần tự, nên không thể ra đồ ăn mang loại lạnh/nóng.
 func (s *Service) get(ctx context.Context, tx *gorm.DB, id uuid.UUID) (Product, error) {
 	var p Product
-	err := tx.WithContext(ctx).First(&p, "id = ?", id).Error
+	err := tx.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).First(&p, "id = ?", id).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return p, errNotFound
 	}
@@ -301,8 +336,12 @@ func apply(p *Product, req UpsertReq) error {
 		}
 	}
 	p.Name = name
+	if req.Kind != nil {
+		p.Kind = *req.Kind
+	}
 	p.ImageURL = image
-	p.HasSweet = req.HasSweet
+	// Đồ ăn không có độ ngọt.
+	p.HasSweet = req.HasSweet && p.Kind != KindFood
 	p.Sort = req.Sort
 	return nil
 }

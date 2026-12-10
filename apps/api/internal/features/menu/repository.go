@@ -83,7 +83,7 @@ func VisibleProducts(ctx context.Context, tx *gorm.DB, partnerID uuid.UUID) ([]M
 	var vs []products.Variant
 	err = tx.Table("product_variants AS v").
 		Select(`v.product_id, v.temperature, v.volume_ml, v.available, v.has_ice, v.created_at, v.updated_at,
-			COALESCE(CASE v.temperature WHEN 'cold' THEN mi.cold_price ELSE mi.hot_price END, v.price) AS price`).
+			COALESCE(CASE v.temperature WHEN 'cold' THEN mi.cold_price WHEN 'hot' THEN mi.hot_price ELSE mi.price END, v.price) AS price`).
 		Joins("JOIN menu_items mi ON mi.product_id = v.product_id").
 		Joins("JOIN partners pa ON pa.menu_id = mi.menu_id").
 		Where("pa.id = ?", partnerID).

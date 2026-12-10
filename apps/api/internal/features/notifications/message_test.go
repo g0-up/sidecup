@@ -26,3 +26,13 @@ func TestRenderCustomerStatusLayout(t *testing.T) {
 	})
 	assert.Equal(t, "Sidecup – đơn #A1B2\nVăn phòng ABC · Bàn 3\nTrạng thái: Đang mang ra\nTổng: 1.035.000đ\nXem đơn: https://sidecup.vn/o/abc", got)
 }
+
+func TestRenderCustomerStatusListsLinesBeforeTotal(t *testing.T) {
+	got := RenderCustomerStatus(Payload{
+		Code: "A1B2", PartnerName: "Văn phòng ABC", TableLabel: "3", Status: "delivering", Total: 55000,
+		ItemLines: []string{"1 Bánh mì: 30.000đ", "1 Cà phê sữa (lạnh, 500ml): 25.000đ"},
+		OrderURL:  "https://sidecup.vn/o/abc",
+	})
+	assert.Equal(t, "Sidecup – đơn #A1B2\nVăn phòng ABC · Bàn 3\nTrạng thái: Đang mang ra\n"+
+		"1 Bánh mì: 30.000đ\n1 Cà phê sữa (lạnh, 500ml): 25.000đ\nTổng: 55.000đ\nXem đơn: https://sidecup.vn/o/abc", got)
+}

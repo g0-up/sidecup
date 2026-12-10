@@ -21,6 +21,7 @@ type menuItem struct {
 	ProductID string `json:"product_id"`
 	ColdPrice *int64 `json:"cold_price"`
 	HotPrice  *int64 `json:"hot_price"`
+	Price     *int64 `json:"price"`
 }
 
 type menuDetail struct {
@@ -70,7 +71,7 @@ func TestMenusCRUD(t *testing.T) {
 	var d menuDetail
 	r.JSON(t, &d)
 	assert.Equal(t, "Menu trưa", d.Name)
-	assert.Equal(t, []menuItem{{f.Tea.String(), price(18000), nil}, {f.Water.String(), nil, nil}}, d.Items, "món trùng giữ dòng sau cùng")
+	assert.Equal(t, []menuItem{{f.Tea.String(), price(18000), nil, nil}, {f.Water.String(), nil, nil, nil}}, d.Items, "món trùng giữ dòng sau cùng")
 	assert.Empty(t, d.Partners)
 
 	r = s.get("/api/seller/menus/" + d.ID)
@@ -126,7 +127,7 @@ func TestMenusCRUD(t *testing.T) {
 	require.Equal(t, http.StatusOK, r.Code, string(r.Body))
 	r.JSON(t, &got)
 	assert.Equal(t, "Menu Trưa mới", got.Name)
-	assert.Equal(t, []menuItem{{f.OffMenu.String(), price(0), nil}}, got.Items)
+	assert.Equal(t, []menuItem{{f.OffMenu.String(), price(0), nil, nil}}, got.Items)
 
 	r = s.do(http.MethodDelete, "/api/seller/menus/"+f.MenuID.String(), nil, nil)
 	assert.Equal(t, http.StatusConflict, r.Code)
@@ -159,14 +160,14 @@ func TestMenuDuplicate(t *testing.T) {
 	var cp menuDetail
 	r.JSON(t, &cp)
 	assert.Equal(t, "Menu tối", cp.Name)
-	assert.Equal(t, []menuItem{{f.Tea.String(), price(20000), nil}, {f.Water.String(), nil, nil}}, cp.Items)
+	assert.Equal(t, []menuItem{{f.Tea.String(), price(20000), nil, nil}, {f.Water.String(), nil, nil, nil}}, cp.Items)
 	assert.Empty(t, cp.Partners, "bản sao không mang theo quán")
 
 	r = s.put("/api/seller/menus/"+cp.ID, map[string]any{"name": "Menu tối", "items": []any{item(f.OffMenu, nil)}})
 	require.Equal(t, http.StatusOK, r.Code, string(r.Body))
 	var src menuDetail
 	s.get("/api/seller/menus/"+f.MenuID.String()).JSON(t, &src)
-	assert.Equal(t, []menuItem{{f.Tea.String(), price(20000), nil}, {f.Water.String(), nil, nil}}, src.Items, "sửa bản sao không đụng menu gốc")
+	assert.Equal(t, []menuItem{{f.Tea.String(), price(20000), nil, nil}, {f.Water.String(), nil, nil, nil}}, src.Items, "sửa bản sao không đụng menu gốc")
 	require.Len(t, src.Partners, 1)
 	assert.Equal(t, f.PartnerID.String(), src.Partners[0].ID)
 

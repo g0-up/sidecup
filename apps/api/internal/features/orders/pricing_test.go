@@ -25,6 +25,7 @@ var (
 	cacaoHot = Priced{ProductID: cacaoID, Name: "Cacao", Temperature: "hot", VolumeML: intPtr(360), Price: 22000,
 		HasSweet: true, Available: true}
 	cacaoID = uuid.New()
+	banhMi  = Priced{ProductID: uuid.New(), Name: "Bánh mì", Temperature: "none", Price: 30000, Available: true}
 )
 
 func catalog(extra ...Priced) Catalog {
@@ -54,15 +55,68 @@ func TestMergeLinesMergesSameOptionsAndDefaults(t *testing.T) {
 	assert.Equal(t, "3 Trà đá (lạnh), 1 Trà đá (lạnh, ít ngọt), 2 Nước suối (lạnh)", items.Summary())
 }
 
-func TestMergeLinesQtyLimitAppliesAfterMerge(t *testing.T) {
-	_, _, err := MergeLines([]LineReq{{ProductID: tea.ProductID, Qty: 15}, {ProductID: tea.ProductID, Qty: 6}}, catalog())
+func TestMergeLinesLimitsItemsPerOrder(t *testing.T) {
+	coffee := Priced{ProductID: uuid.New(), Name: "Cà phê sữa", Temperature: "cold", VolumeML: intPtr(500), Price: 25000,
+		HasIce: true, Available: true}
+	tooMany := func(lines ...LineReq) {
+		t.Helper()
+		_, _, err := MergeLines(lines, catalog(banhMi, coffee))
+		e, ok := apperr.As(err)
+		require.True(t, ok)
+		assert.Equal(t, 422, e.Status)
+		assert.Equal(t, map[string]string{"items": "Tối đa 50 món mỗi đơn"}, e.Details["fields"])
+	}
+
+	items, _, err := MergeLines([]LineReq{{ProductID: tea.ProductID, Qty: 15}, {ProductID: tea.ProductID, Qty: 6}}, catalog())
+	require.NoError(t, err, "không còn trần 20 mỗi dòng")
+	assert.Equal(t, 21, items[0].Qty)
+
+	_, _, err = MergeLines([]LineReq{{ProductID: banhMi.ProductID, Qty: 50}}, catalog(banhMi))
+	require.NoError(t, err)
+
+	tooMany(LineReq{ProductID: banhMi.ProductID, Qty: 30}, LineReq{ProductID: coffee.ProductID, Qty: 21})
+	tooMany(LineReq{ProductID: banhMi.ProductID, Qty: 1 << 62}, LineReq{ProductID: banhMi.ProductID, Qty: 1 << 62})
+}
+
+func TestMergeLinesFoodHasNoTemperature(t *testing.T) {
+	for _, temperature := range []*string{nil, ptr("none")} {
+		items, total, err := MergeLines([]LineReq{{ProductID: banhMi.ProductID, Temperature: temperature, Qty: 2}}, catalog(banhMi))
+		require.NoError(t, err)
+		require.Len(t, items, 1)
+		assert.Nil(t, items[0].Temperature)
+		assert.Nil(t, items[0].VolumeML)
+		assert.Nil(t, items[0].Sweet)
+		assert.Nil(t, items[0].Ice)
+		assert.Equal(t, int64(60000), total)
+	}
+
+	_, _, err := MergeLines([]LineReq{
+		{ProductID: banhMi.ProductID, Qty: 1, Sweet: ptr("less")}, {ProductID: banhMi.ProductID, Qty: 1, Ice: ptr("none")},
+	}, catalog(banhMi))
 	e, ok := apperr.As(err)
 	require.True(t, ok)
-	assert.Equal(t, "VALIDATION", e.Code)
-	assert.Contains(t, e.Details["fields"], "items[1].qty")
+	assert.Equal(t, map[string]string{
+		"items[0].sweet": "Món này không có tuỳ chọn độ ngọt", "items[1].ice": "Món này không có tuỳ chọn đá",
+	}, e.Details["fields"])
 
-	_, _, err = MergeLines([]LineReq{{ProductID: tea.ProductID, Qty: 20}}, catalog())
-	assert.NoError(t, err)
+	soldOutFood := banhMi
+	soldOutFood.Available = false
+	_, _, err = MergeLines([]LineReq{{ProductID: banhMi.ProductID, Qty: 1}}, catalog(soldOutFood))
+	e, ok = apperr.As(err)
+	require.True(t, ok)
+	assert.Equal(t, "PRODUCT_UNAVAILABLE", e.Code)
+}
+
+func TestOrderItemsLines(t *testing.T) {
+	coffee := Priced{ProductID: uuid.New(), Name: "Cà phê sữa", Temperature: "cold", VolumeML: intPtr(500), Price: 25000,
+		HasIce: true, Available: true}
+	items, total, err := MergeLines([]LineReq{
+		{ProductID: banhMi.ProductID, Qty: 1}, {ProductID: coffee.ProductID, Temperature: ptr("cold"), Qty: 1},
+	}, catalog(banhMi, coffee))
+	require.NoError(t, err)
+	assert.Equal(t, int64(55000), total)
+	assert.Equal(t, "1 Bánh mì, 1 Cà phê sữa (lạnh, 500ml)", items.Summary())
+	assert.Equal(t, []string{"1 Bánh mì: 30.000đ", "1 Cà phê sữa (lạnh, 500ml): 25.000đ"}, items.Lines())
 }
 
 func TestMergeLinesRejectsOptionsOnUnsupportedProduct(t *testing.T) {

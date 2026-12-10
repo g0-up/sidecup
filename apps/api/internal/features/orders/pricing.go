@@ -7,23 +7,27 @@ import (
 
 	"github.com/google/uuid"
 
+	"sidecup/api/internal/features/reports"
 	"sidecup/api/internal/platform/apperr"
 )
 
 const (
-	MaxQtyPerLine = 20
-	DefaultSweet  = "medium"
-	DefaultIce    = "normal"
+	// MaxItemsPerOrder là tổng số món (cộng qty mọi dòng, cả đồ ăn lẫn đồ uống) của một đơn.
+	MaxItemsPerOrder = 50
+	DefaultSweet     = "medium"
+	DefaultIce       = "normal"
 )
 
 // LineReq là một dòng khách gửi lên; giá luôn do server tra.
 type LineReq struct {
 	ProductID uuid.UUID `json:"product_id" validate:"required"`
-	// Bỏ trống chỉ được khi món có đúng một loại (client cũ trước khi món có hai loại).
-	Temperature *string `json:"temperature" validate:"omitempty,oneof=cold hot"`
-	Qty         int     `json:"qty" validate:"gte=1,lte=20"`
-	Sweet       *string `json:"sweet" validate:"omitempty,oneof=less medium sweet"`
-	Ice         *string `json:"ice" validate:"omitempty,oneof=none less normal"`
+	// "cold", "hot" hoặc "none" (đồ ăn). Bỏ trống chỉ được khi món có đúng một loại (đồ ăn, hoặc client cũ
+	// trước khi món có hai loại).
+	Temperature *string `json:"temperature" validate:"omitempty,oneof=cold hot none"`
+	// Tổng qty mọi dòng tối đa MaxItemsPerOrder.
+	Qty   int     `json:"qty" validate:"gte=1"`
+	Sweet *string `json:"sweet" validate:"omitempty,oneof=less medium sweet"`
+	Ice   *string `json:"ice" validate:"omitempty,oneof=none less normal"`
 }
 
 // Priced là một loại của món trong menu của quán, giá đã áp giá menu.
@@ -38,7 +42,7 @@ type Priced struct {
 	Available   bool
 }
 
-// Catalog là các loại món khách đặt được, theo món; mỗi món có một hoặc hai loại.
+// Catalog là các loại món khách đặt được, theo món; đồ uống có một hoặc hai loại, đồ ăn có loại "none".
 type Catalog map[uuid.UUID]map[string]Priced
 
 // Add thêm một loại vào catalog.
@@ -56,7 +60,15 @@ type unavailableItem struct {
 
 // MergeLines kiểm loại món, gán tuỳ chọn mặc định, gộp dòng cùng (món, loại, ngọt, đá) và tính tiền.
 // Món hoặc loại không có (ẩn, không tồn tại) hoặc hết được gom hết vào một lỗi PRODUCT_UNAVAILABLE.
+// Gộp dòng không đổi tổng số món, nên giới hạn MaxItemsPerOrder kiểm trên các dòng gửi lên.
 func MergeLines(lines []LineReq, catalog Catalog) (OrderItems, int64, error) {
+	// Cộng bằng int64 và dừng ngay khi vượt, để qty cực lớn không tràn số.
+	var count int64
+	for _, l := range lines {
+		if count += int64(l.Qty); count > MaxItemsPerOrder {
+			return nil, 0, apperr.Field("items", fmt.Sprintf("Tối đa %d món mỗi đơn", MaxItemsPerOrder))
+		}
+	}
 	fields := map[string]string{}
 	var (
 		unavailableIDs []string
@@ -117,16 +129,18 @@ func MergeLines(lines []LineReq, catalog Catalog) (OrderItems, int64, error) {
 		k := key{id: v.ProductID, temperature: v.Temperature, sweet: deref(sweet), ice: deref(ice)}
 		if at, ok := index[k]; ok {
 			items[at].Qty += l.Qty
-			if items[at].Qty > MaxQtyPerLine {
-				fields[fmt.Sprintf("items[%d].qty", i)] = fmt.Sprintf("Tối đa %d ly mỗi món", MaxQtyPerLine)
-			}
 			continue
 		}
 		index[k] = len(items)
-		temperature := v.Temperature
+		// Dòng đồ ăn không ghi loại (không có nhiệt độ hay dung tích), nên JSON dòng đơn giữ dạng cũ.
+		var temperature *string
+		if v.Temperature != noneTemperature {
+			t := v.Temperature
+			temperature = &t
+		}
 		items = append(items, OrderItem{
 			ProductID: v.ProductID, Name: v.Name, UnitPrice: v.Price, Qty: l.Qty, Sweet: sweet, Ice: ice,
-			Temperature: &temperature, VolumeML: copyInt(v.VolumeML),
+			Temperature: temperature, VolumeML: copyInt(v.VolumeML),
 		})
 	}
 	if len(fields) > 0 {
@@ -168,33 +182,50 @@ func deref(s *string) string {
 	return *s
 }
 
+// noneTemperature là loại của đồ ăn (products.TemperatureNone); orders không import products.
+const noneTemperature = "none"
+
 var tempLabels = map[string]string{"hot": "nóng", "cold": "lạnh"}
 var sweetLabels = map[string]string{"less": "ít ngọt", "medium": "", "sweet": "ngọt"}
 var iceLabels = map[string]string{"none": "không đá", "less": "ít đá", "normal": ""}
 
-// Summary là một dòng ngắn cho tin Zalo: "2 Cacao (nóng, 360ml, ít ngọt), 1 Trà đá (lạnh, không đá)".
+// Label là nhãn một dòng: "2 Cacao (nóng, 360ml, ít ngọt)", đồ ăn "1 Bánh mì".
 // Loại món và dung tích đứng đầu để bếp phân biệt hai món cùng tên; đơn cũ không có thì in như trước.
+func (item OrderItem) Label() string {
+	var opts []string
+	if l := tempLabels[deref(item.Temperature)]; l != "" {
+		opts = append(opts, l)
+	}
+	if item.VolumeML != nil {
+		opts = append(opts, fmt.Sprintf("%dml", *item.VolumeML))
+	}
+	if l := sweetLabels[deref(item.Sweet)]; l != "" {
+		opts = append(opts, l)
+	}
+	if l := iceLabels[deref(item.Ice)]; l != "" {
+		opts = append(opts, l)
+	}
+	s := fmt.Sprintf("%d %s", item.Qty, item.Name)
+	if len(opts) > 0 {
+		s += " (" + strings.Join(opts, ", ") + ")"
+	}
+	return s
+}
+
+// Summary là một dòng ngắn cho tin Zalo: "2 Cacao (nóng, 360ml, ít ngọt), 1 Trà đá (lạnh, không đá)".
 func (it OrderItems) Summary() string {
 	parts := make([]string, 0, len(it))
 	for _, item := range it {
-		var opts []string
-		if l := tempLabels[deref(item.Temperature)]; l != "" {
-			opts = append(opts, l)
-		}
-		if item.VolumeML != nil {
-			opts = append(opts, fmt.Sprintf("%dml", *item.VolumeML))
-		}
-		if l := sweetLabels[deref(item.Sweet)]; l != "" {
-			opts = append(opts, l)
-		}
-		if l := iceLabels[deref(item.Ice)]; l != "" {
-			opts = append(opts, l)
-		}
-		s := fmt.Sprintf("%d %s", item.Qty, item.Name)
-		if len(opts) > 0 {
-			s += " (" + strings.Join(opts, ", ") + ")"
-		}
-		parts = append(parts, s)
+		parts = append(parts, item.Label())
 	}
 	return strings.Join(parts, ", ")
+}
+
+// Lines là từng dòng kèm thành tiền cho tin Zalo gửi khách: "1 Bánh mì: 30.000đ".
+func (it OrderItems) Lines() []string {
+	out := make([]string, 0, len(it))
+	for _, item := range it {
+		out = append(out, item.Label()+": "+reports.FormatVND(item.LineTotal))
+	}
+	return out
 }

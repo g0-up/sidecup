@@ -385,6 +385,7 @@ func (s *Service) notification(kind, recipient string, o *Order) notifications.N
 		Payload: notifications.Payload{
 			OrderID: o.ID, Code: o.Code, PartnerName: o.PartnerName, TableLabel: o.TableLabel,
 			Status: string(o.Status), CancelReason: deref(o.CancelReason), Total: o.Total, ItemsSummary: o.Items.Summary(),
+			ItemLines: o.Items.Lines(),
 			SellerURL: s.baseURL + "/seller/orders/" + o.ID.String(),
 			OrderURL:  s.baseURL + "/o/" + o.ID.String(),
 		},

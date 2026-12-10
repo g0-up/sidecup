@@ -42,7 +42,7 @@ func TestMigrateRoundTrip(t *testing.T) {
 	require.NoError(t, db.Migrate(url, db.Up))
 	v, _, err = db.Version(url)
 	require.NoError(t, err)
-	assert.Equal(t, uint(11), v)
+	assert.Equal(t, uint(12), v)
 }
 
 // Chuyển món ẩn theo quán sang menu: mỗi quán vẫn hiện đúng các món như trước, tên menu không trùng.
@@ -342,6 +342,63 @@ func TestProductVariantConstraints(t *testing.T) {
 	err = gdb.Exec(`INSERT INTO product_variants (product_id, temperature, price) VALUES (?, 'cold', 1)`, p).Error
 	require.ErrorAs(t, err, &pgErr)
 	assert.Equal(t, "23505", pgErr.Code)
+}
+
+// Món cũ thành đồ uống, loại và giá giữ nguyên; loại "none" không có dung tích hay đá; lùi rồi lên lại chạy được.
+func TestFoodProductsMigration(t *testing.T) {
+	gdb := testdb.Open(t)
+	url := testdb.URL()
+	t.Cleanup(func() { require.NoError(t, db.Migrate(url, db.Up)) })
+	require.NoError(t, db.MigrateTo(url, 11))
+
+	var drink string
+	require.NoError(t, gdb.Raw(`INSERT INTO products (name) VALUES ('Cà phê sữa') RETURNING id`).Row().Scan(&drink))
+	require.NoError(t, gdb.Exec(`INSERT INTO product_variants (product_id, temperature, volume_ml, price, has_ice)
+		VALUES (?, 'cold', 500, 25000, true)`, drink).Error)
+
+	require.NoError(t, db.MigrateTo(url, 12))
+
+	var kind string
+	var price int64
+	require.NoError(t, gdb.Raw(`SELECT p.kind, v.price FROM products p JOIN product_variants v ON v.product_id = p.id
+		WHERE p.id = ?`, drink).Row().Scan(&kind, &price))
+	assert.Equal(t, "drink", kind)
+	assert.Equal(t, int64(25000), price)
+
+	food := testdb.SeedProduct(t, gdb, testdb.ProductOpts{Name: "Bánh mì", Food: true, Variants: []testdb.VariantOpts{{None: true, Price: 30000}}})
+	menuID := testdb.SeedMenu(t, gdb, "Menu đồ ăn")
+	testdb.SetMenuPrice(t, gdb, menuID, food, "none", 28000)
+
+	require.NoError(t, db.MigrateTo(url, 11))
+	var n int64
+	require.NoError(t, gdb.Raw(`SELECT count(*) FROM products WHERE id = ?`, food).Row().Scan(&n))
+	assert.Zero(t, n, "down xoá đồ ăn")
+	require.NoError(t, gdb.Raw(`SELECT count(*) FROM product_variants WHERE product_id = ?`, drink).Row().Scan(&n))
+	assert.Equal(t, int64(1), n, "down giữ loại của đồ uống")
+	require.NoError(t, db.MigrateTo(url, 12))
+}
+
+// Loại chỉ là cold/hot/none; loại "none" không có dung tích hay đá; giá riêng trong menu không âm; kind chỉ drink/food.
+func TestFoodProductConstraints(t *testing.T) {
+	gdb := testdb.Open(t)
+	p := testdb.SeedProduct(t, gdb, testdb.ProductOpts{Name: "Bánh mì", Food: true, NoVariants: true})
+	check := func(err error, constraint string) {
+		t.Helper()
+		var pgErr *pgconn.PgError
+		require.ErrorAs(t, err, &pgErr)
+		assert.Equal(t, constraint, pgErr.ConstraintName)
+	}
+	check(gdb.Exec(`INSERT INTO product_variants (product_id, temperature, volume_ml, price) VALUES (?, 'none', 200, 1)`, p).Error,
+		"product_variants_none_check")
+	check(gdb.Exec(`INSERT INTO product_variants (product_id, temperature, price, has_ice) VALUES (?, 'none', 1, true)`, p).Error,
+		"product_variants_none_check")
+	check(gdb.Exec(`INSERT INTO product_variants (product_id, temperature, price) VALUES (?, 'warm', 1)`, p).Error,
+		"product_variants_temperature_check")
+	check(gdb.Exec(`UPDATE products SET kind = 'snack' WHERE id = ?`, p).Error, "products_kind_check")
+	menuID := testdb.SeedMenu(t, gdb, "Menu đồ ăn")
+	check(gdb.Exec(`INSERT INTO menu_items (menu_id, product_id, price) VALUES (?, ?, -1)`, menuID, p).Error,
+		"menu_items_price_check")
+	testdb.SeedVariant(t, gdb, p, testdb.VariantOpts{None: true, Price: 30000})
 }
 
 // Quán có sale phải có tỷ lệ; hoa hồng sale chỉ ghi trên đơn `paid`; điều chỉnh thuộc đúng một quán hoặc một sale.
