@@ -38,7 +38,7 @@ cp apps/api/.env.example apps/api/.env   # sửa SELLER_PASSWORD_HASH, SESSION_S
 cp apps/web/.env.example apps/web/.env
 (cd apps/web && pnpm install)
 make dev        # Postgres (docker) + migrate + API :8080 + web :5173 (proxy /api, /ws)
-make seed       # Menu mẫu 18 món, Quán test, bàn DEVTEST001..003 (migrate-up chỉ tạo bảng, menu trống) → http://localhost:5173/t/DEVTEST001
+make seed       # Menu mẫu 22 món (20 đồ uống, 2 đồ ăn), Quán test, bàn DEVTEST001..003 (migrate-up chỉ tạo bảng, menu trống) → http://localhost:5173/t/DEVTEST001
 ```
 
 - `make dev` không hot reload Go: đổi code API thì Ctrl-C rồi chạy lại, hoặc `make dev-api` ở terminal riêng.
