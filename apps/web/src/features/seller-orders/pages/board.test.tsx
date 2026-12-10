@@ -96,13 +96,26 @@ describe("bảng đơn người bán", () => {
     expect(card).toHaveTextContent(/Cacao bạc hà.*Nóng · 360ml · Ít ngọt/);
   });
 
+  it("mỗi dòng món ghi thành tiền; dòng đồ ăn không ghi loại hay ml", async () => {
+    const o = seed("f", "sent", "FOOD01");
+    o.items.push({ product_id: "p-banhmi", name: "Bánh mì", unit_price: 30000, qty: 3, sweet: null, ice: null, line_total: 90000 });
+    o.total = 140000;
+    renderBoard();
+    const card = await screen.findByRole("article", { name: "Đơn FOOD01" });
+    const lines = within(card).getAllByRole("listitem");
+    expect(lines[0]).toHaveTextContent(/Cà phê sữa đá.*50\.000đ$/);
+    expect(lines[1]).toHaveTextContent(/^3\s*×\s*Bánh mì\s*90\.000đ$/);
+    expect(within(card).getByText("140.000đ")).toBeInTheDocument();
+  });
+
   it("đơn khách bỏ trống SĐT vẫn hiện đủ, không có link gọi", async () => {
     seed("a", "sent", "AAA111").customer_phone = null;
     renderBoard();
     const sent = await screen.findByRole("region", { name: "Đã gửi" });
     const card = within(sent).getByRole("article", { name: "Đơn AAA111" });
     expect(within(card).getByText(/Cà phê sữa đá/)).toBeInTheDocument();
-    expect(within(card).getByText("50.000đ")).toBeInTheDocument();
+    // Thành tiền của dòng và tổng đơn đều 50.000đ.
+    expect(within(card).getAllByText("50.000đ")).toHaveLength(2);
     expect(card.querySelector('a[href^="tel:"]')).toBeNull();
     expect(within(card).getByRole("button", { name: /Nhận đơn/ })).toBeInTheDocument();
   });

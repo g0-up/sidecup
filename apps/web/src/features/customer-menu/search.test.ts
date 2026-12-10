@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { MenuProduct, MenuVariant } from "./api";
 import { activeSectionIndex, fold, groupByCategory, matches, OTHER_GROUP_ID } from "./search";
 
-const v = (temperature: "cold" | "hot", volume_ml: number | null = null): MenuVariant => ({
+const v = (temperature: "cold" | "hot" | "none", volume_ml: number | null = null): MenuVariant => ({
   temperature,
   volume_ml,
   price: 10000,
@@ -42,6 +42,12 @@ describe("fold và matches", () => {
     expect(matches(both, "nóng 360")).toBe(true);
     expect(matches(coldOnly, "lạnh 500ml")).toBe(true);
     expect(matches(both, "lanh 360")).toBe(false);
+  });
+
+  it("đồ ăn chỉ khớp theo tên, không khớp lạnh hay nóng", () => {
+    const food = product("food", [], { name: "Bánh mì", has_sweet: false, variants: [v("none")] });
+    expect(matches(food, "banh mi")).toBe(true);
+    for (const q of ["nong", "lanh", "Nóng", "lạnh"]) expect(matches(food, q)).toBe(false);
   });
 });
 

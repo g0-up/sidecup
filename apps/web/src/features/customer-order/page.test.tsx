@@ -13,7 +13,7 @@ function seedOrder(status: OrderStatus, opts: { phone?: string | null; ageSec?: 
     id: "o-1",
     code: "AB12CD",
     status,
-    items: [{ product_id: "p-cfsd", name: "Cà phê sữa đá", unit_price: 25000, qty: 1, sweet: "medium", ice: "normal", line_total: 25000 }],
+    items: [{ product_id: "p-cfsd", name: "Cà phê sữa đá", unit_price: 25000, qty: 1, sweet: "medium", ice: "normal", temperature: "cold", line_total: 25000 }],
     note: null,
     total: 25000,
     partner_name: "Quán test",
@@ -60,6 +60,17 @@ describe("trang đơn khách", () => {
     const reorder = screen.getByRole("link", { name: "Gọi thêm nước" });
     expect(reorder).toHaveAttribute("href", `/t/${MOCK_TOKEN}`);
     expect(reorder).toHaveAttribute("data-variant", "outline");
+  });
+
+  it("đơn có đồ ăn: dòng đồ ăn không ghi loại, link ghi Gọi thêm món", async () => {
+    const order = seedOrder("sent");
+    order.items.push({ product_id: "p-banhmi", name: "Bánh mì", unit_price: 30000, qty: 2, sweet: null, ice: null, line_total: 60000 });
+    order.total = 85000;
+    renderOrder();
+    expect(await screen.findByRole("link", { name: "Gọi thêm món" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Gọi thêm nước" })).not.toBeInTheDocument();
+    const food = screen.getByText(/Bánh mì/).closest("li")!;
+    expect(food).not.toHaveTextContent(/Lạnh|Nóng/);
   });
 
   it("đơn đã nhận nước: gọi thêm là nút chính duy nhất", async () => {

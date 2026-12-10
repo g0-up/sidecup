@@ -1,16 +1,16 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { errorMessage } from "@/shared/api/errors";
-import type { Temperature } from "@/shared/lib/product-badge";
+import type { VariantKey } from "@/shared/lib/product-badge";
 import { cacheProduct, productsKey, setVariantAvailability, type Product } from "../api";
 
 interface Vars {
   id: string;
-  temperature: Temperature;
+  temperature: VariantKey;
   available: boolean;
 }
 
-function setAvailable(qc: QueryClient, id: string, temperature: Temperature, available: boolean) {
+function setAvailable(qc: QueryClient, id: string, temperature: VariantKey, available: boolean) {
   qc.setQueryData<Product[]>(productsKey, (list) =>
     list?.map((p) =>
       p.id === id

@@ -1,7 +1,7 @@
 import { Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { formatVND } from "@/shared/lib/money";
-import { TEMP_COLOR, TEMP_ICON } from "@/shared/lib/product-badge";
+import { isTemperature, TEMP_COLOR, TEMP_ICON } from "@/shared/lib/product-badge";
 import { isVNMobile } from "@/shared/lib/phone";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
@@ -11,10 +11,14 @@ import { BottomSheet } from "@/shared/ui/bottom-sheet";
 import { Textarea } from "@/shared/ui/textarea";
 import type { Ice, Sweet } from "../api";
 import {
+  canAdd,
+  cartCount,
   cartTotal,
   ICE_LABEL,
   lineBadge,
+  MAX_ITEMS_PER_ORDER,
   maxQtyAt,
+  orderVerb,
   SWEET_LABEL,
   variantKey,
   withOptions,
@@ -24,7 +28,7 @@ import {
   type VariantRef,
 } from "../cart";
 import type { SubmitState } from "../submit";
-import { OptionChoice } from "./option-choice";
+import { OptionChoice } from "@/shared/ui/option-choice";
 import { QtyStepper } from "./qty-stepper";
 
 export const NOTE_MAX = 200;
@@ -48,7 +52,7 @@ interface Props {
 type Group = "sweet" | "ice";
 const optionId = (index: number, group: Group, value: string) => `cart-opt-${index}-${group}-${value}`;
 
-// lineKeys: key ổn định cho từng dòng; "Tách 1 ly" tạo hai dòng giống hệt nên đánh số lần xuất hiện.
+// lineKeys: key ổn định cho từng dòng; "Tách 1 món" tạo hai dòng giống hệt nên đánh số lần xuất hiện.
 function lineKeys(cart: CartState): string[] {
   const seen = new Map<string, number>();
   return cart.map((l) => {
@@ -67,18 +71,22 @@ export function CartSheet(p: Props) {
   const [phoneBlurred, setPhoneBlurred] = useState(false);
   const phoneTouched = phoneBlurred || p.phone.trim().length >= 10;
   const serverFields = p.submit.status === "error" ? p.submit.fields : {};
+  const overCap = cartCount(p.cart) > MAX_ITEMS_PER_ORDER;
   const blockedReason =
     p.cart.length === 0
       ? "Giỏ đang trống"
-      : p.unavailable.length > 0
-        ? "Bỏ món đã hết khỏi giỏ để đặt"
-        : p.orderingMessage
-          ? p.orderingMessage
-          : !phoneValid
-            ? "Sửa số điện thoại hoặc bỏ trống để đặt"
-            : null;
+      : overCap
+        ? `Bớt còn tối đa ${MAX_ITEMS_PER_ORDER} món mỗi đơn để đặt`
+        : p.unavailable.length > 0
+          ? "Bỏ món đã hết khỏi giỏ để đặt"
+          : p.orderingMessage
+            ? p.orderingMessage
+            : !phoneValid
+              ? "Sửa số điện thoại hoặc bỏ trống để đặt"
+              : null;
   const submitting = p.submit.status === "submitting";
   const hasOptions = p.cart.some((l) => l.sweet || l.ice);
+  const verb = orderVerb(p.cart);
   const keys = lineKeys(p.cart);
 
   // Đổi tuỳ chọn hay tách dòng làm dòng dựng lại (gộp còn dời vị trí): ghi nút cần focus rồi focus sau khi giỏ vẽ lại.
@@ -111,7 +119,7 @@ export function CartSheet(p: Props) {
       open={p.open}
       onOpenChange={p.onOpenChange}
       title="Giỏ của bạn"
-      description={hasOptions ? 'Chỉnh độ ngọt, đá cho từng dòng. Mặc định là "Vừa".' : "Kiểm tra món rồi bấm Đặt nước"}
+      description={hasOptions ? 'Chỉnh độ ngọt, đá cho từng dòng. Mặc định là "Vừa".' : `Kiểm tra món rồi bấm ${verb}`}
     >
       <form
         className="space-y-4 px-4"
@@ -124,7 +132,7 @@ export function CartSheet(p: Props) {
           {p.cart.map((l, i) => {
             const out = p.unavailable.some((r) => r.productId === l.productId && r.temperature === l.temperature);
             const badge = lineBadge(l);
-            const who = `${l.name} ${badge}`;
+            const who = badge ? `${l.name} ${badge}` : l.name;
             return (
               <li key={keys[i]} className={cn("space-y-3 p-3", out && "bg-destructive/5")}>
                 <div className="flex items-start justify-between gap-2">
@@ -133,10 +141,12 @@ export function CartSheet(p: Props) {
                       {l.name}
                       {out && <span className="ml-2 text-sm font-semibold text-destructive">Hết món</span>}
                     </p>
-                    <p className={cn("text-sm font-semibold", TEMP_COLOR[l.temperature])}>
-                      <span aria-hidden="true">{TEMP_ICON[l.temperature]} </span>
-                      {badge}
-                    </p>
+                    {isTemperature(l.temperature) && (
+                      <p className={cn("text-sm font-semibold", TEMP_COLOR[l.temperature])}>
+                        <span aria-hidden="true">{TEMP_ICON[l.temperature]} </span>
+                        {badge}
+                      </p>
+                    )}
                   </div>
                   <span className="tabular-nums">{formatVND(l.unitPrice * l.qty)}</span>
                 </div>
@@ -145,7 +155,7 @@ export function CartSheet(p: Props) {
                     value={l.qty}
                     onChange={(qty) => p.dispatch({ type: "setQty", index: i, qty })}
                     max={maxQtyAt(p.cart, i)}
-                    label={`Số ly ${who}`}
+                    label={`Số món ${who}`}
                   />
                   <Button
                     type="button"
@@ -182,13 +192,18 @@ export function CartSheet(p: Props) {
                     onClick={() => split(i, l)}
                     className="min-h-11 text-sm font-semibold text-primary underline-offset-4 hover:underline"
                   >
-                    Tách 1 ly để chọn khác<span className="sr-only"> ({who})</span>
+                    Tách 1 món để chọn khác<span className="sr-only"> ({who})</span>
                   </button>
                 )}
               </li>
             );
           })}
         </ul>
+        {!canAdd(p.cart) && !overCap && (
+          <p role="status" className="rounded-lg bg-secondary px-3 py-2 text-sm">
+            Tối đa {MAX_ITEMS_PER_ORDER} món mỗi đơn. Đặt đơn này rồi gọi thêm.
+          </p>
+        )}
         <div className="space-y-1.5">
           <Label htmlFor="note">Ghi chú</Label>
           <Textarea
@@ -238,7 +253,7 @@ export function CartSheet(p: Props) {
             <span className="tabular-nums">{formatVND(total)}</span>
           </div>
           <Button type="submit" variant="cta" className="w-full" disabled={!!blockedReason || submitting}>
-            {submitting ? "Đang gửi…" : "Đặt nước"}
+            {submitting ? "Đang gửi…" : verb}
           </Button>
           {blockedReason && p.cart.length > 0 && (
             <p className="text-center text-sm text-muted-foreground">{blockedReason}</p>

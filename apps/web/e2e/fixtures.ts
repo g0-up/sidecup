@@ -114,6 +114,17 @@ export class SellerApi {
     return product;
   }
 
+  // createFood tạo món kiểu Đồ ăn với một giá (loại "none": không dung tích, không đá).
+  async createFood(name: string, price: number, menuIds: string[]) {
+    const product = await ok<{ id: string; name: string }>(
+      await this.req.post("/api/seller/products", {
+        data: { name, image_url: null, kind: "food", sort: 0, menu_ids: menuIds },
+      }),
+    );
+    await ok(await this.req.put(`/api/seller/products/${product.id}/variants/none`, { data: { price } }));
+    return product;
+  }
+
   async putVariant(productId: string, temperature: Temperature, v: VariantInput) {
     await ok(
       await this.req.put(`/api/seller/products/${productId}/variants/${temperature}`, {
@@ -130,7 +141,7 @@ export class SellerApi {
     await ok(await this.req.put("/api/seller/settings", { data: { accepting_orders: accepting } }));
   }
 
-  async setVariantAvailable(productId: string, temperature: Temperature, available: boolean) {
+  async setVariantAvailable(productId: string, temperature: Temperature | "none", available: boolean) {
     await ok(
       await this.req.patch(`/api/seller/products/${productId}/variants/${temperature}/availability`, { data: { available } }),
     );
@@ -290,19 +301,21 @@ export function ageOrder(id: string, seconds: number) {
   sql(`UPDATE orders SET created_at = now() - interval '${seconds} seconds' WHERE id = '${id}' AND status = 'sent'`);
 }
 
-// addToCart bấm + trên dòng loại của món (mặc định Lạnh). Món nằm ở nhiều mục danh mục thì có nhiều nút: bấm nút đầu.
-export async function addToCart(page: Page, productName: string, temperature: Temperature = "cold") {
-  const plus = page.getByRole("button", { name: `Thêm 1 ${productName} ${temperature === "cold" ? "lạnh" : "nóng"}`, exact: true }).first();
+// addToCart bấm + trên dòng loại của món (mặc định Lạnh; đồ ăn là "none", nút không ghi loại).
+// Món nằm ở nhiều mục danh mục thì có nhiều nút: bấm nút đầu.
+export async function addToCart(page: Page, productName: string, temperature: Temperature | "none" = "cold") {
+  const word = { cold: " lạnh", hot: " nóng", none: "" }[temperature];
+  const plus = page.getByRole("button", { name: `Thêm 1 ${productName}${word}`, exact: true }).first();
   await expect(plus).toBeVisible();
   const before = await cartCount(page);
   await plus.click();
-  await expect(page.getByRole("button", { name: new RegExp(`^Xem giỏ · ${before + 1} ly`) })).toBeVisible();
+  await expect(page.getByRole("button", { name: new RegExp(`^Xem giỏ · ${before + 1} món`) })).toBeVisible();
 }
 
 async function cartCount(page: Page) {
-  const bar = page.getByRole("button", { name: /^Xem giỏ · \d+ ly/ });
+  const bar = page.getByRole("button", { name: /^Xem giỏ · \d+ món/ });
   if (!(await bar.isVisible())) return 0;
-  return Number((await bar.textContent())?.match(/(\d+) ly/)?.[1] ?? 0);
+  return Number((await bar.textContent())?.match(/(\d+) món/)?.[1] ?? 0);
 }
 
 // card: thẻ món trên trang khách (mỗi loại một dòng giá với nút +/−).

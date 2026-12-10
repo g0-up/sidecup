@@ -33,7 +33,8 @@ function ReorderLink({ order, primary }: { order: PublicOrder; primary: boolean 
       data-variant={primary ? "cta" : "outline"}
       className={cn(buttonVariants({ variant: primary ? "cta" : "outline", size: "lg" }), "min-h-11 w-full")}
     >
-      Gọi thêm nước
+      {/* Đơn có đồ ăn (dòng không ghi loại lạnh/nóng) thì mời gọi thêm món, không chỉ nước. */}
+      {order.items.some((it) => !it.temperature) ? "Gọi thêm món" : "Gọi thêm nước"}
     </Link>
   );
 }

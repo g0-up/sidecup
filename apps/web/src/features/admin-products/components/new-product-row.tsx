@@ -6,7 +6,8 @@ import { menusKey } from "@/features/admin-menus/api";
 import { errorMessage, isApiError } from "@/shared/api/errors";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
-import { cacheProduct, createProduct, type Product } from "../api";
+import { OptionChoice } from "@/shared/ui/option-choice";
+import { cacheProduct, createProduct, KIND_TEXT, type Product, type ProductKind } from "../api";
 import { FieldError } from "../form-field";
 
 const SELECT_CLASS =
@@ -20,23 +21,27 @@ interface Props {
   onCreated: (product: Product) => void;
 }
 
-// Dòng "+ Món mới" của bảng giá: chỉ nhập tên và danh mục; giá, ml thêm ở ô ❄️/🔥, ảnh và menu ở Chi tiết.
+// Dòng "+ Món mới" của bảng giá: chỉ nhập tên, đồ uống hay đồ ăn và danh mục; giá, ml thêm ở các ô của dòng,
+// ảnh và menu ở Chi tiết.
 export function NewProductRow({ categories, menuIds, nextSort, onCreated }: Props) {
   const qc = useQueryClient();
   const [name, setName] = useState("");
+  const [kind, setKind] = useState<ProductKind>("drink");
   const [category, setCategory] = useState<string>();
   const [error, setError] = useState<string>();
   // Mặc định danh mục đầu tiên; danh mục đã chọn bị xoá ở máy khác thì quay về mặc định.
-  const chosen = category !== undefined && (category === "" || categories.some((c) => c.id === category))
-    ? category
-    : (categories[0]?.id ?? "");
+  const chosen =
+    category !== undefined && (category === "" || categories.some((c) => c.id === category))
+      ? category
+      : (categories[0]?.id ?? "");
 
   const create = useMutation({
     mutationFn: (trimmed: string) =>
       createProduct({
         name: trimmed,
+        kind,
         image_url: null,
-        has_sweet: true,
+        has_sweet: kind === "drink",
         sort: nextSort,
         category_ids: chosen ? [chosen] : [],
         menu_ids: menuIds,
@@ -46,7 +51,11 @@ export function NewProductRow({ categories, menuIds, nextSort, onCreated }: Prop
       void qc.invalidateQueries({ queryKey: menusKey });
       void qc.invalidateQueries({ queryKey: categoriesKey });
       setName("");
-      toast.success(`Đã tạo ${saved.name}. Chạm ô ❄️ hoặc 🔥 để thêm loại.`);
+      toast.success(
+        saved.kind === "food"
+          ? `Đã tạo ${saved.name}. Chạm ô giá để nhập giá.`
+          : `Đã tạo ${saved.name}. Chạm ô ❄️ hoặc 🔥 để thêm loại.`,
+      );
       onCreated(saved);
     },
     onError: (err) => {
@@ -90,6 +99,9 @@ export function NewProductRow({ categories, menuIds, nextSort, onCreated }: Prop
       <Button type="submit" className="h-11" disabled={create.isPending || menuIds === undefined}>
         {create.isPending ? "Đang tạo…" : "+ Tạo"}
       </Button>
+      <div className="col-span-2">
+        <OptionChoice label="Loại món" value={kind} onChange={setKind} options={KIND_TEXT} />
+      </div>
       <select
         aria-label="Danh mục của món mới"
         className={`${SELECT_CLASS} col-span-2`}

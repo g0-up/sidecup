@@ -1,13 +1,15 @@
-import { badgeText, type Temperature } from "@/shared/lib/product-badge";
+import { badgeText, type VariantKey } from "@/shared/lib/product-badge";
 import type { Ice, MenuProduct, MenuVariant, Sweet } from "./api";
 
-export const MAX_QTY = 20;
+// Cùng số với API: tổng số món (đồ uống và đồ ăn) của một đơn.
+export const MAX_ITEMS_PER_ORDER = 50;
 export const DEFAULT_SWEET: Sweet = "medium";
 export const DEFAULT_ICE: Ice = "normal";
 
 export interface CartLine {
   productId: string;
-  temperature: Temperature;
+  // "none": đồ ăn, không có loại lạnh/nóng.
+  temperature: VariantKey;
   name: string;
   volumeMl: number | null;
   unitPrice: number;
@@ -21,7 +23,7 @@ export type CartState = CartLine[];
 // Một loại của một món trong giỏ: dùng cho lỗi PRODUCT_UNAVAILABLE và dòng đã hết.
 export interface VariantRef {
   productId: string;
-  temperature: Temperature;
+  temperature: VariantKey;
 }
 
 export type CartAction =
@@ -30,26 +32,21 @@ export type CartAction =
   | { type: "remove"; index: number }
   | { type: "setOptions"; index: number; sweet: Sweet | null; ice: Ice | null }
   | { type: "split"; index: number }
-  | { type: "decrementVariant"; productId: string; temperature: Temperature }
+  | { type: "decrementVariant"; productId: string; temperature: VariantKey }
   | { type: "removeVariants"; items: VariantRef[] }
   | { type: "replace"; state: CartState }
   | { type: "clear" };
 
 const sameVariant = (a: VariantRef, b: VariantRef) => a.productId === b.productId && a.temperature === b.temperature;
 const sameKey = (a: CartLine, b: CartLine) => sameVariant(a, b) && a.sweet === b.sweet && a.ice === b.ice;
-const clamp = (n: number) => Math.min(MAX_QTY, Math.max(1, Math.floor(n)));
+const atLeastOne = (n: number) => Math.max(1, Math.floor(n));
 
 export const variantKey = (r: VariantRef) => `${r.productId}:${r.temperature}`;
 
-// API gộp các dòng cùng (món, loại, ngọt, đá) rồi mới xét 20 ly, nên giới hạn tính trên tổng các dòng giống hệt
-// (ví dụ hai bản sau "Tách 1 ly"), không chỉ trên một dòng.
-const othersQty = (state: CartState, line: CartLine, except: number) =>
-  state.reduce((n, l, j) => (j !== except && sameKey(l, line) ? n + l.qty : n), 0);
-
-// maxQtyAt: số ly tối đa dòng `index` được có mà tổng các dòng giống hệt vẫn ≤ 20.
+// maxQtyAt: số món tối đa dòng `index` được có mà tổng cả giỏ vẫn ≤ 50.
 export function maxQtyAt(state: CartState, index: number): number {
   const line = state[index];
-  return line ? Math.max(1, MAX_QTY - othersQty(state, line, index)) : MAX_QTY;
+  return Math.max(1, MAX_ITEMS_PER_ORDER - cartCount(state) + (line?.qty ?? 0));
 }
 
 // lineFor: dòng giỏ cho một lần bấm + trên dòng loại, với độ ngọt và đá mặc định.
@@ -66,7 +63,7 @@ export function lineFor(product: MenuProduct, variant: MenuVariant, qty = 1): Ca
   };
 }
 
-// withOptions: đổi ngọt/đá của dòng `index`; trùng hẳn một dòng khác thì gộp vào dòng đó (tối đa 20 ly).
+// withOptions: đổi ngọt/đá của dòng `index`; trùng hẳn một dòng khác thì gộp vào dòng đó (tổng giỏ không đổi).
 // Trả kèm vị trí của dòng còn lại sau khi gộp để giỏ đưa focus về đúng chỗ.
 export function withOptions(
   state: CartState,
@@ -81,24 +78,30 @@ export function withOptions(
   if (into === -1) return { state: state.map((l, j) => (j === index ? changed : l)), index };
   const rest = state.filter((_, j) => j !== index);
   const at = into > index ? into - 1 : into;
-  const cap = maxQtyAt(rest, at);
-  return { state: rest.map((l, j) => (j === at ? { ...l, qty: Math.min(cap, l.qty + line.qty) } : l)), index: at };
+  return { state: rest.map((l, j) => (j === at ? { ...l, qty: l.qty + line.qty } : l)), index: at };
 }
 
-// Gộp dòng cùng (món, loại, ngọt, đá) giống API; số ly tối đa 20 mỗi dòng sau khi gộp.
-// Riêng "Tách 1 ly" được để hai dòng giống nhau cho tới khi khách đổi tuỳ chọn của bản tách.
+// Gộp dòng cùng (món, loại, ngọt, đá) giống API; tổng cả giỏ tối đa 50 món.
+// Riêng "Tách 1 món" được để hai dòng giống nhau cho tới khi khách đổi tuỳ chọn của bản tách.
 export function cartReducer(state: CartState, action: CartAction): CartState {
   switch (action.type) {
     case "add": {
+      const room = MAX_ITEMS_PER_ORDER - cartCount(state);
+      if (room <= 0) return state;
+      const add = Math.min(room, atLeastOne(action.line.qty));
       const i = state.findIndex((l) => sameKey(l, action.line));
-      if (i === -1) return [...state, { ...action.line, qty: clamp(action.line.qty) }];
-      const qty = Math.min(maxQtyAt(state, i), state[i].qty + Math.max(1, Math.floor(action.line.qty)));
-      return qty === state[i].qty ? state : state.map((l, j) => (j === i ? { ...l, qty } : l));
+      if (i === -1) return [...state, { ...action.line, qty: add }];
+      return state.map((l, j) => (j === i ? { ...l, qty: l.qty + add } : l));
     }
-    case "setQty":
+    case "setQty": {
+      // Chỉ kẹp khi tăng, và không kẹp xuống dưới số đang có: giỏ cũ khôi phục quá 50 món vẫn bớt từng món một.
+      const next = atLeastOne(action.qty);
       return state.map((l, j) =>
-        j === action.index ? { ...l, qty: Math.min(maxQtyAt(state, action.index), clamp(action.qty)) } : l,
+        j === action.index
+          ? { ...l, qty: next > l.qty ? Math.max(l.qty, Math.min(maxQtyAt(state, j), next)) : next }
+          : l,
       );
+    }
     case "remove":
       return state.filter((_, j) => j !== action.index);
     case "setOptions":
@@ -138,14 +141,19 @@ export function cartCount(state: CartState): number {
   return state.reduce((sum, l) => sum + l.qty, 0);
 }
 
-// qtyOf: tổng số ly của một loại, cộng mọi dòng khác ngọt/đá; số hiện trên nút +/− của dòng loại.
-export function qtyOf(state: CartState, productId: string, temperature: Temperature): number {
+// qtyOf: tổng số món của một loại, cộng mọi dòng khác ngọt/đá; số hiện trên nút +/− của dòng loại.
+export function qtyOf(state: CartState, productId: string, temperature: VariantKey): number {
   return state.reduce((n, l) => (sameVariant(l, { productId, temperature }) ? n + l.qty : n), 0);
 }
 
-// canAdd: bấm + có làm tăng giỏ không (các dòng mặc định của loại đó cộng lại chưa đủ 20 ly).
-export function canAdd(state: CartState, line: CartLine): boolean {
-  return othersQty(state, line, -1) < MAX_QTY;
+// canAdd: giỏ còn chỗ cho thêm một món (chưa đủ 50 món).
+export function canAdd(state: CartState): boolean {
+  return cartCount(state) < MAX_ITEMS_PER_ORDER;
+}
+
+// orderVerb: chữ trên nút đặt; giỏ có đồ ăn thì "Đặt món", chỉ đồ uống thì "Đặt nước".
+export function orderVerb(state: CartState): string {
+  return state.some((l) => l.temperature === "none") ? "Đặt món" : "Đặt nước";
 }
 
 const findVariant = (products: MenuProduct[], r: VariantRef) => {
@@ -165,7 +173,7 @@ export function unavailableVariants(state: CartState, products: MenuProduct[]): 
 
 // refreshPrices: giá, tên, ml theo menu mới nhất; số tiền server trả về sau khi đặt mới là chân lý.
 // Tuỳ chọn ngọt/đá theo món hiện tại (người bán vừa tắt đá của loại thì dòng bỏ đá), để API không từ chối đơn.
-// Dòng vì thế trùng hẳn một dòng khác thì gộp vào dòng đó (tối đa 20 ly), như khi khách tự đổi tuỳ chọn.
+// Dòng vì thế trùng hẳn một dòng khác thì gộp vào dòng đó (tổng giỏ không đổi), như khi khách tự đổi tuỳ chọn.
 export function refreshPrices(state: CartState, products: MenuProduct[]): CartState {
   let changed = false;
   const optionsChanged: boolean[] = [];
@@ -193,13 +201,13 @@ export function refreshPrices(state: CartState, products: MenuProduct[]): CartSt
   next.forEach((l, i) => {
     const into = optionsChanged[i] ? out.findIndex((o) => sameKey(o, l)) : -1;
     if (into === -1) out.push(l);
-    else out[into] = { ...out[into], qty: Math.min(maxQtyAt(out, into), out[into].qty + l.qty) };
+    else out[into] = { ...out[into], qty: out[into].qty + l.qty };
   });
   return out;
 }
 
 // restoreCart: giỏ đọc lại từ sessionStorage. Dòng thiếu loại (lưu bởi bản trước khi món có loại) bị bỏ,
-// vì không biết khách đã chọn lạnh hay nóng.
+// vì không biết khách đã chọn lạnh hay nóng. Giỏ cũ quá 50 món giữ nguyên; API báo khi đặt và nút + bị khoá.
 export function restoreCart(raw: unknown): CartState {
   if (!Array.isArray(raw)) return [];
   return raw.filter(
@@ -207,13 +215,15 @@ export function restoreCart(raw: unknown): CartState {
       typeof l === "object" &&
       l !== null &&
       typeof (l as CartLine).productId === "string" &&
-      ((l as CartLine).temperature === "cold" || (l as CartLine).temperature === "hot") &&
+      isVariantKey((l as CartLine).temperature) &&
       typeof (l as CartLine).unitPrice === "number" &&
       typeof (l as CartLine).qty === "number",
   ).map((l) => ({ ...l, volumeMl: l.volumeMl ?? null, sweet: l.sweet ?? null, ice: l.ice ?? null }));
 }
 
-// lineBadge: "Lạnh · 500ml" của một dòng giỏ.
+const isVariantKey = (t: unknown): t is VariantKey => t === "cold" || t === "hot" || t === "none";
+
+// lineBadge: "Lạnh · 500ml" của một dòng giỏ; dòng đồ ăn là chuỗi rỗng.
 export const lineBadge = (l: Pick<CartLine, "temperature" | "volumeMl">) => badgeText(l.temperature, l.volumeMl);
 
 export const SWEET_LABEL: Record<Sweet, string> = { less: "Ít ngọt", medium: "Vừa", sweet: "Ngọt" };
@@ -240,7 +250,7 @@ export function rejectedVariants(details: Record<string, unknown> | undefined, c
   if (Array.isArray(items) && items.length > 0) {
     for (const it of items as { product_id?: unknown; temperature?: unknown }[]) {
       if (typeof it?.product_id !== "string") continue;
-      if (it.temperature === "cold" || it.temperature === "hot") push({ productId: it.product_id, temperature: it.temperature });
+      if (isVariantKey(it.temperature)) push({ productId: it.product_id, temperature: it.temperature });
       else wholeProduct(it.product_id);
     }
     return out;

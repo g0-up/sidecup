@@ -3,12 +3,20 @@ import { ArrowLeft, Copy } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { toast } from "sonner";
-import { byProductOrder, listProducts, productsKey, TEMPERATURES, variantOf, type Product } from "@/features/admin-products/api";
+import {
+  byProductOrder,
+  listProducts,
+  productsKey,
+  TEMPERATURES,
+  variantKeysOf,
+  variantOf,
+  type Product,
+} from "@/features/admin-products/api";
 import { FieldError, FormField } from "@/features/admin-products/form-field";
 import { errorMessage, isApiError } from "@/shared/api/errors";
 import { useDocumentHead } from "@/shared/hooks/use-document-head";
 import { formatVND } from "@/shared/lib/money";
-import { TEMP_COLOR, TEMP_ICON, TEMP_TEXT, type Temperature } from "@/shared/lib/product-badge";
+import { isTemperature, TEMP_COLOR, TEMP_ICON, TEMP_TEXT, type VariantKey } from "@/shared/lib/product-badge";
 import { cn } from "@/shared/lib/utils";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
@@ -32,9 +40,12 @@ import { MenuNameDialog } from "../components/menu-name-dialog";
 const PRICE_ERROR = "Giá phải từ 0 đến 10.000.000";
 
 // Mỗi món: có trong menu không, và giá menu đang nhập cho từng loại ("" = dùng giá ở Bảng giá).
-type Row = Record<Temperature, string> & { in: boolean };
-const EMPTY_ROW: Row = { in: false, cold: "", hot: "" };
-const PRICE_FIELD = { cold: "cold_price", hot: "hot_price" } as const satisfies Record<Temperature, keyof MenuItemInput>;
+type Row = Record<VariantKey, string> & { in: boolean };
+const EMPTY_ROW: Row = { in: false, cold: "", hot: "", none: "" };
+const PRICE_FIELD = { cold: "cold_price", hot: "hot_price", none: "price" } as const satisfies Record<
+  VariantKey,
+  keyof MenuItemInput
+>;
 
 export function Component() {
   const { id = "" } = useParams();
@@ -81,7 +92,7 @@ function initialRows(menu: MenuDetail, products: Product[]): Record<string, Row>
   return Object.fromEntries(
     products.map((p) => {
       const item = items.get(p.id);
-      return [p.id, { in: !!item, cold: text(item?.cold_price), hot: text(item?.hot_price) }];
+      return [p.id, { in: !!item, cold: text(item?.cold_price), hot: text(item?.hot_price), none: text(item?.price) }];
     }),
   );
 }
@@ -137,8 +148,8 @@ function MenuEditor({ menu, products }: { menu: MenuDetail; products: Product[] 
     for (const p of catalog) {
       const row = rows[p.id];
       if (!row?.in) continue;
-      const item: MenuItemInput = { product_id: p.id, cold_price: null, hot_price: null };
-      for (const t of TEMPERATURES) {
+      const item: MenuItemInput = { product_id: p.id, cold_price: null, hot_price: null, price: null };
+      for (const t of variantKeysOf(p)) {
         // Loại món không có thì không gửi giá riêng.
         if (!variantOf(p, t)) continue;
         const price = parsePrice(row[t]);
@@ -218,7 +229,9 @@ function MenuEditor({ menu, products }: { menu: MenuDetail; products: Product[] 
             <h2 className="font-medium">
               Món trong menu <span className="text-muted-foreground tabular-nums">({count})</span>
             </h2>
-            <p className="text-sm text-muted-foreground">Để trống giá menu thì bán theo giá ở Bảng giá; đổi giá đó ở trang Bảng giá.</p>
+            <p className="text-sm text-muted-foreground">
+              Để trống giá menu thì bán theo giá ở Bảng giá; đổi giá đó ở trang Bảng giá.
+            </p>
           </div>
           {catalog.length === 0 ? (
             <p className="text-muted-foreground">
@@ -246,6 +259,7 @@ function MenuEditor({ menu, products }: { menu: MenuDetail; products: Product[] 
                   {catalog.map((p) => {
                     const row = rows[p.id] ?? EMPTY_ROW;
                     const none = p.variants.length === 0;
+                    const food = p.kind === "food";
                     return (
                       // Dưới sm: ô tích + tên cả hàng, rồi giá lạnh | giá nóng.
                       <TableRow key={p.id} className={cn("max-sm:grid-cols-2", !row.in && "text-muted-foreground")}>
@@ -262,19 +276,21 @@ function MenuEditor({ menu, products }: { menu: MenuDetail; products: Product[] 
                             </Label>
                             {none && (
                               <span id={`badge-${p.id}`} className="text-sm text-muted-foreground">
-                                Chưa có loại
+                                {food ? "Chưa có giá" : "Chưa có loại"}
                               </span>
                             )}
                           </div>
                         </TableCell>
                         {!none &&
-                          TEMPERATURES.map((t) => {
+                          variantKeysOf(p).map((t) => {
                             const v = variantOf(p, t);
-                            const word = TEMP_TEXT[t].toLowerCase();
+                            const temp = isTemperature(t) ? t : null;
+                            const word = temp ? TEMP_TEXT[temp].toLowerCase() : null;
                             if (!v) {
+                              // Đồ ăn chưa có giá đã có dòng "Chưa có giá" (none), nên ở đây chỉ còn đồ uống.
                               return (
                                 <TableCell key={t} className="text-sm text-muted-foreground">
-                                  <span aria-hidden="true">{TEMP_ICON[t]} </span>
+                                  {temp && <span aria-hidden="true">{TEMP_ICON[temp]} </span>}
                                   Chưa có loại {word}
                                 </TableCell>
                               );
@@ -283,15 +299,26 @@ function MenuEditor({ menu, products }: { menu: MenuDetail; products: Product[] 
                             const baseId = `${id}-base`;
                             const err = rowErrors[`${p.id}:${t}`];
                             return (
-                              <TableCell key={t}>
-                                <Label htmlFor={id} className={cn("mb-1 sm:sr-only", TEMP_COLOR[t])}>
-                                  <span aria-hidden="true">
-                                    {TEMP_ICON[t]} {TEMP_TEXT[t]}
-                                  </span>
-                                  <span className="sr-only">
-                                    Giá menu {p.name} {word}
-                                  </span>
-                                </Label>
+                              // Đồ ăn có một ô "Giá riêng" chiếm chỗ cả hai cột lạnh/nóng, nhãn luôn hiện.
+                              <TableCell
+                                key={t}
+                                colSpan={temp ? undefined : 2}
+                                className={cn(!temp && "max-sm:col-span-2")}
+                              >
+                                {temp ? (
+                                  <Label htmlFor={id} className={cn("mb-1 sm:sr-only", TEMP_COLOR[temp])}>
+                                    <span aria-hidden="true">
+                                      {TEMP_ICON[temp]} {TEMP_TEXT[temp]}
+                                    </span>
+                                    <span className="sr-only">
+                                      Giá menu {p.name} {word}
+                                    </span>
+                                  </Label>
+                                ) : (
+                                  <Label htmlFor={id} className="mb-1">
+                                    Giá riêng<span className="sr-only"> {p.name}</span>
+                                  </Label>
+                                )}
                                 <Input
                                   id={id}
                                   type="text"

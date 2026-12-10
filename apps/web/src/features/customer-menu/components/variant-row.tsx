@@ -1,21 +1,22 @@
 import { Minus, Plus } from "lucide-react";
 import { useRef } from "react";
 import { formatVND } from "@/shared/lib/money";
-import { TEMP_ICON, TEMP_TEXT, type Temperature } from "@/shared/lib/product-badge";
+import { isTemperature, TEMP_ICON, TEMP_TEXT, type VariantKey } from "@/shared/lib/product-badge";
 import { cn } from "@/shared/lib/utils";
 import type { MenuVariant } from "../api";
 
 interface Props {
   name: string;
   variant: MenuVariant;
-  // Tổng số ly loại này trong giỏ, cộng mọi dòng khác ngọt/đá.
+  // Tổng số món loại này trong giỏ, cộng mọi dòng khác ngọt/đá.
   qty: number;
   canAdd: boolean;
   onAdd: () => void;
   onRemove: () => void;
 }
 
-const TONE: Record<Temperature, { row: string; text: string; plus: string; minus: string }> = {
+// Đồ ăn ("none") không có loại lạnh/nóng: tông trung tính theo màu chính của trang.
+const TONE: Record<VariantKey, { row: string; text: string; plus: string; minus: string }> = {
   cold: {
     row: "bg-temp-cold-bg",
     text: "text-temp-cold",
@@ -28,24 +29,36 @@ const TONE: Record<Temperature, { row: string; text: string; plus: string; minus
     plus: "bg-temp-hot text-white",
     minus: "border-temp-hot text-temp-hot",
   },
+  none: {
+    row: "bg-secondary",
+    text: "text-primary",
+    plus: "bg-primary text-primary-foreground",
+    minus: "border-primary text-primary",
+  },
 };
 
 // VariantRow: một dòng "❄️ Lạnh / 500ml  25.000đ  − 1 +" trên thẻ món, nền theo loại; dung tích xuống dòng dưới
 // để nhãn không gãy giữa chừng cạnh ảnh 96px trên máy 360px.
+// Đồ ăn chỉ có giá bên trái, nút +/− bên phải, không biểu tượng hay nhãn loại.
 // Loại hết vẫn hiện để khách biết quán có bán, nhưng gạch chữ, ghi "Hết" và không có nút thêm.
 export function VariantRow({ name, variant: v, qty, canAdd, onAdd, onRemove }: Props) {
   const t = v.temperature;
   const tone = TONE[t];
-  const kind = TEMP_TEXT[t].toLowerCase();
+  const temp = isTemperature(t) ? t : null;
+  // Nhãn đọc màn hình: "Thêm 1 Cà phê sữa lạnh", đồ ăn chỉ "Thêm 1 Bánh mì".
+  const who = temp ? `${name} ${TEMP_TEXT[temp].toLowerCase()}` : name;
   const plusRef = useRef<HTMLButtonElement>(null);
-  const label = (
+  const price = <span className="text-[15px] font-bold tabular-nums">{formatVND(v.price)}</span>;
+  const label = temp ? (
     <span className="flex min-w-0 flex-1 flex-col text-sm leading-tight font-semibold whitespace-nowrap">
       <span>
-        <span aria-hidden="true">{TEMP_ICON[t]} </span>
-        {TEMP_TEXT[t]}
+        <span aria-hidden="true">{TEMP_ICON[temp]} </span>
+        {TEMP_TEXT[temp]}
       </span>
       {v.volume_ml ? <span className="text-[13px] font-medium">{v.volume_ml}ml</span> : null}
     </span>
+  ) : (
+    <span className="flex min-w-0 flex-1">{price}</span>
   );
 
   if (!v.available) {
@@ -60,15 +73,15 @@ export function VariantRow({ name, variant: v, qty, canAdd, onAdd, onRemove }: P
   return (
     <div className={cn("mt-2 flex min-h-13 items-center gap-1.5 rounded-lg py-0.5 pr-1 pl-2.5", tone.row, tone.text)}>
       {label}
-      <span className="text-[15px] font-bold tabular-nums">{formatVND(v.price)}</span>
+      {temp && price}
       <span className="inline-flex items-center">
         {qty > 0 && (
           <>
             <button
               type="button"
-              aria-label={`Bớt 1 ${name} ${kind}`}
+              aria-label={`Bớt 1 ${who}`}
               onClick={() => {
-                // Ly cuối: nút − sắp biến mất, đưa focus sang nút + cùng dòng thay vì rơi về đầu trang.
+                // Món cuối: nút − sắp biến mất, đưa focus sang nút + cùng dòng thay vì rơi về đầu trang.
                 if (qty === 1) plusRef.current?.focus();
                 onRemove();
               }}
@@ -87,7 +100,7 @@ export function VariantRow({ name, variant: v, qty, canAdd, onAdd, onRemove }: P
         <button
           ref={plusRef}
           type="button"
-          aria-label={`Thêm 1 ${name} ${kind}`}
+          aria-label={`Thêm 1 ${who}`}
           disabled={!canAdd}
           onClick={onAdd}
           className={cn(

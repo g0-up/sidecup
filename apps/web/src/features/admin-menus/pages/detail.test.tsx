@@ -58,9 +58,9 @@ describe("Trang sửa menu", () => {
     expect(sent[0].name).toBe("Menu chung");
     expect(sent[0].items).toEqual(
       expect.arrayContaining([
-        { product_id: "p-cfsd", cold_price: 20000, hot_price: null },
-        { product_id: "p-cacao", cold_price: null, hot_price: 28000 },
-        { product_id: "p-nuoc", cold_price: null, hot_price: null },
+        { product_id: "p-cfsd", cold_price: 20000, hot_price: null, price: null },
+        { product_id: "p-cacao", cold_price: null, hot_price: 28000, price: null },
+        { product_id: "p-nuoc", cold_price: null, hot_price: null, price: null },
       ]),
     );
     expect(sent[0].items.map((i) => i.product_id)).not.toContain("p-bacxiu");
@@ -69,7 +69,17 @@ describe("Trang sửa menu", () => {
   it("món chưa có loại ghi Chưa có loại, không có ô giá nhưng vẫn tích được", async () => {
     const sent = capturePut();
     const { products } = (await (await fetch("/api/seller/products")).json()) as { products: object[] };
-    const bare = { id: "p-moi", name: "Trà tắc", image_url: null, has_sweet: true, sort: 100, menu_ids: [], category_ids: [], variants: [] };
+    const bare = {
+      id: "p-moi",
+      name: "Trà tắc",
+      kind: "drink",
+      image_url: null,
+      has_sweet: true,
+      sort: 100,
+      menu_ids: [],
+      category_ids: [],
+      variants: [],
+    };
     server.use(http.get("/api/seller/products", () => HttpResponse.json({ products: [...products, bare] })));
     renderDetail();
 
@@ -81,7 +91,21 @@ describe("Trang sửa menu", () => {
     await userEvent.click(screen.getByRole("button", { name: "Lưu menu" }));
 
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0].items).toContainEqual({ product_id: "p-moi", cold_price: null, hot_price: null });
+    expect(sent[0].items).toContainEqual({ product_id: "p-moi", cold_price: null, hot_price: null, price: null });
+  });
+
+  it("đồ ăn có một ô Giá riêng, gửi qua trường price", async () => {
+    const sent = capturePut();
+    renderDetail();
+
+    const food = await screen.findByRole("textbox", { name: "Giá riêng Bánh mì" });
+    expect(food).toHaveAttribute("placeholder", "30000");
+    expect(screen.queryByRole("textbox", { name: /Giá menu Bánh mì/ })).not.toBeInTheDocument();
+    await userEvent.type(food, "28000");
+    await userEvent.click(screen.getByRole("button", { name: "Lưu menu" }));
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0].items).toContainEqual({ product_id: "p-banhmi", cold_price: null, hot_price: null, price: 28000 });
   });
 
   it("món của menu chưa có trong danh mục đã tải thì lưu vẫn giữ, không bỏ ngầm", async () => {

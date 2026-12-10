@@ -64,9 +64,12 @@ export function OrderCard({ order, clock, unseen, onSeen, linkToDetail = true }:
 
       <ul className="space-y-1">
         {order.items.map((it, i) => (
-          <li key={i}>
-            <span className="font-semibold">{it.qty} ×</span> {it.name}
-            {itemOptions(it) && <span className="text-sm text-muted-foreground"> — {itemOptions(it)}</span>}
+          <li key={i} className="flex items-baseline justify-between gap-3">
+            <span className="min-w-0">
+              <span className="font-semibold">{it.qty} ×</span> {it.name}
+              {itemOptions(it) && <span className="text-sm text-muted-foreground"> — {itemOptions(it)}</span>}
+            </span>
+            <span className="shrink-0 tabular-nums">{formatVND(it.line_total)}</span>
           </li>
         ))}
       </ul>

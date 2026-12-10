@@ -1,18 +1,20 @@
-import type { Temperature } from "@/shared/lib/product-badge";
-import { TEMPERATURES, variantOf, type Product } from "../api";
+import type { VariantKey } from "@/shared/lib/product-badge";
+import { cn } from "@/shared/lib/utils";
+import { variantKeysOf, variantOf, type Product } from "../api";
 import { VariantCell } from "./variant-cell";
 
 interface Props {
   product: Product;
-  // Món vừa tạo: focus vào ô lạnh.
-  focusCold?: boolean;
+  // Món vừa tạo: focus vào ô đầu tiên (ô lạnh, hoặc ô giá của đồ ăn).
+  focusFirst?: boolean;
   onDetail: () => void;
-  onEditCell: (temperature: Temperature) => void;
-  onToggle: (temperature: Temperature, available: boolean) => void;
+  onEditCell: (temperature: VariantKey) => void;
+  onToggle: (temperature: VariantKey, available: boolean) => void;
 }
 
-// Một món trên bảng giá: tên, "Chi tiết ›" và hai ô ❄️/🔥 cạnh nhau.
-export function PriceRow({ product, focusCold, onDetail, onEditCell, onToggle }: Props) {
+// Một món trên bảng giá: tên, "Chi tiết ›" và hai ô ❄️/🔥 cạnh nhau; đồ ăn một ô giá chiếm cả hàng.
+export function PriceRow({ product, focusFirst, onDetail, onEditCell, onToggle }: Props) {
+  const keys = variantKeysOf(product);
   return (
     <li className="border-b px-4 pt-2.5 pb-3 last:border-b-0">
       <div className="flex items-center justify-between gap-2">
@@ -26,21 +28,23 @@ export function PriceRow({ product, focusCold, onDetail, onEditCell, onToggle }:
           Chi tiết ›
         </button>
       </div>
-      <div className="mt-1.5 grid grid-cols-2 gap-2">
-        {TEMPERATURES.map((t) => (
+      <div className={cn("mt-1.5 grid gap-2", keys.length > 1 && "grid-cols-2")}>
+        {keys.map((t, i) => (
           <VariantCell
             key={t}
             productName={product.name}
             temperature={t}
             variant={variantOf(product, t)}
-            autoFocus={focusCold && t === "cold"}
+            autoFocus={focusFirst && i === 0}
             onEdit={() => onEditCell(t)}
             onToggle={(available) => onToggle(t, available)}
           />
         ))}
       </div>
       {product.variants.length === 0 && (
-        <p className="mt-1.5 text-sm text-muted-foreground">Chưa có loại nào nên khách chưa thấy món này.</p>
+        <p className="mt-1.5 text-sm text-muted-foreground">
+          {product.kind === "food" ? "Chưa có giá nên khách chưa thấy món này." : "Chưa có loại nào nên khách chưa thấy món này."}
+        </p>
       )}
     </li>
   );

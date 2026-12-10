@@ -1,13 +1,14 @@
 import { request, requestWithStatus } from "@/shared/api/http";
-import type { Temperature } from "@/shared/lib/product-badge";
+import type { VariantKey } from "@/shared/lib/product-badge";
 
 export type Sweet = "less" | "medium" | "sweet";
 export type Ice = "none" | "less" | "normal";
 export type OrderingReason = "paused" | "closed" | "inactive";
 
-// Một loại của món (lạnh hoặc nóng); giá đã tính theo menu của quán. Thứ tự: lạnh trước, nóng sau.
+// Một loại của món (lạnh, nóng, hoặc "none" của đồ ăn: không ml, không đá); giá đã tính theo menu của quán.
+// Thứ tự: lạnh, nóng, "none".
 export interface MenuVariant {
-  temperature: Temperature;
+  temperature: VariantKey;
   volume_ml: number | null;
   price: number;
   available: boolean;
@@ -63,8 +64,8 @@ export interface MenuUpdate {
 
 export interface CreateOrderLine {
   product_id: string;
-  // Luôn gửi: món có cả lạnh và nóng thì API bắt buộc chọn loại.
-  temperature: Temperature;
+  // Luôn gửi: món có cả lạnh và nóng thì API bắt buộc chọn loại; đồ ăn gửi "none".
+  temperature: VariantKey;
   qty: number;
   sweet?: Sweet;
   ice?: Ice;

@@ -15,7 +15,7 @@ interface Props extends CardActions {
   showThumb: boolean;
 }
 
-// ProductCard: tên, ảnh và mỗi loại một dòng có nút +/− theo thứ tự lạnh rồi nóng.
+// ProductCard: tên, ảnh và mỗi loại một dòng có nút +/− theo thứ tự lạnh rồi nóng; đồ ăn có một dòng giá.
 export function ProductCard({ product: p, showThumb, ...actions }: Props) {
   // Hết mọi loại: chữ xám đủ tương phản thay cho mờ cả thẻ (opacity làm chữ tụt dưới 4.5:1).
   const soldOut = p.variants.every((v) => !v.available);

@@ -5,7 +5,14 @@ import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 import { errorMessage } from "@/shared/api/errors";
-import { TEMP_COLOR, TEMP_ICON, TEMP_TEXT, type Temperature } from "@/shared/lib/product-badge";
+import {
+  isTemperature,
+  TEMP_COLOR,
+  TEMP_ICON,
+  TEMP_TEXT,
+  type Temperature,
+  type VariantKey,
+} from "@/shared/lib/product-badge";
 import { BottomSheet } from "@/shared/ui/bottom-sheet";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
@@ -19,8 +26,14 @@ const VOLUME_ERROR = "Dung tích từ 1 đến 5000 ml";
 // Dung tích gợi ý cho loại mới: ly lạnh 500 ml, ly nóng 360 ml.
 const DEFAULT_ML: Record<Temperature, number> = { cold: 500, hot: 360 };
 
+// volume_ml chỉ có ô nhập ở đồ uống; giá của đồ ăn để trống trường này.
 const schema = z.object({
-  volume_ml: z.number({ error: VOLUME_ERROR }).int(VOLUME_ERROR).min(1, VOLUME_ERROR).max(5000, VOLUME_ERROR),
+  volume_ml: z
+    .number({ error: VOLUME_ERROR })
+    .int(VOLUME_ERROR)
+    .min(1, VOLUME_ERROR)
+    .max(5000, VOLUME_ERROR)
+    .optional(),
   price: z
     .number({ error: "Nhập giá bằng số" })
     .int("Giá là số nguyên (đồng)")
@@ -33,11 +46,12 @@ const FIELDS = ["volume_ml", "price", "has_ice"] as const;
 
 interface Props {
   // null: đóng.
-  target: { product: Product; temperature: Temperature } | null;
+  target: { product: Product; temperature: VariantKey } | null;
   onClose: () => void;
 }
 
-// Sheet sửa một ô của bảng giá: dung tích, giá, đá (chỉ loại lạnh); loại đã có thì bỏ được, có bước xác nhận.
+// Sheet sửa một ô của bảng giá: dung tích, giá, đá (chỉ loại lạnh); đồ ăn chỉ có giá.
+// Loại đã có thì bỏ được, có bước xác nhận.
 export function VariantSheet({ target, onClose }: Props) {
   const t = target?.temperature;
   return (
@@ -45,7 +59,9 @@ export function VariantSheet({ target, onClose }: Props) {
       open={target !== null}
       onOpenChange={(open) => !open && onClose()}
       title={
-        target && t ? (
+        !target ? null : !isTemperature(t) ? (
+          `Giá ${target.product.name}`
+        ) : (
           <>
             {target.product.name} ·{" "}
             <span className={TEMP_COLOR[t]}>
@@ -53,7 +69,7 @@ export function VariantSheet({ target, onClose }: Props) {
               {TEMP_TEXT[t]}
             </span>
           </>
-        ) : null
+        )
       }
     >
       {target && <VariantForm key={`${target.product.id}:${target.temperature}`} {...target} onDone={onClose} />}
@@ -61,10 +77,19 @@ export function VariantSheet({ target, onClose }: Props) {
   );
 }
 
-function VariantForm({ product, temperature: t, onDone }: { product: Product; temperature: Temperature; onDone: () => void }) {
+function VariantForm({
+  product,
+  temperature: t,
+  onDone,
+}: {
+  product: Product;
+  temperature: VariantKey;
+  onDone: () => void;
+}) {
   const qc = useQueryClient();
   const existing = variantOf(product, t);
-  const word = TEMP_TEXT[t].toLowerCase();
+  const temp: Temperature | null = isTemperature(t) ? t : null;
+  const word = temp ? TEMP_TEXT[temp].toLowerCase() : null;
   const cold = t === "cold";
   const [confirming, setConfirming] = useState(false);
   const keepRef = useRef<HTMLButtonElement>(null);
@@ -77,7 +102,7 @@ function VariantForm({ product, temperature: t, onDone }: { product: Product; te
   } = useForm<Values>({
     resolver: zodResolver(schema),
     defaultValues: {
-      volume_ml: existing?.volume_ml ?? DEFAULT_ML[t],
+      volume_ml: temp ? (existing?.volume_ml ?? DEFAULT_ML[temp]) : undefined,
       // Loại mới để trống ô giá (NaN hiện ô trống, bấm Thêm thì báo "Nhập giá bằng số").
       price: existing?.price ?? Number.NaN,
       has_ice: existing ? existing.has_ice : cold,
@@ -89,10 +114,11 @@ function VariantForm({ product, temperature: t, onDone }: { product: Product; te
   }, [confirming]);
 
   const save = useMutation({
-    mutationFn: (v: Values) => putVariant(product.id, t, { ...v, has_ice: cold && v.has_ice }),
+    mutationFn: (v: Values) =>
+      putVariant(product.id, t, temp ? { ...v, has_ice: cold && v.has_ice } : { price: v.price }),
     onSuccess: (saved) => {
       cacheProduct(qc, saved);
-      toast.success(`Đã lưu ${saved.name} · ${word}`);
+      toast.success(word ? `Đã lưu ${saved.name} · ${word}` : `Đã lưu giá ${saved.name}`);
       onDone();
     },
     onError: (err) => applyServerErrors(err, setError, FIELDS),
@@ -104,7 +130,7 @@ function VariantForm({ product, temperature: t, onDone }: { product: Product; te
       cacheProduct(qc, saved);
       // Giá menu riêng của loại này bị xoá theo.
       void qc.invalidateQueries({ queryKey: ["seller", "menus"] });
-      toast.success(`Đã bỏ loại ${word} của ${saved.name}`);
+      toast.success(word ? `Đã bỏ loại ${word} của ${saved.name}` : `Đã bỏ giá của ${saved.name}`);
       onDone();
     },
     onError: (err) => {
@@ -117,20 +143,22 @@ function VariantForm({ product, temperature: t, onDone }: { product: Product; te
 
   return (
     <form onSubmit={handleSubmit((v) => save.mutate(v))} noValidate className="space-y-4 px-4">
-      <div className="grid grid-cols-2 gap-3">
-        <FormField id="variant-ml" label="Dung tích (ml)" error={errors.volume_ml?.message}>
-          <Input
-            id="variant-ml"
-            type="number"
-            inputMode="numeric"
-            min={1}
-            max={5000}
-            className="h-11"
-            aria-invalid={!!errors.volume_ml}
-            aria-describedby={errors.volume_ml ? "variant-ml-error" : undefined}
-            {...register("volume_ml", { valueAsNumber: true })}
-          />
-        </FormField>
+      <div className={temp ? "grid grid-cols-2 gap-3" : "grid gap-3"}>
+        {temp && (
+          <FormField id="variant-ml" label="Dung tích (ml)" error={errors.volume_ml?.message}>
+            <Input
+              id="variant-ml"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={5000}
+              className="h-11"
+              aria-invalid={!!errors.volume_ml}
+              aria-describedby={errors.volume_ml ? "variant-ml-error" : undefined}
+              {...register("volume_ml", { valueAsNumber: true })}
+            />
+          </FormField>
+        )}
         <FormField id="variant-price" label="Giá (đồng)" error={errors.price?.message}>
           <Input
             id="variant-price"
@@ -158,19 +186,29 @@ function VariantForm({ product, temperature: t, onDone }: { product: Product; te
             </div>
           )}
         />
-      ) : (
+      ) : temp ? (
         <p className="text-sm text-muted-foreground">Món nóng không có đá.</p>
-      )}
+      ) : null}
 
       {confirming ? (
         <div className="space-y-3" role="group" aria-labelledby="variant-remove-question">
           <p id="variant-remove-question" className="font-medium">
-            Bỏ loại {word} khỏi món?
+            {word ? `Bỏ loại ${word} khỏi món?` : "Bỏ giá của món?"}
           </p>
-          <p className="text-sm text-muted-foreground">Khách sẽ không thấy loại này nữa; giá menu riêng của loại này cũng bị xoá.</p>
+          <p className="text-sm text-muted-foreground">
+            {word
+              ? "Khách sẽ không thấy loại này nữa; giá menu riêng của loại này cũng bị xoá."
+              : "Khách sẽ không thấy món này nữa; giá menu riêng của món cũng bị xoá."}
+          </p>
           <div className="grid gap-2">
-            <Button type="button" variant="destructive" className="h-11" disabled={busy} onClick={() => remove.mutate()}>
-              {remove.isPending ? "Đang bỏ…" : "Bỏ loại"}
+            <Button
+              type="button"
+              variant="destructive"
+              className="h-11"
+              disabled={busy}
+              onClick={() => remove.mutate()}
+            >
+              {remove.isPending ? "Đang bỏ…" : word ? "Bỏ loại" : "Bỏ giá"}
             </Button>
             <Button ref={keepRef} type="button" variant="outline" className="h-11" onClick={() => setConfirming(false)}>
               Giữ lại
@@ -190,7 +228,7 @@ function VariantForm({ product, temperature: t, onDone }: { product: Product; te
               disabled={busy}
               onClick={() => setConfirming(true)}
             >
-              Bỏ loại {word}
+              {word ? `Bỏ loại ${word}` : "Bỏ giá"}
             </Button>
           )}
         </div>

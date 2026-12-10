@@ -4,7 +4,7 @@ import { categoriesKey, listCategories } from "@/features/admin-categories/api";
 import { listMenus, menusKey } from "@/features/admin-menus/api";
 import { errorMessage } from "@/shared/api/errors";
 import { useDocumentHead } from "@/shared/hooks/use-document-head";
-import type { Temperature } from "@/shared/lib/product-badge";
+import type { VariantKey } from "@/shared/lib/product-badge";
 import { Button } from "@/shared/ui/button";
 import { byProductOrder, listProducts, productsKey, type Product } from "./api";
 import { NewProductRow } from "./components/new-product-row";
@@ -26,7 +26,7 @@ export function Component() {
   const toggle = useVariantAvailability();
   useDocumentHead({ title: "Bảng giá — Gọi nước" });
   // Mở theo id để sheet và form luôn đọc món mới nhất trong cache (sau khi bật/tắt, lưu ô…).
-  const [cell, setCell] = useState<{ id: string; temperature: Temperature } | null>(null);
+  const [cell, setCell] = useState<{ id: string; temperature: VariantKey } | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [createdId, setCreatedId] = useState<string | null>(null);
 
@@ -47,7 +47,7 @@ export function Component() {
   const error = products.error ?? categories.error;
   const cellProduct = cell ? byId.get(cell.id) : undefined;
   const detail = detailId ? (byId.get(detailId) ?? null) : null;
-  // Món vừa tạo nằm ở nhiều danh mục thì chỉ ô lạnh của lần xuất hiện đầu nhận focus.
+  // Món vừa tạo nằm ở nhiều danh mục thì chỉ ô đầu của lần xuất hiện đầu nhận focus.
   let focusPending = createdId !== null;
 
   return (
@@ -95,13 +95,13 @@ export function Component() {
                 </h2>
                 <ul>
                   {g.products.map((p) => {
-                    const focusCold = focusPending && p.id === createdId;
-                    if (focusCold) focusPending = false;
+                    const focusFirst = focusPending && p.id === createdId;
+                    if (focusFirst) focusPending = false;
                     return (
                       <PriceRow
                         key={p.id}
                         product={p}
-                        focusCold={focusCold}
+                        focusFirst={focusFirst}
                         onDetail={() => setDetailId(p.id)}
                         onEditCell={(temperature) => {
                           setCreatedId(null);

@@ -19,6 +19,20 @@ describe("orderItems", () => {
       { product_id: "cfs", temperature: "cold", qty: 1, ice: "none" },
     ]);
   });
+
+  it("dòng đồ ăn gửi loại none, không có ngọt hay đá", () => {
+    const food: CartLine = {
+      productId: "banhmi",
+      temperature: "none",
+      name: "Bánh mì",
+      volumeMl: null,
+      unitPrice: 30000,
+      qty: 3,
+      sweet: null,
+      ice: null,
+    };
+    expect(orderItems([food])).toEqual([{ product_id: "banhmi", temperature: "none", qty: 3 }]);
+  });
 });
 
 describe("idempotency key", () => {

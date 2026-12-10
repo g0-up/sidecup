@@ -1,6 +1,6 @@
 import { Minus, Plus } from "lucide-react";
 import { Button } from "@/shared/ui/button";
-import { MAX_QTY } from "../cart";
+import { MAX_ITEMS_PER_ORDER } from "../cart";
 
 interface Props {
   value: number;
@@ -9,7 +9,7 @@ interface Props {
   max?: number;
 }
 
-export function QtyStepper({ value, onChange, label, max = MAX_QTY }: Props) {
+export function QtyStepper({ value, onChange, label, max = MAX_ITEMS_PER_ORDER }: Props) {
   return (
     <div className="inline-flex items-center gap-1" role="group" aria-label={label}>
       <Button
@@ -17,7 +17,7 @@ export function QtyStepper({ value, onChange, label, max = MAX_QTY }: Props) {
         variant="outline"
         size="icon"
         className="size-11"
-        aria-label="Bớt một ly"
+        aria-label="Bớt một món"
         disabled={value <= 1}
         onClick={() => onChange(value - 1)}
       >
@@ -31,7 +31,7 @@ export function QtyStepper({ value, onChange, label, max = MAX_QTY }: Props) {
         variant="outline"
         size="icon"
         className="size-11"
-        aria-label="Thêm một ly"
+        aria-label="Thêm một món"
         disabled={value >= max}
         onClick={() => onChange(value + 1)}
       >

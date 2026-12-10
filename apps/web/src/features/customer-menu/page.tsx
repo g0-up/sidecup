@@ -11,6 +11,7 @@ import {
   cartCount,
   cartTotal,
   lineFor,
+  orderVerb,
   qtyOf,
   refreshPrices,
   rejectedVariants,
@@ -53,7 +54,7 @@ function MenuPage({ token }: { token: string }) {
   const [phone, setPhone] = useState(savedPhone);
   const [submit, dispatchSubmit] = useReducer(submitReducer, { status: "idle" });
   const inflight = useRef(false);
-  // Lời báo "Đã thêm…" cho trình đọc màn hình; kèm tổng số ly nên lần thêm nào chữ cũng đổi và được đọc lại,
+  // Lời báo "Đã thêm…" cho trình đọc màn hình; kèm tổng số món nên lần thêm nào chữ cũng đổi và được đọc lại,
   // kể cả thêm đúng món cũ trong 3 giây. Xoá sau 3 giây để vùng status không giữ chữ cũ.
   const [announcement, setAnnouncement] = useState("");
   // Dòng toast nhìn thấy được, cùng nhịp 3 giây với lời báo.
@@ -130,7 +131,7 @@ function MenuPage({ token }: { token: string }) {
         dispatchSubmit({ type: "fail", message: e.message });
       } else if (e.isNetwork) {
         // Giữ nguyên key: bấm lại không tạo đơn trùng.
-        dispatchSubmit({ type: "fail", message: "Mất kết nối. Bấm Đặt nước lần nữa, đơn sẽ không bị trùng." });
+        dispatchSubmit({ type: "fail", message: `Mất kết nối. Bấm ${orderVerb(cart)} lần nữa, đơn sẽ không bị trùng.` });
       } else {
         dispatchSubmit({ type: "fail", message: e.message, fields: e.fields });
       }
@@ -140,18 +141,21 @@ function MenuPage({ token }: { token: string }) {
   }
 
   const count = cartCount(cart);
-  // " (lạnh · 500ml)": kèm loại và dung tích, để khách thấy đã thêm đúng Lạnh hay Nóng.
-  const detail = (v: MenuVariant) => ` (${badgeText(v.temperature, v.volume_ml).toLowerCase()})`;
+  // " (lạnh · 500ml)": kèm loại và dung tích, để khách thấy đã thêm đúng Lạnh hay Nóng; đồ ăn không kèm gì.
+  const detail = (v: MenuVariant) => {
+    const badge = badgeText(v.temperature, v.volume_ml).toLowerCase();
+    return badge ? ` (${badge})` : "";
+  };
 
   function addOne(p: MenuProduct, v: MenuVariant) {
     dispatch({ type: "add", line: lineFor(p, v) });
     setToast(`Đã thêm 1 ${p.name}${detail(v)}`);
-    setAnnouncement(`Đã thêm ${p.name}${detail(v)} vào giỏ, giỏ có ${count + 1} ly`);
+    setAnnouncement(`Đã thêm ${p.name}${detail(v)} vào giỏ, giỏ có ${count + 1} món`);
   }
 
   function removeOne(p: MenuProduct, v: MenuVariant) {
     dispatch({ type: "decrementVariant", productId: p.id, temperature: v.temperature });
-    setAnnouncement(`Đã bớt 1 ${p.name}${detail(v)}, giỏ có ${Math.max(0, count - 1)} ly`);
+    setAnnouncement(`Đã bớt 1 ${p.name}${detail(v)}, giỏ có ${Math.max(0, count - 1)} món`);
   }
   return (
     // Chừa đủ chỗ cho thanh giỏ cố định ở đáy, kể cả phần thanh vuốt home trên máy có tai thỏ.
@@ -163,7 +167,7 @@ function MenuPage({ token }: { token: string }) {
         products={m.products}
         categories={m.categories}
         qtyOf={(p, v) => qtyOf(cart, p.id, v.temperature)}
-        canAdd={(p, v) => canAdd(cart, lineFor(p, v))}
+        canAdd={() => canAdd(cart)}
         onAdd={addOne}
         onRemove={removeOne}
       />

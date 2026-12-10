@@ -11,13 +11,22 @@ interface ChoiceProps<T extends string> {
   options: Record<T, string>;
   // id nút của từng giá trị, để giỏ đưa focus về đúng nút sau khi gộp hoặc tách dòng.
   idOf?: (v: T) => string;
+  disabled?: boolean;
 }
 
-// OptionChoice: nhóm Độ ngọt / Đá. Ô rộng theo chữ và giãn cho đầy hàng; hết chỗ thì cả ô xuống hàng,
+// OptionChoice: nhóm Độ ngọt / Đá của khách, Đồ uống / Đồ ăn của người bán. Ô rộng theo chữ và giãn cho đầy hàng; hết chỗ thì cả ô xuống hàng,
 // chữ không bao giờ gãy hay bị cắt.
-export function OptionChoice<T extends string>({ label, srSuffix, value, onChange, options, idOf }: ChoiceProps<T>) {
+export function OptionChoice<T extends string>({
+  label,
+  srSuffix,
+  value,
+  onChange,
+  options,
+  idOf,
+  disabled,
+}: ChoiceProps<T>) {
   return (
-    <fieldset>
+    <fieldset disabled={disabled} className="disabled:opacity-60">
       <legend className="mb-1.5 text-sm font-medium">
         {label}
         {srSuffix && <span className="sr-only"> {srSuffix}</span>}
@@ -51,7 +60,7 @@ function ChoiceButton({
       aria-pressed={selected}
       onClick={onClick}
       className={cn(
-        "grid h-11 flex-auto place-items-center rounded-lg border px-2 text-sm whitespace-nowrap transition-colors duration-(--duration-fast)",
+        "grid h-11 flex-auto place-items-center disabled:cursor-not-allowed rounded-lg border px-2 text-sm whitespace-nowrap transition-colors duration-(--duration-fast)",
         selected ? "border-primary bg-primary text-primary-foreground" : "border-input bg-background text-foreground",
       )}
     >

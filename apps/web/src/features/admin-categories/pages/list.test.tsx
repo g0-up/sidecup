@@ -18,7 +18,7 @@ describe("Danh mục", () => {
     const coffee = await rowOf("Cà phê");
     expect(coffee).toHaveTextContent(/Cà phê\s*(Thứ tự )?1\s*2( món)?/);
     const names = screen.getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell")[0].textContent);
-    expect(names).toEqual(["Bán chạy", "Cà phê", "Trà"]);
+    expect(names).toEqual(["Bán chạy", "Cà phê", "Trà", "Đồ ăn"]);
   });
 
   it("thêm danh mục; trùng tên thì báo lỗi ngay trong hộp thoại", async () => {

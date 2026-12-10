@@ -59,8 +59,9 @@ const rowNames = (region: HTMLElement) =>
     .getAllByRole("listitem")
     .map((li) => within(li).getByRole("button", { name: /^Chi tiết / }).getAttribute("aria-label")?.replace("Chi tiết ", ""));
 
-async function createProduct(name: string, category?: string) {
+async function createProduct(name: string, category?: string, kind?: "Đồ ăn") {
   await userEvent.type(await screen.findByRole("textbox", { name: "Tên món mới" }), name);
+  if (kind) await userEvent.click(within(screen.getByRole("form", { name: "Món mới" })).getByRole("button", { name: kind }));
   if (category) await userEvent.selectOptions(screen.getByRole("combobox", { name: "Danh mục của món mới" }), category);
   const create = screen.getByRole("button", { name: "+ Tạo" });
   await waitFor(() => expect(create).toBeEnabled());
@@ -90,6 +91,7 @@ describe("Bảng giá", () => {
       "Bán chạy",
       "Cà phê",
       "Trà",
+      "Đồ ăn",
       "Chưa có danh mục",
     ]);
     expect(rowNames(group("Cà phê"))).toEqual(["Cà phê sữa", "Bạc xỉu"]);
@@ -119,12 +121,61 @@ describe("Bảng giá", () => {
 
     const cold = await within(group("Cà phê")).findByRole("button", { name: "Thêm loại lạnh cho Cà phê muối" });
     expect(sent).toHaveLength(1);
-    expect(sent[0].body).toMatchObject({ name: "Cà phê muối", category_ids: [CAT_COFFEE], menu_ids: [MOCK_MENU_ID], has_sweet: true });
+    expect(sent[0].body).toMatchObject({
+      name: "Cà phê muối",
+      kind: "drink",
+      category_ids: [CAT_COFFEE],
+      menu_ids: [MOCK_MENU_ID],
+      has_sweet: true,
+    });
     expect(within(group("Cà phê")).getByRole("button", { name: "Thêm loại nóng cho Cà phê muối" })).toBeInTheDocument();
     expect(screen.getByText("Chưa có loại nào nên khách chưa thấy món này.")).toBeInTheDocument();
     await waitFor(() => expect(cold).toHaveFocus());
     expect(toast.success).toHaveBeenCalledWith("Đã tạo Cà phê muối. Chạm ô ❄️ hoặc 🔥 để thêm loại.");
     expect(screen.getByRole("textbox", { name: "Tên món mới" })).toHaveValue("");
+  });
+
+  it("đồ ăn: tạo gửi kind food, dòng có một ô giá; nhập giá, gạt hết và bỏ giá theo loại none", async () => {
+    const sent = recordWrites();
+    renderPage();
+    await createProduct("Bánh bao", "Cà phê", "Đồ ăn");
+
+    const cafe = group("Cà phê");
+    const add = await within(cafe).findByRole("button", { name: "Thêm giá cho Bánh bao" });
+    expect(sent[0].body).toMatchObject({ name: "Bánh bao", kind: "food", has_sweet: false });
+    expect(add).toHaveTextContent("+ Thêm giá");
+    expect(within(cafe).queryByRole("button", { name: /Thêm loại (lạnh|nóng) cho Bánh bao/ })).not.toBeInTheDocument();
+    expect(screen.getByText("Chưa có giá nên khách chưa thấy món này.")).toBeInTheDocument();
+    await waitFor(() => expect(add).toHaveFocus());
+    expect(toast.success).toHaveBeenCalledWith("Đã tạo Bánh bao. Chạm ô giá để nhập giá.");
+
+    await userEvent.click(add);
+    const sheet = await screen.findByRole("dialog", { name: "Giá Bánh bao" });
+    expect(within(sheet).queryByLabelText("Dung tích (ml)")).not.toBeInTheDocument();
+    expect(within(sheet).queryByRole("switch")).not.toBeInTheDocument();
+    expect(within(sheet).queryByText("Món nóng không có đá.")).not.toBeInTheDocument();
+    await userEvent.type(within(sheet).getByLabelText("Giá (đồng)"), "30000");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Thêm" }));
+
+    const cell = await within(cafe).findByRole("button", { name: /^Sửa giá Bánh bao:/ });
+    expect(cell).toHaveTextContent("30.000đ");
+    expect(cell).not.toHaveTextContent(/ml|❄️|🔥/);
+    const put = sent.find((x) => x.method === "PUT");
+    expect(put?.path).toMatch(/\/variants\/none$/);
+    expect(put?.body).toEqual({ price: 30000 });
+    expect(toast.success).toHaveBeenCalledWith("Đã lưu giá Bánh bao");
+
+    await userEvent.click(within(cafe).getByRole("switch", { name: "Bánh bao: đang bán" }));
+    await waitFor(() => expect(within(cafe).getByRole("switch", { name: "Bánh bao: hết" })).toBeInTheDocument());
+    expect(sent.find((x) => x.method === "PATCH")?.path).toMatch(/\/variants\/none\/availability$/);
+
+    await userEvent.click(within(cafe).getByRole("button", { name: /^Sửa giá Bánh bao:/ }));
+    const again = await screen.findByRole("dialog", { name: "Giá Bánh bao" });
+    await userEvent.click(within(again).getByRole("button", { name: "Bỏ giá" }));
+    expect(within(again).getByText("Bỏ giá của món?")).toBeInTheDocument();
+    await userEvent.click(within(again).getByRole("button", { name: "Bỏ giá" }));
+    expect(await within(cafe).findByRole("button", { name: "Thêm giá cho Bánh bao" })).toBeInTheDocument();
+    expect(sent.find((x) => x.method === "DELETE")?.path).toMatch(/\/variants\/none$/);
   });
 
   it("tên món mới trống thì báo lỗi và không gửi", async () => {
@@ -289,7 +340,60 @@ describe("Bảng giá", () => {
       await waitFor(() => expect(sent).toHaveLength(1));
       const body = sent[0].body as ProductInput;
       expect(body).toMatchObject({ name: "Cà phê sữa", has_sweet: true, menu_ids: [] });
-      expect(Object.keys(body).sort()).toEqual(["category_ids", "has_sweet", "image_url", "menu_ids", "name", "sort"]);
+      expect(Object.keys(body).sort()).toEqual(["category_ids", "has_sweet", "image_url", "kind", "menu_ids", "name", "sort"]);
+    });
+
+    it("món đã có loại thì khoá chọn Đồ uống/Đồ ăn", async () => {
+      renderPage();
+      const dialog = await openDetail("Bạc xỉu");
+      const kinds = within(dialog).getByRole("group", { name: "Loại món" });
+
+      expect(within(kinds).getByRole("button", { name: "Đồ uống" })).toHaveAttribute("aria-pressed", "true");
+      expect(within(kinds).getByRole("button", { name: "Đồ ăn" })).toBeDisabled();
+      expect(within(dialog).getByText("Bỏ hết loại trên Bảng giá để đổi.")).toBeInTheDocument();
+    });
+
+    it("món chưa có loại đổi sang Đồ ăn: ẩn Độ ngọt và gửi kind food, has_sweet false", async () => {
+      const sent = recordWrites();
+      renderPage();
+      await createProduct("Bánh flan");
+      await screen.findByRole("button", { name: "Thêm loại lạnh cho Bánh flan" });
+      const dialog = await openDetail("Bánh flan");
+
+      expect(within(dialog).getByRole("checkbox", { name: "Khách chọn độ ngọt" })).toBeChecked();
+      expect(within(dialog).queryByText("Bỏ hết loại trên Bảng giá để đổi.")).not.toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Đồ ăn" }));
+      expect(within(dialog).queryByRole("checkbox", { name: "Khách chọn độ ngọt" })).not.toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Lưu" }));
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[1].body).toMatchObject({ name: "Bánh flan", kind: "food", has_sweet: false });
+      expect(await screen.findByRole("button", { name: "Thêm giá cho Bánh flan" })).toBeInTheDocument();
+    });
+
+    it("hiện lỗi kind của API dưới chọn loại món", async () => {
+      server.use(
+        http.put("/api/seller/products/:id", () =>
+          HttpResponse.json(
+            {
+              error: {
+                code: "VALIDATION",
+                message: "Dữ liệu chưa hợp lệ",
+                details: { fields: { kind: "Bỏ hết loại trước khi đổi Đồ uống/Đồ ăn" } },
+              },
+            },
+            { status: 422 },
+          ),
+        ),
+      );
+      renderPage();
+      await createProduct("Bánh flan");
+      await screen.findByRole("button", { name: "Thêm loại lạnh cho Bánh flan" });
+      const dialog = await openDetail("Bánh flan");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Đồ ăn" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Lưu" }));
+
+      expect(await within(dialog).findByText("Bỏ hết loại trước khi đổi Đồ uống/Đồ ăn")).toBeInTheDocument();
     });
 
     it("validate tên bằng tiếng Việt và hiện lỗi 422 dưới đúng ô", async () => {
@@ -399,6 +503,7 @@ describe("Bảng giá", () => {
       const withImage: Product = {
         id: "p-img",
         name: "Trà vải",
+        kind: "drink",
         image_url: R2_URL,
         has_sweet: true,
         sort: 10,

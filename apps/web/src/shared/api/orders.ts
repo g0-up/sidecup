@@ -8,7 +8,7 @@ export interface OrderItem {
   qty: number;
   sweet: string | null;
   ice: string | null;
-  // Đơn đặt trước khi có loại món/dung tích không có hai trường này.
+  // Dòng đồ ăn, và đơn đặt trước khi có loại món/dung tích, không có hai trường này.
   temperature?: Temperature | null;
   volume_ml?: number;
   line_total: number;

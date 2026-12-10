@@ -21,6 +21,7 @@ export interface MockDb {
 export const CAT_HOT_PICK = "c-banchay";
 export const CAT_COFFEE = "c-caphe";
 export const CAT_TEA = "c-tra";
+export const CAT_FOOD = "c-doan";
 
 const drink: Omit<MenuProduct, "id" | "name" | "variants"> = {
   image_url: null,
@@ -57,11 +58,21 @@ function fresh(): MockDb {
       // Dữ liệu cũ chưa ghi dung tích, không có đá.
       { ...drink, id: "p-nuoc", name: "Nước suối", has_sweet: false, variants: [cold(10000, { volume_ml: null, has_ice: false })] },
       { ...drink, id: "p-tradao", name: "Trà đào cam sả", variants: [cold(35000, { available: false })], category_ids: [CAT_TEA] },
+      // Đồ ăn: một loại "none", chỉ có giá; không độ ngọt, không đá.
+      {
+        ...drink,
+        id: "p-banhmi",
+        name: "Bánh mì",
+        has_sweet: false,
+        variants: [{ temperature: "none", volume_ml: null, price: 30000, available: true, has_ice: false }],
+        category_ids: [CAT_FOOD],
+      },
     ],
     categories: [
       { id: CAT_HOT_PICK, name: "Bán chạy", sort: 0 },
       { id: CAT_COFFEE, name: "Cà phê", sort: 1 },
       { id: CAT_TEA, name: "Trà", sort: 2 },
+      { id: CAT_FOOD, name: "Đồ ăn", sort: 3 },
     ],
     orders: [],
     settings: {

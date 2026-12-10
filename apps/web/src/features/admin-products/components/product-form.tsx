@@ -9,19 +9,21 @@ import { categoriesKey, listCategories } from "@/features/admin-categories/api";
 import { listMenus, menusKey } from "@/features/admin-menus/api";
 import { errorMessage } from "@/shared/api/errors";
 import { formatVND } from "@/shared/lib/money";
-import { TEMP_ICON, TEMP_TEXT } from "@/shared/lib/product-badge";
+import { isTemperature, TEMP_ICON, TEMP_TEXT } from "@/shared/lib/product-badge";
 import { Button } from "@/shared/ui/button";
 import { Checkbox } from "@/shared/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/shared/ui/dialog";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
-import { cacheProduct, productsKey, updateProduct, type Product, type ProductInput } from "../api";
+import { OptionChoice } from "@/shared/ui/option-choice";
+import { cacheProduct, KIND_TEXT, productsKey, updateProduct, type Product, type ProductInput } from "../api";
 import { FieldError, FormField } from "../form-field";
 import { ProductImageField } from "./product-image-field";
 import { applyServerErrors } from "../server-errors";
 
 const schema = z.object({
   name: z.string().trim().min(1, "Nhập tên món").max(100, "Tên món tối đa 100 ký tự"),
+  kind: z.enum(["drink", "food"]),
   // Ảnh tải lên luôn là URL https của kho ảnh; luật này giữ cho đường dẫn cũ nhập tay vẫn được kiểm.
   image_url: z
     .string()
@@ -39,7 +41,7 @@ const schema = z.object({
 });
 
 type FormValues = z.infer<typeof schema>;
-const FIELDS = ["name", "image_url", "has_sweet", "sort", "menu_ids", "category_ids"] as const;
+const FIELDS = ["name", "kind", "image_url", "has_sweet", "sort", "menu_ids", "category_ids"] as const;
 
 interface Props {
   // null: đóng; Product: sửa phần chung của món đó (món mới tạo ở dòng "+ Món mới" của bảng giá).
@@ -57,10 +59,14 @@ export function ProductFormDialog({ product, onClose }: Props) {
   );
 }
 
-// Dòng chỉ đọc các loại đang có: "❄️ 500ml · 25.000đ, 🔥 360ml · 22.000đ".
+// Dòng chỉ đọc các loại đang có: "❄️ 500ml · 25.000đ, 🔥 360ml · 22.000đ"; đồ ăn chỉ có giá "30.000đ".
 function variantsSummary(product: Product) {
   return product.variants
-    .map((v) => [`${TEMP_ICON[v.temperature]} ${v.volume_ml ? `${v.volume_ml}ml` : TEMP_TEXT[v.temperature]}`, formatVND(v.price)].join(" · "))
+    .map(({ temperature: t, volume_ml, price }) =>
+      isTemperature(t)
+        ? [`${TEMP_ICON[t]} ${volume_ml ? `${volume_ml}ml` : TEMP_TEXT[t]}`, formatVND(price)].join(" · ")
+        : formatVND(price),
+    )
     .join(", ");
 }
 
@@ -72,11 +78,13 @@ function ProductForm({ product, onDone }: { product: Product; onDone: () => void
     handleSubmit,
     setError,
     clearErrors,
+    watch,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(schema),
     defaultValues: {
       name: product.name,
+      kind: product.kind,
       image_url: product.image_url ?? "",
       has_sweet: product.has_sweet,
       sort: product.sort,
@@ -101,6 +109,8 @@ function ProductForm({ product, onDone }: { product: Product; onDone: () => void
       const known = categories.data?.map((c) => c.id);
       const body: ProductInput = {
         ...v,
+        // Đồ ăn không có độ ngọt; API cũng tự ép, gửi đúng để cache khớp ngay.
+        has_sweet: v.kind === "drink" && v.has_sweet,
         image_url: v.image_url === "" ? null : v.image_url,
         ...(known ? { category_ids: category_ids.filter((id) => known.includes(id)) } : {}),
       };
@@ -119,17 +129,22 @@ function ProductForm({ product, onDone }: { product: Product; onDone: () => void
   });
 
   const summary = variantsSummary(product);
+  const food = watch("kind") === "food";
+  // Đổi đồ uống/đồ ăn chỉ được khi món chưa có loại (API cũng chặn).
+  const kindLocked = product.variants.length > 0;
 
   return (
     <form onSubmit={handleSubmit((v) => save.mutate(v))} noValidate className="space-y-4">
       <DialogHeader>
         <DialogTitle>Chi tiết món</DialogTitle>
-        <DialogDescription>Ảnh, độ ngọt, danh mục và menu của món.</DialogDescription>
+        <DialogDescription>Ảnh, loại món, độ ngọt, danh mục và menu của món.</DialogDescription>
       </DialogHeader>
 
       <div className="rounded-md bg-muted px-3 py-2 text-sm">
-        <p>{summary || "Chưa có loại nào"}</p>
-        <p className="text-xs text-muted-foreground">Sửa giá và ml ở Bảng giá</p>
+        <p>{summary || (product.kind === "food" ? "Chưa có giá" : "Chưa có loại nào")}</p>
+        <p className="text-xs text-muted-foreground">
+          {product.kind === "food" ? "Sửa giá ở Bảng giá" : "Sửa giá và ml ở Bảng giá"}
+        </p>
       </div>
 
       <FormField id="product-name" label="Tên món" error={errors.name?.message}>
@@ -163,14 +178,35 @@ function ProductForm({ product, onDone }: { product: Product; onDone: () => void
       />
       <Controller
         control={control}
-        name="has_sweet"
+        name="kind"
         render={({ field }) => (
-          <div className="flex items-center gap-2">
-            <Checkbox id="product-sweet" checked={field.value} onCheckedChange={(c) => field.onChange(c === true)} />
-            <Label htmlFor="product-sweet" className="min-h-6">Khách chọn độ ngọt</Label>
+          <div>
+            <OptionChoice
+              label="Loại món"
+              value={field.value}
+              onChange={field.onChange}
+              options={KIND_TEXT}
+              disabled={kindLocked}
+            />
+            {kindLocked && <p className="mt-1 text-xs text-muted-foreground">Bỏ hết loại trên Bảng giá để đổi.</p>}
+            <FieldError message={errors.kind?.message} />
           </div>
         )}
       />
+      {!food && (
+        <Controller
+          control={control}
+          name="has_sweet"
+          render={({ field }) => (
+            <div className="flex items-center gap-2">
+              <Checkbox id="product-sweet" checked={field.value} onCheckedChange={(c) => field.onChange(c === true)} />
+              <Label htmlFor="product-sweet" className="min-h-6">
+                Khách chọn độ ngọt
+              </Label>
+            </div>
+          )}
+        />
+      )}
 
       <Controller
         control={control}
@@ -232,7 +268,9 @@ function ProductForm({ product, onDone }: { product: Product; onDone: () => void
                       id={`product-category-${c.id}`}
                       checked={field.value.includes(c.id)}
                       onCheckedChange={(checked) =>
-                        field.onChange(checked === true ? [...field.value, c.id] : field.value.filter((id) => id !== c.id))
+                        field.onChange(
+                          checked === true ? [...field.value, c.id] : field.value.filter((id) => id !== c.id),
+                        )
                       }
                     />
                     <Label htmlFor={`product-category-${c.id}`} className="min-h-6 font-normal">

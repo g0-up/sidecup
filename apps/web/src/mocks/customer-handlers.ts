@@ -62,8 +62,8 @@ export const customerHandlers = [
         qty: l.qty,
         sweet: p.has_sweet ? (l.sweet ?? "medium") : null,
         ice: v.has_ice ? (l.ice ?? "normal") : null,
-        // Ghi lại loại món và dung tích lúc đặt, như API.
-        temperature: v.temperature,
+        // Ghi lại loại món và dung tích lúc đặt, như API; dòng đồ ăn không có loại.
+        ...(v.temperature !== "none" && { temperature: v.temperature }),
         // API bỏ khoá khi món không có dung tích (omitempty).
         ...(v.volume_ml != null && { volume_ml: v.volume_ml }),
         line_total: v.price * l.qty,

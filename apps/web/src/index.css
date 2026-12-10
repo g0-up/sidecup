@@ -139,7 +139,7 @@
     }
   }
 
-  /* Số ly trên thanh giỏ nảy một nhịp khi tăng (chỉ transform). */
+  /* Số món trên thanh giỏ nảy một nhịp khi tăng (chỉ transform). */
   .count-bump[data-bump] {
     animation: count-bump var(--duration-base) var(--ease-out);
   }
