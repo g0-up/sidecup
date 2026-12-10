@@ -390,8 +390,9 @@ func TestFoodProductConstraints(t *testing.T) {
 	}
 	check(gdb.Exec(`INSERT INTO product_variants (product_id, temperature, volume_ml, price) VALUES (?, 'none', 200, 1)`, p).Error,
 		"product_variants_none_check")
+	// Ràng buộc "chỉ loại lạnh có đá" có từ trước cũng chặn dòng này, và Postgres kiểm CHECK theo thứ tự tên.
 	check(gdb.Exec(`INSERT INTO product_variants (product_id, temperature, price, has_ice) VALUES (?, 'none', 1, true)`, p).Error,
-		"product_variants_none_check")
+		"product_variants_check")
 	check(gdb.Exec(`INSERT INTO product_variants (product_id, temperature, price) VALUES (?, 'warm', 1)`, p).Error,
 		"product_variants_temperature_check")
 	check(gdb.Exec(`UPDATE products SET kind = 'snack' WHERE id = ?`, p).Error, "products_kind_check")
