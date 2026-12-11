@@ -1,7 +1,7 @@
 ---
 title: "Chiến dịch ưu đãi mở rộng được (4 loại)"
 description: "Engine ưu đãi thuần theo registry, áp một ưu đãi mỗi đơn, khoá dòng chiến dịch khi đặt, báo giá dùng chung, trang người bán và giỏ khách."
-status: in_progress
+status: completed
 priority: P1
 effort: "6-8d"
 branch: master
@@ -67,8 +67,36 @@ Các phase chạy tuần tự; phase N phụ thuộc phase N−1. Riêng phase 1
 - [x] Mọi ca trong bảng ca bẫy ở phase 2 và phase 4 đều qua, với số kỳ vọng tính sẵn, không tự suy từ code.
 - [x] Thêm loại thứ năm trên nhánh nháp chỉ chạm ba file: một file Go, một test và một form người bán. Không cần migration, không sửa `orders` hay trang khách.
 - [x] `make test`, `make lint`, `make build` và `cd apps/api && make test-integration` qua đúng như viết. `make size` và `make e2e` qua bằng lần chạy tương đương: build ra thư mục tạm; compose override, không đặt `E2E_DATABASE_URL`; e2e Chromium 21/21. Chi tiết trong [acceptance-map](reports/acceptance-map.md).
-- [ ] e2e WebKit: chưa chạy được trên máy này. Phải qua ở CI (`.github/workflows/e2e.yml`), hoặc chạy ở máy sau khi cài `playwright install-deps`, trước khi deploy tiendouong.
-- [ ] Sao lưu DB tiendouong trước khi deploy (làm lúc deploy). Các bước đã ghi trong `docs/runbook.md`, khối `000013_campaigns`.
+- [x] e2e WebKit: qua ở CI. Lần chạy E2E 48740683409 trên commit `b8d2e72` có 42 test qua (Chromium và WebKit).
+- [x] Sao lưu DB tiendouong trước khi deploy, theo các bước trong `docs/runbook.md`, khối `000013_campaigns`. Xem mục Deploy tiendouong bên dưới.
+
+## Deploy tiendouong (2026-12-11 15:05 +07)
+
+- **Bản deploy.** Commit `b8d2e72`, chạy `make homelab-up CUSTOMER=tiendouong`. API tự migrate khi khởi động. Image mới: api `c5d49b849109`, web `71d4483522e2`.
+- **Giờ deploy.** 15:05, nằm trong giờ bán, trái khuyến nghị của runbook. Lúc deploy không có đơn đang mở, và menu đang tắt đặt món (`reason: inactive`).
+- **Kiểm trước.**
+  - `schema_migrations` là `12|f`.
+  - 0 đơn có `discount_total <> 0`.
+  - 23 đơn, tổng 1.461.000đ; 31 món; 5 quán.
+- **Sao lưu.** `~/backups/sidecup/sidecup-tiendouong-before-campaigns-20261211-1458.dump`, định dạng custom, gồm 18 bảng dữ liệu.
+- **Diễn tập.** Khôi phục bản sao lưu vào DB tạm trên Postgres dev rồi chạy `go run ./cmd/api migrate up`. Kết quả `13|f`, số liệu giữ nguyên, `subtotal = total` ở mọi đơn. DB tạm đã xoá.
+- **Kiểm sau.**
+  - `schema_migrations` là `13|f`.
+  - 23 đơn, tổng `total` và `subtotal` đều là 1.461.000đ.
+  - 0 đơn có `subtotal <> total`, có `campaign_id` hoặc có giảm giá.
+  - 31 món, 5 quán, 0 ưu đãi.
+  - `GET /api/healthz` trả `ok`.
+  - `GET /api/t/<token>` trả 200, kèm `campaigns: []`.
+  - `POST /api/t/<token>/quote` với giỏ trống trả 422 `VALIDATION`.
+  - `/api/seller/campaigns` và `/api/seller/campaign-kinds` trả 401 khi chưa đăng nhập.
+  - Web trả 200, và các chunk JS đang phục vụ có giao diện ưu đãi.
+- **Rollback.**
+  1. Dừng api và web.
+  2. Khôi phục bản sao lưu ở trên bằng `pg_restore --clean`.
+  3. Đổi tag `sidecup-tiendouong-api:before-campaigns` (`659dd9f40e11`) và `sidecup-tiendouong-web:before-campaigns` (`c66202d47ee6`) thành `:latest`.
+  4. Chạy `docker compose up -d --no-build`.
+
+  Không chạy file down của 000013.
 
 ## Ngoài phạm vi
 
