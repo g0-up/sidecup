@@ -27,7 +27,7 @@ export function useMenu(token: string) {
     try {
       const menu = await getMenu(token);
       hasData.current = true;
-      setState({ status: "ready", menu: { ...menu, products: orderable(menu.products) } });
+      setState({ status: "ready", menu: { ...menu, products: orderable(menu.products), campaigns: menu.campaigns ?? [] } });
     } catch (e) {
       if (isApiError(e, "QR_REVOKED")) {
         navigate("/revoked", { replace: true });
@@ -76,6 +76,7 @@ export function useMenu(token: string) {
                 products: upd.products ? orderable(upd.products) : s.menu.products,
                 categories: upd.categories ?? s.menu.categories,
                 ordering: upd.ordering ?? s.menu.ordering,
+                campaigns: upd.campaigns ?? s.menu.campaigns,
               },
             }
           : s,

@@ -107,6 +107,7 @@ export function mockMenu(clientId: string): Menu {
       : { enabled: false, reason: "paused", hours_today: ["00:00–23:59"] },
     products: db.products,
     categories: menuCategories(db.products),
+    campaigns: [],
     my_orders: db.orders
       .filter((o) => (o as SellerOrder & { client_id?: string }).client_id === clientId && new Date(o.created_at).toDateString() === today)
       .slice(-5)

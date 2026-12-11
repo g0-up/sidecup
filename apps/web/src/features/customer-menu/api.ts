@@ -42,6 +42,13 @@ export interface MyOrder {
   status: string;
 }
 
+// Ưu đãi đang chạy của quán; khách chọn trong giỏ, số tiền giảm lấy từ báo giá.
+export interface CampaignSummary {
+  id: string;
+  name: string;
+  description: string;
+}
+
 export interface Menu {
   partner: { name: string };
   table_label: string;
@@ -51,6 +58,7 @@ export interface Menu {
   // Chỉ những danh mục có món trong menu này, theo thứ tự người bán đặt.
   categories: MenuCategory[];
   my_orders: MyOrder[];
+  campaigns: CampaignSummary[];
   server_time: string;
 }
 
@@ -59,6 +67,7 @@ export interface MenuUpdate {
   products?: MenuProduct[];
   categories?: MenuCategory[];
   ordering?: Ordering;
+  campaigns?: CampaignSummary[];
   revoked?: boolean;
 }
 
@@ -76,6 +85,33 @@ export interface CreateOrderBody {
   note?: string;
   // Không bắt buộc; bỏ trống thì khách không nhận tin trạng thái đơn qua Zalo.
   phone?: string;
+  // Đi cùng nhau: server tính lại, lệch expected_total thì trả 409 CAMPAIGN_UNAVAILABLE.
+  campaign_id?: string;
+  expected_total?: number;
+}
+
+// Phần giảm của một dòng; index là vị trí dòng sau khi server gộp các dòng cùng món, loại, ngọt, đá.
+export interface QuoteLine {
+  index: number;
+  discount: number;
+}
+
+// Kết quả một ưu đãi trên giỏ; reason và hint chỉ có khi chưa áp được.
+export interface QuoteOffer {
+  id: string;
+  name: string;
+  description: string;
+  eligible: boolean;
+  reason?: string;
+  hint?: string;
+  discount: number;
+  total: number;
+  lines: QuoteLine[];
+}
+
+export interface Quote {
+  subtotal: number;
+  offers: QuoteOffer[];
 }
 
 export interface CreatedOrder {
@@ -94,4 +130,9 @@ export function createOrder(token: string, body: CreateOrderBody, idempotencyKey
     body,
     headers: { "Idempotency-Key": idempotencyKey },
   });
+}
+
+// getQuote: báo giá mọi ưu đãi của quán trên giỏ hiện tại; không ghi gì, không giữ lượt.
+export function getQuote(token: string, items: CreateOrderLine[], signal: AbortSignal) {
+  return request<Quote>(`/api/t/${encodeURIComponent(token)}/quote`, { method: "POST", body: { items }, signal });
 }

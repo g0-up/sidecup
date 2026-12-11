@@ -2,7 +2,7 @@ import { Phone } from "lucide-react";
 import { Link } from "react-router";
 import { itemOptions, type SellerOrder } from "@/shared/api/orders";
 import { useNow } from "@/shared/hooks/use-now";
-import { formatVND } from "@/shared/lib/money";
+import { formatDiscount, formatVND } from "@/shared/lib/money";
 import { cancelReasonLabel, isOpen, SELLER_STATUS_LABEL } from "@/shared/lib/order-status";
 import { elapsedMs, formatElapsed, formatTime, type ServerClock } from "@/shared/lib/time";
 import { cn } from "@/shared/lib/utils";
@@ -76,7 +76,17 @@ export function OrderCard({ order, clock, unseen, onSeen, linkToDetail = true }:
       {order.note && <p className="rounded-md bg-secondary px-3 py-2 text-sm">Ghi chú: {order.note}</p>}
 
       <div className="flex items-center justify-between">
-        <span className="text-lg font-semibold tabular-nums">{formatVND(order.total)}</span>
+        <span className="flex items-center gap-2">
+          <span className="text-lg font-semibold tabular-nums">{formatVND(order.total)}</span>
+          {order.discount_total > 0 && (
+            <span
+              title={`Ưu đãi ${order.campaign_name ?? ""}: ${formatDiscount(order.discount_total)} · Tạm tính ${formatVND(order.subtotal)}`}
+              className="rounded-full bg-success/10 px-2 py-0.5 text-xs font-semibold text-success"
+            >
+              Ưu đãi {formatDiscount(order.discount_total)}
+            </span>
+          )}
+        </span>
         {order.customer_phone && (
           <a
             href={`tel:${order.customer_phone}`}

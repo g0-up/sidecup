@@ -1,4 +1,5 @@
 import { http, HttpResponse, type HttpHandler } from "msw";
+import type { Campaign, CampaignInput, CampaignStatus } from "@/features/admin-campaigns/api";
 import type { Category, CategoryInput } from "@/features/admin-categories/api";
 import { MENU_PRICE_MAX, type MenuDetail, type MenuInput, type MenuItemInput, type MenuSummary } from "@/features/admin-menus/api";
 import type { Partner, PartnerInput, QrCode } from "@/features/admin-partners/api";
@@ -38,6 +39,8 @@ interface AdminState {
   // partners của sale suy ra từ quán lúc trả về.
   sales: Omit<Sale, "partners">[];
   qrcodes: (QrCode & { partner_id: string })[];
+  // status suy ra lúc trả về, như API.
+  campaigns: Omit<Campaign, "status">[];
   adjustments: Adjustment[];
   // Đơn đã thu tiền cho báo cáo hoa hồng: số liệu sale chốt lúc thu tiền, không đổi khi quán đổi sale.
   paidOrders: PaidOrder[];
@@ -88,6 +91,28 @@ function fresh(): AdminState {
       { id: MOCK_SALE_ID, name: "Anh Tuấn", payout_period: "month", active: true, created_at: now, updated_at: now },
       { id: MOCK_SALE_OFF_ID, name: "Chị Hạnh", payout_period: "week", active: false, created_at: now, updated_at: now },
     ],
+    // Một ưu đãi đang chạy có giới hạn mỗi ngày, một ưu đãi đang tắt.
+    campaigns: [
+      campaignSeed("00000000-0000-4000-b000-000000000001", now, {
+        name: "Mua 2 tặng 1 cà phê",
+        kind: "buy_get",
+        config: {
+          buy: { group: { category_ids: [db.categories[1].id] }, qty: 2 },
+          get: { group: { category_ids: [db.categories[1].id] }, qty: 1 },
+          adjustment: { type: "free" },
+          repeat: true,
+        },
+        limits: [{ kind: "daily", max: 50 }],
+        usage: { total: 112, today: 18 },
+      }),
+      campaignSeed("00000000-0000-4000-b000-000000000002", now, {
+        name: "Giảm 10% cả đơn",
+        active: false,
+        kind: "order_discount",
+        config: { type: "percent", value: 10, max_amount: 20000 },
+        conditions: [{ kind: "min_subtotal", amount: 50000 }],
+      }),
+    ],
     qrcodes: [
       {
         partner_id: MOCK_PARTNER_ID,
@@ -133,6 +158,28 @@ function partnerSeed(
     ...sale,
     created_at: now,
     updated_at: now,
+  };
+}
+
+function campaignSeed(id: string, now: string, x: Partial<Omit<Campaign, "status">>): Omit<Campaign, "status"> {
+  return {
+    id,
+    name: "",
+    description: "",
+    active: true,
+    kind: "order_discount",
+    config_version: 1,
+    config: null,
+    conditions: [],
+    limits: [],
+    starts_at: null,
+    ends_at: null,
+    schedule: [],
+    partner_ids: [MOCK_PARTNER_ID, MOCK_PARTNER_MAY, MOCK_PARTNER_SAN],
+    usage: { total: 0, today: 0 },
+    created_at: now,
+    updated_at: now,
+    ...x,
   };
 }
 
@@ -446,6 +493,30 @@ function saleCommissionRows(url: URL): SaleCommissionLine[] {
     .sort((a, b) => a.sale_name.localeCompare(b.sale_name, "vi"));
 }
 
+export const MOCK_CAMPAIGN_KINDS = ["buy_get", "bundle_price", "item_discount", "order_discount"];
+
+// campaignStatus: cùng thứ tự với API (tắt → hết hạn → sắp chạy → hết lượt → đang chạy).
+function campaignStatus(c: Omit<Campaign, "status">, now = Date.now()): CampaignStatus {
+  if (!c.active) return "off";
+  if (c.ends_at && now >= Date.parse(c.ends_at)) return "expired";
+  if (c.starts_at && now < Date.parse(c.starts_at)) return "scheduled";
+  if (c.limits.some((l) => (l.kind === "daily" ? c.usage.today : c.usage.total) >= l.max)) return "exhausted";
+  return "running";
+}
+
+const campaignView = (c: Omit<Campaign, "status">): Campaign => ({ ...c, status: campaignStatus(c) });
+const campaignNotFound = () => err(404, "CAMPAIGN_NOT_FOUND", "Không tìm thấy ưu đãi");
+
+// checkCampaign: kiểm tra tối thiểu như API; cấu hình từng loại để server thật kiểm tra.
+function checkCampaign(b: CampaignInput): CampaignInput | Response {
+  const fields: Record<string, string> = {};
+  if (!b.name?.trim()) fields.name = "Không được để trống";
+  if (!MOCK_CAMPAIGN_KINDS.includes(b.kind)) fields.kind = "Kiểu ưu đãi không hỗ trợ";
+  if (!b.partner_ids?.length) fields.partner_ids = "Chọn ít nhất một quán";
+  if (b.starts_at && b.ends_at && b.ends_at <= b.starts_at) fields.ends_at = "Phải sau ngày bắt đầu";
+  return Object.keys(fields).length > 0 ? invalid(fields) : { ...b, name: b.name.trim() };
+}
+
 export const adminHandlers: HttpHandler[] = [
   http.get("/api/seller/products", () => HttpResponse.json({ products: state.products.map(productView) })),
   http.post("/api/seller/products", async ({ request }) => {
@@ -618,6 +689,46 @@ export const adminHandlers: HttpHandler[] = [
     if (ok instanceof Response) return ok;
     Object.assign(x, ok, { updated_at: new Date().toISOString() });
     return HttpResponse.json(saleView(x));
+  }),
+
+  http.get("/api/seller/campaign-kinds", () =>
+    HttpResponse.json({ kinds: [...MOCK_CAMPAIGN_KINDS].sort().map((kind) => ({ kind, version: 1 })) }),
+  ),
+  http.get("/api/seller/campaigns", () => {
+    const list = [...state.campaigns].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return HttpResponse.json({ campaigns: list.map(campaignView) });
+  }),
+  http.get("/api/seller/campaigns/:id", ({ params }) => {
+    const c = state.campaigns.find((x) => x.id === params.id);
+    return c ? HttpResponse.json(campaignView(c)) : campaignNotFound();
+  }),
+  http.post("/api/seller/campaigns", async ({ request }) => {
+    const ok = checkCampaign((await request.json()) as CampaignInput);
+    if (ok instanceof Response) return ok;
+    const c = campaignSeed(newId(), new Date().toISOString(), ok);
+    state.campaigns.push(c);
+    return HttpResponse.json(campaignView(c), { status: 201 });
+  }),
+  http.put("/api/seller/campaigns/:id", async ({ params, request }) => {
+    const c = state.campaigns.find((x) => x.id === params.id);
+    if (!c) return campaignNotFound();
+    const ok = checkCampaign((await request.json()) as CampaignInput);
+    if (ok instanceof Response) return ok;
+    if (ok.kind !== c.kind) return invalid({ kind: "Không đổi được kiểu ưu đãi" });
+    Object.assign(c, ok, { updated_at: new Date().toISOString() });
+    return HttpResponse.json(campaignView(c));
+  }),
+  http.put("/api/seller/campaigns/:id/active", async ({ params, request }) => {
+    const c = state.campaigns.find((x) => x.id === params.id);
+    if (!c) return campaignNotFound();
+    c.active = ((await request.json()) as { active: boolean }).active;
+    return HttpResponse.json(campaignView(c));
+  }),
+  http.delete("/api/seller/campaigns/:id", ({ params }) => {
+    const i = state.campaigns.findIndex((x) => x.id === params.id);
+    if (i < 0) return campaignNotFound();
+    state.campaigns.splice(i, 1);
+    return new HttpResponse(null, { status: 204 });
   }),
 
   http.get("/api/seller/partners", () => HttpResponse.json({ partners: state.partners.map(partnerView) })),

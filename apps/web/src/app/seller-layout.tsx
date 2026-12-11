@@ -34,6 +34,7 @@ const NAV = [
   { to: "/seller/menus", label: "Menu" },
   { to: "/seller/partners", label: "Quán" },
   { to: "/seller/sales", label: "Sale" },
+  { to: "/seller/campaigns", label: "Ưu đãi" },
   { to: "/seller/settings", label: "Cài đặt" },
   { to: "/seller/reports", label: "Báo cáo" },
 ];

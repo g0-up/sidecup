@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { db, MOCK_TOKEN } from "@/mocks/db";
+import { db, mockMenu, MOCK_TOKEN } from "@/mocks/db";
 import { renderRoutes, SilentSocket, stubWebSocket } from "@/test/render";
 import { server } from "@/test/msw-server";
 import * as menuPage from "./page";
@@ -193,7 +193,8 @@ describe("trang menu khách", () => {
     renderRoutes([{ path: "/t/:token", Component: menuPage.Component }], "/t/KHONGCO");
     expect(await screen.findByRole("heading", { name: "Không tìm thấy mã này" })).toBeInTheDocument();
     expect(screen.getByText("Quét lại mã QR trên bàn")).toBeInTheDocument();
-    expect(document.title).toBe("Không tìm thấy mã");
+    // Tiêu đề tab đặt trong effect, có thể chạy sau khi heading đã hiện.
+    await waitFor(() => expect(document.title).toBe("Không tìm thấy mã"));
   });
 
   it("409 PRODUCT_UNAVAILABLE chỉ bỏ đúng loại vừa hết, giữ loại kia của món", async () => {
@@ -567,5 +568,178 @@ describe("trang menu khách", () => {
       await screen.findByRole("heading", { name: "Bàn 1" });
       expect(screen.queryByRole("button", { name: /Xem giỏ/ })).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("ưu đãi trong giỏ", () => {
+  beforeEach(() => stubWebSocket());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    server.events.removeAllListeners();
+  });
+
+  const campaign = { id: "c-15k", name: "Giảm 15k", description: "Đơn từ 50.000đ" };
+  // withOffer: menu có một ưu đãi; báo giá trả ưu đãi đó đủ điều kiện, giảm 15.000đ trên cả đơn.
+  function withOffer() {
+    server.use(
+      http.get("/api/t/:token", ({ request }) =>
+        HttpResponse.json({ ...mockMenu(request.headers.get("X-Client-Id") ?? ""), campaigns: [campaign] }),
+      ),
+      http.post("/api/t/:token/quote", () =>
+        HttpResponse.json({
+          subtotal: 50000,
+          offers: [{ ...campaign, eligible: true, discount: 15000, total: 35000, lines: [] }],
+        }),
+      ),
+    );
+  }
+  function orderBodies() {
+    const bodies: Record<string, unknown>[] = [];
+    server.events.on("request:start", async ({ request }) => {
+      if (request.method === "POST" && request.url.endsWith("/orders")) bodies.push((await request.clone().json()) as Record<string, unknown>);
+    });
+    return bodies;
+  }
+
+  it("ưu đãi đủ điều kiện: thanh giỏ mời áp dụng; chọn thì tổng giảm 15.000đ và đơn gửi campaign_id, expected_total", async () => {
+    withOffer();
+    const bodies = orderBodies();
+    const user = userEvent.setup();
+    const { router } = renderMenu();
+    expect(await screen.findByText("Ưu đãi hôm nay · chọn trong giỏ")).toBeInTheDocument();
+    await addOne(user, "Cà phê sữa");
+    await addOne(user, "Cà phê sữa");
+    expect(await screen.findByText("Có ưu đãi \u221215.000đ · mở giỏ để áp dụng")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Xem giỏ · 2 món/ }));
+    const sheet = await screen.findByRole("dialog");
+    const offer = within(sheet).getByRole("radio", { name: /Giảm 15k/ });
+    expect(offer).toHaveAttribute("aria-checked", "false");
+    await user.click(offer);
+    expect(offer).toHaveAttribute("aria-checked", "true");
+    expect(within(sheet).getByRole("status")).toHaveTextContent('Đã áp dụng "Giảm 15k" · tiết kiệm \u221215.000đ');
+    expect(within(sheet).getByText("Tạm tính").nextSibling).toHaveTextContent("50.000đ");
+    expect(within(sheet).getByText("Tổng").nextSibling).toHaveTextContent("35.000đ");
+
+    await user.click(within(sheet).getByRole("button", { name: "Đặt nước" }));
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/o\//));
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatchObject({ campaign_id: "c-15k", expected_total: 35000 });
+  });
+
+  it("ưu đãi chưa đủ điều kiện: thẻ mờ kèm câu gợi ý, bấm không chọn được và đơn không gửi campaign_id", async () => {
+    server.use(
+      http.get("/api/t/:token", ({ request }) =>
+        HttpResponse.json({ ...mockMenu(request.headers.get("X-Client-Id") ?? ""), campaigns: [campaign] }),
+      ),
+      http.post("/api/t/:token/quote", () =>
+        HttpResponse.json({
+          subtotal: 25000,
+          offers: [
+            {
+              ...campaign,
+              eligible: false,
+              reason: "not_eligible",
+              hint: "Mua thêm 25.000đ để dùng ưu đãi",
+              discount: 0,
+              total: 25000,
+              lines: [],
+            },
+          ],
+        }),
+      ),
+    );
+    const bodies = orderBodies();
+    const user = userEvent.setup();
+    const { router } = renderMenu();
+    await addOne(user, "Cà phê sữa");
+    await user.click(await screen.findByRole("button", { name: /Xem giỏ · 1 món/ }));
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText("Mua thêm 25.000đ để dùng ưu đãi")).toBeInTheDocument();
+    const offer = within(sheet).getByRole("radio", { name: /Giảm 15k/ });
+    expect(offer).toHaveAttribute("aria-disabled", "true");
+    await user.click(offer);
+    expect(offer).toHaveAttribute("aria-checked", "false");
+
+    await user.click(within(sheet).getByRole("button", { name: "Đặt nước" }));
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/o\//));
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).not.toHaveProperty("campaign_id");
+  });
+
+  it("tính ưu đãi lỗi: thẻ chưa chọn được; bấm Thử lại thì tính lại và áp dụng được", async () => {
+    withOffer();
+    let fail = true;
+    server.use(
+      http.post("/api/t/:token/quote", () =>
+        fail
+          ? HttpResponse.json({ error: { code: "INTERNAL", message: "Lỗi" } }, { status: 500 })
+          : HttpResponse.json({
+              subtotal: 50000,
+              offers: [{ ...campaign, eligible: true, discount: 15000, total: 35000, lines: [] }],
+            }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderMenu();
+    await addOne(user, "Cà phê sữa");
+    await user.click(screen.getByRole("button", { name: /Xem giỏ · 1 món/ }));
+    const sheet = await screen.findByRole("dialog");
+    const retry = await within(sheet).findByRole("button", { name: "Thử lại" });
+    expect(within(sheet).getByRole("radio", { name: /Giảm 15k/ })).toHaveAttribute("aria-disabled", "true");
+
+    fail = false;
+    await user.click(retry);
+    const offer = await within(sheet).findByRole("radio", { name: /Giảm 15k.*\u221215\.000đ/ });
+    expect(offer).not.toHaveAttribute("aria-disabled");
+    await user.click(offer);
+    expect(within(sheet).getByText("Tổng").nextSibling).toHaveTextContent("35.000đ");
+  });
+
+  it("menu không có ưu đãi thì không gọi báo giá và không hiện mục Ưu đãi", async () => {
+    const urls: string[] = [];
+    server.events.on("request:start", ({ request }) => {
+      urls.push(request.url);
+    });
+    const user = userEvent.setup();
+    renderMenu();
+    await addOne(user, "Cà phê sữa");
+    await user.click(screen.getByRole("button", { name: /Xem giỏ · 1 món/ }));
+    const sheet = await screen.findByRole("dialog");
+    await new Promise((r) => setTimeout(r, 400));
+    expect(urls.filter((u) => u.endsWith("/quote"))).toHaveLength(0);
+    expect(within(sheet).queryByRole("radiogroup")).not.toBeInTheDocument();
+    expect(screen.queryByText("Ưu đãi hôm nay · chọn trong giỏ")).not.toBeInTheDocument();
+  });
+
+  it("409 CAMPAIGN_UNAVAILABLE hết lượt: báo câu gợi ý, bỏ chọn ưu đãi, giữ key và không tạo đơn", async () => {
+    withOffer();
+    server.use(
+      http.post("/api/t/:token/orders", () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: "CAMPAIGN_UNAVAILABLE",
+              message: "Ưu đãi không còn áp dụng",
+              details: { reason: "limit_reached", hint: "Ưu đãi đã hết lượt hôm nay" },
+            },
+          },
+          { status: 409 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderMenu();
+    await addOne(user, "Cà phê sữa");
+    await addOne(user, "Cà phê sữa");
+    await user.click(await screen.findByRole("button", { name: /Xem giỏ · 2 món/ }));
+    const sheet = await screen.findByRole("dialog");
+    await user.click(await within(sheet).findByRole("radio", { name: /Giảm 15k/ }));
+    await user.click(await within(sheet).findByRole("button", { name: "Đặt nước" }));
+
+    expect(await within(sheet).findByRole("alert")).toHaveTextContent("Ưu đãi đã hết lượt hôm nay");
+    expect(within(sheet).getByRole("radio", { name: /Giảm 15k/ })).toHaveAttribute("aria-checked", "false");
+    expect(sessionStorage.getItem(`sc_idem_${MOCK_TOKEN}`)).not.toBeNull();
+    expect(db.orders).toHaveLength(0);
   });
 });

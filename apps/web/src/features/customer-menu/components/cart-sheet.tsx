@@ -1,6 +1,6 @@
 import { Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { formatVND } from "@/shared/lib/money";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { formatDiscount, formatVND } from "@/shared/lib/money";
 import { isTemperature, TEMP_COLOR, TEMP_ICON } from "@/shared/lib/product-badge";
 import { isVNMobile } from "@/shared/lib/phone";
 import { cn } from "@/shared/lib/utils";
@@ -27,6 +27,7 @@ import {
   type CartState,
   type VariantRef,
 } from "../cart";
+import type { Checkout } from "../offers";
 import type { SubmitState } from "../submit";
 import { OptionChoice } from "@/shared/ui/option-choice";
 import { QtyStepper } from "./qty-stepper";
@@ -47,6 +48,10 @@ interface Props {
   onPhone: (v: string) => void;
   submit: SubmitState;
   onSubmit: () => void;
+  // Ưu đãi: danh sách thẻ, tổng theo ưu đãi đang chọn và phần giảm từng dòng (cùng thứ tự với giỏ).
+  offers?: ReactNode;
+  checkout: Checkout;
+  lineDiscounts: number[];
 }
 
 type Group = "sweet" | "ice";
@@ -64,7 +69,8 @@ function lineKeys(cart: CartState): string[] {
 }
 
 export function CartSheet(p: Props) {
-  const total = cartTotal(p.cart);
+  const subtotal = cartTotal(p.cart);
+  const co = p.checkout;
   // Bỏ trống là hợp lệ; đã nhập thì phải đúng số di động.
   const phoneValid = p.phone.trim() === "" || isVNMobile(p.phone);
   // Báo lỗi khi rời ô hoặc khi đã gõ đủ 10 ký tự, không báo giữa lúc đang gõ dở.
@@ -85,6 +91,7 @@ export function CartSheet(p: Props) {
               ? "Sửa số điện thoại hoặc bỏ trống để đặt"
               : null;
   const submitting = p.submit.status === "submitting";
+  const waiting = co.kind === "waiting";
   const hasOptions = p.cart.some((l) => l.sweet || l.ice);
   const verb = orderVerb(p.cart);
   const keys = lineKeys(p.cart);
@@ -125,7 +132,7 @@ export function CartSheet(p: Props) {
         className="space-y-4 px-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!blockedReason && !submitting) p.onSubmit();
+          if (!blockedReason && !submitting && !waiting) p.onSubmit();
         }}
       >
         <ul className="divide-y rounded-lg border">
@@ -148,7 +155,7 @@ export function CartSheet(p: Props) {
                       </p>
                     )}
                   </div>
-                  <span className="tabular-nums">{formatVND(l.unitPrice * l.qty)}</span>
+                  <LineAmount amount={l.unitPrice * l.qty} discount={p.lineDiscounts[i] ?? 0} />
                 </div>
                 <div className="flex items-center justify-between">
                   <QtyStepper
@@ -204,6 +211,7 @@ export function CartSheet(p: Props) {
             Tối đa {MAX_ITEMS_PER_ORDER} món mỗi đơn. Đặt đơn này rồi gọi thêm.
           </p>
         )}
+        {p.offers}
         <div className="space-y-1.5">
           <Label htmlFor="note">Ghi chú</Label>
           <Textarea
@@ -248,12 +256,28 @@ export function CartSheet(p: Props) {
               {p.submit.message}
             </p>
           )}
+          {co.kind === "campaign" && (
+            <>
+              <div className="flex justify-between gap-3 text-sm">
+                <span>Tạm tính</span>
+                <span className="tabular-nums">{formatVND(subtotal)}</span>
+              </div>
+              <div className="flex justify-between gap-3 text-sm">
+                <span>Ưu đãi {co.name}</span>
+                <span className="font-semibold whitespace-nowrap text-success tabular-nums">{formatDiscount(co.discount)}</span>
+              </div>
+            </>
+          )}
           <div className="flex items-center justify-between text-base font-semibold">
             <span>Tổng</span>
-            <span className="tabular-nums">{formatVND(total)}</span>
+            {waiting ? (
+              <span className="font-medium text-muted-foreground">Đang tính…</span>
+            ) : (
+              <span className="tabular-nums">{formatVND(co.total)}</span>
+            )}
           </div>
-          <Button type="submit" variant="cta" className="w-full" disabled={!!blockedReason || submitting}>
-            {submitting ? "Đang gửi…" : verb}
+          <Button type="submit" variant="cta" className="w-full" disabled={!!blockedReason || submitting || waiting}>
+            {submitting ? "Đang gửi…" : waiting ? "Đang tính ưu đãi…" : verb}
           </Button>
           {blockedReason && p.cart.length > 0 && (
             <p className="text-center text-sm text-muted-foreground">{blockedReason}</p>
@@ -261,5 +285,16 @@ export function CartSheet(p: Props) {
         </div>
       </form>
     </BottomSheet>
+  );
+}
+
+// LineAmount: thành tiền dòng; có phần giảm thì gạch giá gốc, hiện giá sau giảm và số giảm.
+function LineAmount({ amount, discount }: { amount: number; discount: number }) {
+  if (discount <= 0) return <span className="tabular-nums">{formatVND(amount)}</span>;
+  return (
+    <span className="text-right tabular-nums">
+      <s className="text-muted-foreground">{formatVND(amount)}</s> <b>{formatVND(amount - discount)}</b>
+      <span className="block text-sm font-semibold text-success">{formatDiscount(discount)}</span>
+    </span>
   );
 }

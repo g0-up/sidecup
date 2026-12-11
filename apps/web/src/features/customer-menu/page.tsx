@@ -20,6 +20,7 @@ import {
 import { AddedToast } from "./components/added-toast";
 import { CartBar } from "./components/cart-bar";
 import { CartSheet } from "./components/cart-sheet";
+import { OfferList, TodayOffers } from "./components/offer-list";
 import { CustomerFooter } from "@/shared/layout/customer-footer";
 import { LoadError } from "./components/load-error";
 import { MenuHeader } from "./components/menu-header";
@@ -29,6 +30,8 @@ import { orderingMessage } from "./ordering-message";
 import { MenuBrowser } from "./components/menu-browser";
 import { useCart } from "./hooks/use-cart";
 import { useMenu, type MenuState } from "./hooks/use-menu";
+import { useQuote } from "./hooks/use-quote";
+import { checkout, lineDiscounts, nudgeDiscount, offerRows, reconcileSelection } from "./offers";
 import { clearIdempotencyKey, ensureIdempotencyKey, orderItems, submitReducer } from "./submit";
 
 const ANNOUNCE_MS = 3000;
@@ -74,6 +77,28 @@ function MenuPage({ token }: { token: string }) {
   const products = useMemo(() => menu?.products ?? [], [menu]);
   const unavailable = useMemo(() => (menu ? unavailableVariants(cart, products) : []), [menu, cart, products]);
 
+  // Ưu đãi: báo giá theo giỏ, chọn tối đa một; ưu đãi đã chọn hết áp được, bị gỡ, hoặc báo giá lỗi thì bỏ chọn.
+  const campaigns = useMemo(() => menu?.campaigns ?? [], [menu]);
+  const items = useMemo(() => orderItems(cart), [cart]);
+  const quote = useQuote(
+    token,
+    items,
+    campaigns.map((c) => c.id),
+  );
+  const [selected, setSelected] = useState<string | null>(null);
+  const rows = offerRows(campaigns, quote.state, quote.key);
+  const keep = quote.state.status === "error" ? null : reconcileSelection(selected, rows);
+  if (keep !== selected) setSelected(keep);
+  const co = checkout(cartTotal(cart), keep, quote.state, quote.key);
+  const discounts =
+    co.kind === "campaign"
+      ? lineDiscounts(
+          items,
+          cart.map((l) => l.unitPrice * l.qty),
+          co.lines,
+        )
+      : [];
+
   useEffect(() => {
     if (!menu) return;
     const next = refreshPrices(cart, products);
@@ -86,7 +111,7 @@ function MenuPage({ token }: { token: string }) {
   const blocked = orderingMessage(m.ordering);
 
   async function placeOrder() {
-    if (inflight.current) return;
+    if (inflight.current || co.kind === "waiting") return;
     inflight.current = true;
     dispatchSubmit({ type: "start" });
     const key = ensureIdempotencyKey(token);
@@ -94,8 +119,9 @@ function MenuPage({ token }: { token: string }) {
       const res = await createOrder(
         token,
         {
-          items: orderItems(cart),
+          items,
           note: note.trim() || undefined,
+          ...(co.kind === "campaign" ? { campaign_id: co.campaign_id, expected_total: co.expected_total } : {}),
           // SĐT không bắt buộc: bỏ trống thì không gửi field, khách không nhận tin Zalo.
           ...(normalizePhone(phone) ? { phone: normalizePhone(phone) } : {}),
         },
@@ -109,6 +135,12 @@ function MenuPage({ token }: { token: string }) {
     } catch (e) {
       if (!isApiError(e)) {
         dispatchSubmit({ type: "fail", message: "Có lỗi xảy ra, vui lòng thử lại" });
+      } else if (e.code === "CAMPAIGN_UNAVAILABLE") {
+        // 409 không tạo đơn nên giữ idempotency key; tổng chỉ lệch thì giữ lựa chọn, báo giá lại để khách xem số mới.
+        if (e.details.reason !== "total_changed") setSelected(null);
+        quote.refresh();
+        const hint = typeof e.details.hint === "string" && e.details.hint;
+        dispatchSubmit({ type: "fail", message: hint || "Ưu đãi không còn áp dụng, vui lòng xem lại giỏ hàng" });
       } else if (e.code === "QR_REVOKED") {
         navigate("/revoked", { replace: true });
       } else if (e.code === "PRODUCT_UNAVAILABLE") {
@@ -163,6 +195,7 @@ function MenuPage({ token }: { token: string }) {
       <MenuHeader menu={m} />
       <OrderingBanner ordering={m.ordering} />
       <MyOrders orders={m.my_orders} />
+      <TodayOffers campaigns={campaigns} />
       <MenuBrowser
         products={m.products}
         categories={m.categories}
@@ -176,7 +209,12 @@ function MenuPage({ token }: { token: string }) {
         {announcement}
       </p>
       <AddedToast text={toast} />
-      <CartBar count={count} total={cartTotal(cart)} onOpen={() => setCartOpen(true)} />
+      <CartBar
+        count={count}
+        total={co.kind === "waiting" ? cartTotal(cart) : co.total}
+        nudge={nudgeDiscount(rows, keep)}
+        onOpen={() => setCartOpen(true)}
+      />
       <CartSheet
         open={cartOpen && cart.length > 0}
         onOpenChange={setCartOpen}
@@ -193,6 +231,18 @@ function MenuPage({ token }: { token: string }) {
         }}
         submit={submit}
         onSubmit={() => void placeOrder()}
+        checkout={co}
+        lineDiscounts={discounts}
+        offers={
+          <OfferList
+            rows={rows}
+            selected={keep}
+            failed={quote.state.status === "error"}
+            co={co}
+            onSelect={setSelected}
+            onRetry={quote.refresh}
+          />
+        }
       />
     </div>
   );

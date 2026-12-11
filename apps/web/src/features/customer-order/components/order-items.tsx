@@ -1,5 +1,5 @@
 import { itemOptions } from "@/shared/api/orders";
-import { formatVND } from "@/shared/lib/money";
+import { formatDiscount, formatVND } from "@/shared/lib/money";
 import type { PublicOrder } from "../api";
 
 export function OrderItems({ order }: { order: PublicOrder }) {
@@ -16,12 +16,33 @@ export function OrderItems({ order }: { order: PublicOrder }) {
                 </p>
                 {opts && <p className="text-sm text-muted-foreground">{opts}</p>}
               </div>
-              <span className="tabular-nums">{formatVND(it.line_total)}</span>
+              {it.discount ? (
+                <span className="text-right tabular-nums">
+                  <s className="text-muted-foreground">{formatVND(it.line_total)}</s>{" "}
+                  <b>{formatVND(it.line_total - it.discount)}</b>
+                </span>
+              ) : (
+                <span className="tabular-nums">{formatVND(it.line_total)}</span>
+              )}
             </li>
           );
         })}
       </ul>
       {order.note && <p className="border-t p-3 text-sm text-muted-foreground">Ghi chú: {order.note}</p>}
+      {order.discount_total > 0 && (
+        <div className="grid gap-1 border-t p-3 text-sm">
+          <p className="flex justify-between gap-3">
+            <span>Tạm tính</span>
+            <span className="tabular-nums">{formatVND(order.subtotal)}</span>
+          </p>
+          <p className="flex justify-between gap-3">
+            <span>Ưu đãi {order.campaign_name}</span>
+            <span className="font-semibold whitespace-nowrap text-success tabular-nums">
+              {formatDiscount(order.discount_total)}
+            </span>
+          </p>
+        </div>
+      )}
       <div className="flex justify-between border-t p-3 font-semibold">
         <span>Tổng</span>
         <span className="tabular-nums">{formatVND(order.total)}</span>

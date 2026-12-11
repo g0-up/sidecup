@@ -12,6 +12,8 @@ export interface OrderItem {
   temperature?: Temperature | null;
   volume_ml?: number;
   line_total: number;
+  // Phần giảm của dòng khi đơn có ưu đãi; line_total vẫn là giá gốc.
+  discount?: number;
 }
 
 // OrderBase là phần đơn khách và người bán đều thấy: không SĐT, không client_id.
@@ -21,7 +23,11 @@ interface OrderBase {
   status: OrderStatus;
   items: OrderItem[];
   note: string | null;
+  // total là số khách trả = subtotal − discount_total.
   total: number;
+  subtotal: number;
+  discount_total: number;
+  campaign_name: string | null;
   partner_name: string;
   table_label: string;
   cancel_reason: string | null;

@@ -20,6 +20,14 @@ export const customerHandlers = [
     return HttpResponse.json(mockMenu(request.headers.get("X-Client-Id") ?? ""));
   }),
 
+  // Báo giá: mock không có ưu đãi; test cần ưu đãi thì ghi đè bằng server.use.
+  http.post("/api/t/:token/quote", async ({ request }) => {
+    const body = (await request.json()) as { items: CreateOrderBody["items"] };
+    const price = (l: CreateOrderBody["items"][number]) =>
+      db.products.find((p) => p.id === l.product_id)?.variants.find((v) => v.temperature === l.temperature)?.price ?? 0;
+    return HttpResponse.json({ subtotal: body.items.reduce((s, l) => s + price(l) * l.qty, 0), offers: [] });
+  }),
+
   http.post("/api/t/:token/orders", async ({ params, request }) => {
     const key = request.headers.get("Idempotency-Key");
     const clientId = request.headers.get("X-Client-Id") ?? "";
@@ -76,6 +84,9 @@ export const customerHandlers = [
       items,
       note: body.note ?? null,
       total: items.reduce((s, i) => s + i.line_total, 0),
+      subtotal: items.reduce((s, i) => s + i.line_total, 0),
+      discount_total: 0,
+      campaign_name: null,
       partner_name: "Quán test",
       table_label: "Bàn 1",
       cancel_reason: null,

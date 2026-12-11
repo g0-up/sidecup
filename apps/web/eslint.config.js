@@ -25,7 +25,14 @@ export default tseslint.config(
   },
   {
     // Component shadcn export cả variant; app/ và context export route/hook kèm component.
-    files: ["src/shared/ui/**/*.tsx", "src/app/**/*.tsx", "src/**/*-context.tsx", "src/test/**/*.tsx"],
+    // Mỗi file loại ưu đãi export một object định nghĩa chứa Form, không export component trần.
+    files: [
+      "src/shared/ui/**/*.tsx",
+      "src/app/**/*.tsx",
+      "src/**/*-context.tsx",
+      "src/test/**/*.tsx",
+      "src/features/admin-campaigns/kinds/*.tsx",
+    ],
     rules: { "react-refresh/only-export-components": "off" },
   },
   {
