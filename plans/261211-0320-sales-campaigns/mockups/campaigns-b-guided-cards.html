@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup B · Ưu đãi: thẻ có dẫn dắt, gợi ý tiết kiệm</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="shared.css">
+<style>
+/* Bản B: có dẫn dắt. Thẻ có câu tóm tắt quy tắc, tạo ưu đãi trên trang riêng theo bước,
+   giỏ khách xếp ưu đãi theo số tiền tiết kiệm và gạch giá từng món. */
+.filters { display: flex; gap: var(--s2); flex-wrap: wrap; margin-bottom: var(--s4); }
+.filters button { min-height: 40px; padding: 0 var(--s4); border: 1px solid var(--border); border-radius: var(--r-pill); background: #fff; color: var(--fg); font: inherit; font-size: var(--t-sm); font-weight: 500; cursor: pointer; }
+.filters button:hover { border-color: var(--input); }
+.filters button[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: #fff; }
+.filters .n { opacity: .7; margin-left: 4px; }
+.c-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--s4); }
+.c-card { display: grid; gap: var(--s3); align-content: start; padding: var(--s4); }
+.c-card.dim { background: #fbfbfb; }
+.c-card.dim h3 { color: var(--muted-fg); }
+.c-card .rule { font-size: var(--t-sm); padding: var(--s2) var(--s3); border-radius: var(--r-md); background: var(--surface-blue-50); color: var(--navy-800); }
+.c-card .meta { display: grid; gap: 2px; font-size: var(--t-sm); color: var(--muted-fg); }
+.bar { height: 6px; border-radius: var(--r-pill); background: var(--muted); overflow: hidden; }
+.bar > i { display: block; height: 100%; background: var(--primary); border-radius: inherit; }
+.bar.full > i { background: var(--warn-fg); }
+.c-card .foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); border-top: 1px solid var(--border); padding-top: var(--s2); }
+
+/* Trang tạo/sửa */
+.crumb { margin: 0 0 var(--s2) calc(-1 * var(--s3)); }
+.kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
+@media (max-width: 720px) { .kinds { grid-template-columns: minmax(0, 1fr); } }
+.kind-card { display: grid; gap: var(--s2); text-align: left; padding: var(--s5); border: 1px solid var(--border); border-radius: var(--r-xl); background: #fff; font: inherit; color: inherit; cursor: pointer; transition: border-color var(--fast) var(--ease), box-shadow var(--fast) var(--ease); }
+.kind-card:hover { border-color: var(--primary); box-shadow: var(--shadow-card); }
+.kind-card h3 { font-size: var(--t-lg); }
+.kind-card .ex { font-size: var(--t-sm); color: var(--navy-800); background: var(--surface-blue-50); border-radius: var(--r-md); padding: var(--s2) var(--s3); }
+.form-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--s6); align-items: start; }
+@media (max-width: 1280px) { body[data-view="both"] .form-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 980px) { .form-layout { grid-template-columns: minmax(0, 1fr); } }
+.steps { display: grid; gap: var(--s4); }
+.step { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: var(--s3); padding: var(--s5); }
+.step .no { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--primary); color: #fff; font-size: var(--t-sm); font-weight: 700; }
+.step .bd { display: grid; gap: var(--s4); min-width: 0; }
+.step h2 { font-size: var(--t-md); }
+.step .sub { color: var(--muted-fg); font-size: var(--t-sm); margin-top: 2px; }
+.summary { position: sticky; top: 72px; display: grid; gap: var(--s3); padding: var(--s5); }
+.summary dl { display: grid; gap: var(--s3); margin: 0; }
+.summary dt { font-size: var(--t-xs); color: var(--muted-fg); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.summary dd { margin: 2px 0 0; font-size: var(--t-sm); }
+.summary .big { font-size: var(--t-md); font-weight: 600; color: var(--navy-900); }
+.suggest { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; font-size: var(--t-sm); }
+.save-bar { position: sticky; bottom: 0; z-index: 5; display: flex; justify-content: flex-end; align-items: center; gap: var(--s3); margin: var(--s4) calc(-1 * var(--s6)) calc(-1 * var(--s6)); padding: var(--s3) var(--s6); background: rgb(255 255 255 / .96); border-top: 1px solid var(--border); }
+@media (max-width: 600px) { .save-bar { margin-inline: calc(-1 * var(--s4)); margin-bottom: calc(-1 * var(--s4)); padding-inline: var(--s4); } }
+.save-bar .msg { margin-right: auto; font-size: var(--t-sm); color: var(--destructive); }
+
+/* Khách: thẻ ưu đãi trên menu và trong giỏ */
+.today { padding: var(--s3) 0 0; }
+.today h2 { padding: 0 var(--s4); font-size: var(--t-sm); font-weight: 600; color: var(--muted-fg); }
+.today-row { display: flex; gap: var(--s2); overflow-x: auto; padding: var(--s2) var(--s4) var(--s1); scroll-snap-type: x mandatory; scrollbar-width: none; }
+.today-card { flex: 0 0 220px; scroll-snap-align: start; display: grid; gap: 2px; align-content: start; padding: var(--s3); border-radius: var(--r-lg); background: var(--surface-blue-50); }
+.today-card b { font-weight: 600; color: var(--navy-900); font-size: var(--t-sm); }
+.today-card span { font-size: var(--t-xs); color: var(--navy-800); }
+.applied { display: flex; gap: var(--s2); align-items: center; padding: var(--s2) var(--s3); border-radius: var(--r-md); background: var(--success-bg); color: var(--success); font-size: var(--t-sm); font-weight: 600; }
+.applied svg { width: 18px; height: 18px; flex: none; }
+.o-cards { display: grid; gap: var(--s2); }
+.o-card { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s1) var(--s3); align-items: center; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-lg); background: #fff; cursor: pointer; transition: border-color var(--fast) var(--ease); }
+.o-card:hover { border-color: var(--input); }
+.o-card[aria-checked="true"] { border-color: var(--success); box-shadow: inset 0 0 0 1px var(--success); }
+.o-card[aria-disabled="true"] { cursor: default; border-style: dashed; background: #fcfcfc; }
+.o-card[aria-disabled="true"]:hover { border-color: var(--border); }
+.o-card .nm { font-weight: 600; }
+.o-card[aria-disabled="true"] .nm { color: var(--muted-fg); }
+.o-card .amt { font-weight: 700; color: var(--success); font-variant-numeric: tabular-nums; }
+.o-card .hint-line { grid-column: 1 / -1; font-size: var(--t-sm); color: var(--warn-fg); }
+.o-card .act { grid-column: 2; grid-row: 2; justify-self: end; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 var(--s3); border-radius: var(--r-pill); border: 1px solid var(--primary); color: var(--primary); font-size: var(--t-sm); font-weight: 600; }
+.o-card[aria-checked="true"] .act { background: var(--success); border-color: var(--success); color: #fff; }
+.o-card .act svg { width: 14px; height: 14px; }
+.best { position: absolute; top: -9px; left: var(--s3); padding: 0 var(--s2); border-radius: var(--r-pill); background: var(--cta); color: #fff; font-size: var(--t-xs); font-weight: 700; line-height: 18px; }
+.nudge { display: flex; justify-content: center; margin-bottom: var(--s2); }
+.nudge span { padding: 4px var(--s3); border-radius: var(--r-pill); background: var(--success-bg); color: var(--success); font-size: var(--t-sm); font-weight: 600; box-shadow: var(--shadow-card); }
+</style>
+</head>
+<body>
+<div class="mock-bar"></div>
+<div class="stage">
+  <section class="pane-seller" aria-label="Màn người bán">
+    <p class="pane-label">Người bán · Gọi nước</p>
+    <div class="seller-app">
+      <div class="s-top"><span class="s-brand">Gọi nước</span>
+        <nav class="s-nav" aria-label="Trang người bán">
+          <button data-tab="orders">Đơn</button><button disabled>Bảng giá</button><button disabled>Menu</button><button disabled>Quán</button><button disabled>Sale</button><button data-tab="campaigns">Ưu đãi</button><button disabled>Báo cáo</button>
+        </nav></div>
+      <main class="s-main" id="seller-main"></main>
+    </div>
+  </section>
+  <section class="pane-buyer" aria-label="Màn khách">
+    <p class="pane-label">Khách</p>
+    <div class="phone"><div class="phone-screen" id="buyer"></div></div>
+  </section>
+</div>
+<script src="shared.js"></script>
+<script>
+"use strict";
+mountMockBar("B");
+document.querySelector(".pane-buyer .pane-label").textContent = `Khách · ${PARTNER_NAME[BUYER_PARTNER]} · ${BUYER_TABLE}`;
+
+/* ---------- Người bán: danh sách thẻ ---------- */
+const S = { tab: "campaigns", page: "list", filter: "all", f: null };
+const main = document.getElementById("seller-main");
+const FILTERS = [["all", "Tất cả"], ["running", "Đang chạy"], ["scheduled", "Sắp chạy"], ["exhausted", "Hết lượt"], ["off", "Đang tắt"], ["expired", "Đã hết hạn"]];
+
+function usageBlock(c) {
+  const lim = c.limits.daily != null ? { used: c.usage.today, max: c.limits.daily, unit: "hôm nay" } : c.limits.total != null ? { used: c.usage.total, max: c.limits.total, unit: "tổng" } : null;
+  if (!lim) return `<p class="small">${usageText(c)}</p>`;
+  const pct = Math.min(100, Math.round((lim.used / lim.max) * 100));
+  return `<div style="display:grid;gap:6px"><div class="spread small"><span>${usageText(c)}</span><span class="num muted">${lim.used}/${lim.max} ${lim.unit}</span></div>
+    <div class="bar${pct >= 100 ? " full" : ""}" role="progressbar" aria-label="Lượt dùng ${lim.unit}" aria-valuemin="0" aria-valuemax="${lim.max}" aria-valuenow="${lim.used}"><i style="width:${pct}%"></i></div></div>`;
+}
+function listHTML() {
+  const all = Store.campaigns, counts = {};
+  all.forEach((c) => { const s = campaignStatus(c); counts[s] = (counts[s] || 0) + 1; });
+  const shown = S.filter === "all" ? all : all.filter((c) => campaignStatus(c) === S.filter);
+  const head = `<div class="page-head"><div><h1>Ưu đãi</h1><p class="sub">Khách chọn tối đa một ưu đãi mỗi đơn, giỏ hàng gợi ý ưu đãi tiết kiệm nhất.</p></div>
+    <button class="btn btn-primary" data-new>${ICON.plus}Tạo ưu đãi</button></div>`;
+  if (!all.length) return head + `<div class="card" style="padding:48px 24px;text-align:center;display:grid;gap:12px;justify-items:center"><h2>Chưa có ưu đãi nào</h2><p class="muted" style="max-width:420px">Bắt đầu bằng một kiểu quen thuộc: mua 2 tặng 1, giờ vàng giảm giá, hoặc combo đồng giá.</p><button class="btn btn-primary" data-new>${ICON.plus}Tạo ưu đãi</button></div>`;
+  const tabs = `<div class="filters" role="group" aria-label="Lọc theo trạng thái">${FILTERS.filter(([k]) => k === "all" || counts[k]).map(([k, l]) => `<button aria-pressed="${S.filter === k}" data-filter="${k}">${l}<span class="n">${k === "all" ? all.length : counts[k]}</span></button>`).join("")}</div>`;
+  const cards = shown.map((c) => { const st = campaignStatus(c), dim = st === "off" || st === "expired";
+    return `<article class="card c-card${dim ? " dim" : ""}">
+      <div class="spread">${statusHTML(c)}<span class="tag out">${KINDS[c.kind].label}</span></div>
+      <div><h3>${esc(c.name)}</h3>${c.description ? `<p class="muted small">${esc(c.description)}</p>` : ""}</div>
+      <p class="rule">${esc(KINDS[c.kind].summary(c.config))}${c.conditions.min_subtotal ? `, đơn từ ${fmt(c.conditions.min_subtotal)}` : ""}${c.conditions.min_items ? `, từ ${c.conditions.min_items} món` : ""}.</p>
+      <div class="meta"><span>${esc(scheduleText(c))}</span><span>${esc(partnersText(c))}</span></div>
+      ${usageBlock(c)}
+      <div class="foot"><label class="row small" style="gap:4px"><button class="switch" role="switch" aria-checked="${c.active}" aria-label="Bật ${esc(c.name)}" data-toggle="${c.id}"></button>${c.active ? "Đang bật" : "Đang tắt"}</label>
+        <span class="row" style="gap:0"><button class="btn btn-ghost" data-edit="${c.id}">${ICON.edit}Sửa</button><button class="icon-btn" aria-label="Xoá ${esc(c.name)}" title="Xoá" data-del="${c.id}">${ICON.trash}</button></span></div></article>`; }).join("");
+  return head + tabs + `<div class="c-grid">${cards || `<p class="muted">Không có ưu đãi ở trạng thái này.</p>`}</div>`;
+}
+
+/* ---------- Trang tạo/sửa theo bước ---------- */
+function suggestName(d) {
+  const c = d.config; if (!c) return "";
+  const short = (g) => groupLabel(g).toLowerCase().replace("món bất kỳ", "món");
+  switch (d.kind) {
+    case "buy_get": {
+      const A = short(c.buy.group), B = short(getGroup(c));
+      if (c.adjustment.type === "free") return c.get.same_as_buy ? `Mua ${c.buy.qty} tặng ${c.get.qty} ${A}` : `Mua ${A} tặng ${B}`;
+      if (c.adjustment.type === "fixed_price") return `${cap(A)} thêm ${fmt(c.adjustment.value || 0).replace(".000đ", "k")} có ${B}`;
+      return `Mua ${c.buy.qty} ${A}, ${ADJ_TEXT(c.adjustment)} ${B}`;
+    }
+    case "item_discount": return `${cap(short(c.group))} ${ADJ_TEXT(c.adjustment)}`;
+    case "order_discount": return c.type === "percent" ? `Giảm ${c.value || "…"}% cả đơn` : `Giảm ${fmt(c.value || 0)} cả đơn`;
+    case "bundle_price": return `Combo ${c.slots.map((s) => short(s.group)).join(" + ")} ${fmt(c.price || 0).replace(".000đ", "k")}`;
+  }
+  return "";
+}
+function openForm(c) {
+  S.page = "form";
+  S.f = { draft: c ? clone(c) : newDraft(), isNew: !c, E: {}, tried: false, top: "" };
+  renderSeller(); window.scrollTo({ top: 0 });
+  main.querySelector(c ? "#f-name" : ".kind-card")?.focus({ preventScroll: true });
+}
+function stepHTML(n, title, sub, body) { return `<section class="card step" aria-labelledby="st-${n}"><span class="no" aria-hidden="true">${n}</span><div class="bd"><div><h2 id="st-${n}">${title}</h2>${sub ? `<p class="sub">${sub}</p>` : ""}</div>${body}</div></section>`; }
+function formSectionsHTML() {
+  const { draft: d, E, isNew } = S.f, sug = suggestName(d);
+  const kindLine = `<div class="spread"><span class="row"><span class="tag">${KINDS[d.kind].label}</span><span class="muted small">${KINDS[d.kind].description}</span></span>${isNew ? `<button type="button" class="btn btn-ghost" data-change-kind>Đổi kiểu</button>` : ""}</div>`;
+  return `${S.f.top ? `<p class="form-alert" role="alert">${esc(S.f.top)}</p>` : ""}
+    ${stepHTML(1, "Quy tắc", isNew ? "" : "Kiểu ưu đãi không đổi được sau khi tạo.", kindLine + kindFormHTML(d, E))}
+    ${stepHTML(2, "Tên hiện cho khách", "Khách đọc tên này trong giỏ hàng, nên viết như lời mời.", basicsHTML(d, E) + (sug && sug !== d.name ? `<p class="suggest"><span class="muted">Gợi ý:</span><button type="button" class="btn btn-outline" style="min-height:36px" data-use-name="${esc(sug)}">${esc(sug)}</button></p>` : ""))}
+    ${stepHTML(3, "Khi nào chạy", "", timeHTML(d, E) + `<label class="check"><input type="checkbox" data-path="active"${d.active ? " checked" : ""}><span>Bật ngay sau khi lưu</span></label>`)}
+    ${stepHTML(4, "Điều kiện và giới hạn", "Để trống những ô không cần.", conditionsHTML(d, E) + limitsHTML(d, E))}
+    ${stepHTML(5, "Quán áp dụng", "", `<div><button type="button" class="btn btn-ghost" style="margin-left:-12px" data-all-partners>${d.partner_ids.length === PARTNERS.length ? "Bỏ chọn tất cả" : "Chọn tất cả quán"}</button></div>` + partnersHTML(d, E))}`;
+}
+function summaryHTML() {
+  const d = S.f.draft;
+  const cond = [d.conditions.min_subtotal && `Đơn từ ${fmt(d.conditions.min_subtotal)}`, d.conditions.min_items && `Từ ${d.conditions.min_items} món`].filter(Boolean).join(" · ") || "Không có";
+  const lim = [d.limits.total && `${d.limits.total} lượt`, d.limits.daily && `${d.limits.daily} lượt/ngày`].filter(Boolean).join(" · ") || "Không giới hạn";
+  return `<h2 style="font-size:var(--t-sm);color:var(--muted-fg)">Tóm tắt</h2>
+    <p class="big">${esc(d.name || "(chưa đặt tên)")}</p>
+    <dl><div><dt>Quy tắc</dt><dd>${esc(KINDS[d.kind].summary(d.config))}.</dd></div>
+      <div><dt>Thời gian</dt><dd>${esc(scheduleText(d))}</dd></div>
+      <div><dt>Điều kiện</dt><dd>${esc(cond)}</dd></div>
+      <div><dt>Giới hạn</dt><dd>${esc(lim)}</dd></div>
+      <div><dt>Quán</dt><dd>${d.partner_ids.length ? esc(partnersText(d)) : '<span class="muted">Chưa chọn</span>'}</dd></div>
+      <div><dt>Sau khi lưu</dt><dd>${d.active ? statusHTML({ ...d, usage: d.usage }) : '<span class="status mute">Đang tắt</span>'}</dd></div></dl>
+    <p class="xs muted">Máy chủ tự tính tiền giảm khi khách đặt; món đắt nhất được ưu tiên, đơn còn tối thiểu 10.000đ.</p>`;
+}
+function formHTML() {
+  const { draft: d, isNew } = S.f;
+  const head = `<button class="btn btn-ghost crumb" data-back>${ICON.back}Ưu đãi</button><div class="page-head"><div><h1>${isNew ? "Tạo ưu đãi" : "Sửa ưu đãi"}</h1>${isNew && !d.kind ? `<p class="sub">Bước 1: chọn kiểu ưu đãi gần nhất với điều bạn muốn.</p>` : ""}</div></div>`;
+  if (!d.kind) return head + `<div class="kinds">${KIND_ORDER.map((k) => `<button class="kind-card" data-kind="${k}"><h3>${KINDS[k].label}</h3><p class="muted">${KINDS[k].description}</p><p class="ex">${KINDS[k].example}</p></button>`).join("")}</div>`;
+  return head + `<div class="form-layout"><form class="steps" id="steps" novalidate>${formSectionsHTML()}</form><aside class="card summary" id="summary" aria-live="polite">${summaryHTML()}</aside></div>
+    <div class="save-bar"><span class="msg" id="save-msg"></span><button class="btn btn-outline" data-back>Huỷ</button><button class="btn btn-primary" data-save>${isNew ? "Tạo ưu đãi" : "Lưu thay đổi"}</button></div>`;
+}
+function onFormChange(re) {
+  const steps = document.getElementById("steps"); if (!steps) return;
+  if (S.f.tried) S.f.E = validateCampaign(S.f.draft);
+  if (re) rerenderKeepFocus(steps, formSectionsHTML());
+  else { if (S.f.tried) refreshErrors(steps, S.f.E); refreshSuggest(); }
+  document.getElementById("summary").innerHTML = summaryHTML();
+  if (S.f.tried) document.getElementById("save-msg").textContent = Object.keys(S.f.E).length ? "Còn ô cần sửa" : "";
+}
+function refreshSuggest() {
+  // Gợi ý tên đi theo quy tắc; vẽ lại riêng bước 2 khi gợi ý đổi.
+  const sug = suggestName(S.f.draft), btn = main.querySelector("[data-use-name]");
+  if ((btn?.dataset.useName || "") !== (sug && sug !== S.f.draft.name ? sug : "")) rerenderKeepFocus(document.getElementById("steps"), formSectionsHTML());
+}
+function save() {
+  const f = S.f, btn = main.querySelector("[data-save]");
+  f.tried = true; f.top = ""; f.E = validateCampaign(f.draft);
+  const steps = document.getElementById("steps");
+  if (Object.keys(f.E).length) { rerenderKeepFocus(steps, formSectionsHTML()); document.getElementById("save-msg").textContent = "Còn ô cần sửa"; focusFirstError(steps); return; }
+  btn.disabled = true; btn.innerHTML = '<span class="spin" aria-hidden="true"></span>Đang lưu…';
+  setTimeout(() => {
+    if (Store.campaigns.some((c) => c.id !== f.draft.id && c.name.trim().toLowerCase() === f.draft.name.trim().toLowerCase())) {
+      btn.disabled = false; btn.textContent = f.isNew ? "Tạo ưu đãi" : "Lưu thay đổi";
+      f.E = { name: "Tên này đã dùng cho một ưu đãi khác" }; f.top = "Chưa lưu được. Kiểm tra các ô được đánh dấu.";
+      rerenderKeepFocus(steps, formSectionsHTML()); focusFirstError(steps); return;
+    }
+    const c = f.draft; if (!c.id) c.id = uid();
+    S.page = "list"; S.f = null; S.filter = "all"; Store.save(clone(c));
+    toast(f.isNew ? `Đã tạo "${c.name}"` : `Đã lưu "${c.name}"`);
+  }, 500);
+}
+function renderSeller() {
+  document.querySelectorAll(".s-nav [data-tab]").forEach((b) => b.setAttribute("aria-current", b.dataset.tab === S.tab ? "page" : "false"));
+  if (S.tab === "orders") { main.innerHTML = `<div class="page-head"><div><h1>Đơn</h1><p class="sub">Tổng là số khách trả. Đơn có ưu đãi hiện nhãn xanh cạnh tổng.</p></div></div>${sellerOrdersHTML()}`; return; }
+  main.innerHTML = S.page === "form" ? formHTML() : listHTML();
+}
+document.querySelector(".s-nav").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) { S.tab = b.dataset.tab; renderSeller(); } });
+bindForm(main, () => (S.page === "form" && S.f?.draft?.kind ? S.f.draft : null), onFormChange);
+main.addEventListener("click", (e) => {
+  const t = e.target.closest("button"); if (!t) return;
+  if (t.dataset.new !== undefined) openForm(null);
+  else if (t.dataset.edit) openForm(Store.campaigns.find((c) => c.id === t.dataset.edit));
+  else if (t.dataset.filter) { S.filter = t.dataset.filter; renderSeller(); main.querySelector(`[data-filter="${S.filter}"]`)?.focus(); }
+  else if (t.dataset.toggle) { const c = Store.campaigns.find((x) => x.id === t.dataset.toggle); Store.setActive(c.id, !c.active); toast(`${c.active ? "Đã bật" : "Đã tắt"} "${c.name}". Khách thấy thay đổi ngay.`); main.querySelector(`[data-toggle="${c.id}"]`)?.focus(); }
+  else if (t.dataset.del) { const c = Store.campaigns.find((x) => x.id === t.dataset.del); confirmDelete(c, () => { Store.remove(c.id); toast(`Đã xoá "${c.name}"`); }); }
+  else if (t.dataset.back !== undefined) { S.page = "list"; S.f = null; renderSeller(); }
+  else if (t.dataset.kind) { S.f.draft.kind = t.dataset.kind; S.f.draft.config = KINDS[t.dataset.kind].defaults(); renderSeller(); main.querySelector("#steps input")?.focus(); }
+  else if (t.dataset.changeKind !== undefined) { S.f.draft.kind = null; S.f.draft.config = null; renderSeller(); main.querySelector(".kind-card")?.focus(); }
+  else if (t.dataset.useName) { S.f.draft.name = t.dataset.useName; onFormChange(true); main.querySelector("#f-name")?.focus(); }
+  else if (t.dataset.allPartners !== undefined) { S.f.draft.partner_ids = S.f.draft.partner_ids.length === PARTNERS.length ? [] : PARTNERS.map((p) => p.id); onFormChange(true); }
+  else if (t.dataset.save !== undefined) save();
+});
+main.addEventListener("submit", (e) => e.preventDefault());
+
+/* ---------- Khách: thẻ ưu đãi, gợi ý tiết kiệm nhất, gạch giá từng món ---------- */
+function sortedRows(rows) {
+  const rank = (r) => (r.state === "eligible" ? 0 : r.state === "pending" ? 1 : 2);
+  return [...rows].sort((a, b) => rank(a) - rank(b) || (b.discount || 0) - (a.discount || 0));
+}
+const buyer = createBuyer(document.getElementById("buyer"), {
+  strikeLines: true,
+  menuOffersHTML(camps) {
+    if (!camps.length) return "";
+    return `<section class="today" aria-labelledby="today-t"><h2 id="today-t">Ưu đãi hôm nay · chọn trong giỏ</h2>
+      <div class="today-row" tabindex="0" aria-label="Danh sách ưu đãi, cuộn ngang">${camps.map((c) => `<div class="today-card"><b>${esc(c.name)}</b>${c.description ? `<span>${esc(c.description)}</span>` : ""}</div>`).join("")}</div></section>`;
+  },
+  barExtraHTML(c) {
+    if (c.selected || !c.fresh) return "";
+    const best = c.rows.filter((r) => r.state === "eligible").sort((a, b) => b.discount - a.discount)[0];
+    return best ? `<div class="nudge"><span>Có ưu đãi ${minus(best.discount)} · mở giỏ để áp dụng</span></div>` : "";
+  },
+  lineHTML({ l, p, amount, d }) {
+    return `<div class="line"><div class="spread"><p style="font-weight:600">${p.name}</p><span class="num" style="text-align:right">${d ? `<span class="strike">${fmt(amount)}</span> <b>${fmt(amount - d)}</b>` : fmt(amount)}</span></div>
+      <div class="spread"><span class="muted small num">${fmt(p.price)} / món${d ? ` · <span class="save">${minus(d)}</span>` : ""}</span><div class="stepper"><button class="icon-btn" data-act="dec" data-pid="${l.pid}" aria-label="Bớt ${p.name}">${ICON.minusI}</button><output>${l.qty}</output><button class="icon-btn" data-act="inc" data-pid="${l.pid}" aria-label="Thêm ${p.name}">${ICON.plus}</button></div></div></div>`;
+  },
+  cartOffersHTML(c) {
+    if (!c.rows.length) return "";
+    const rows = sortedRows(c.rows), eligible = rows.filter((r) => r.state === "eligible");
+    const bestId = eligible.length > 1 ? eligible[0].id : null;
+    const sel = c.co.kind === "campaign" ? c.co : null;
+    return `<section aria-labelledby="offers-t" style="display:grid;gap:var(--s3)"><h3 id="offers-t">Ưu đãi <span class="muted small" style="font-weight:400">· dùng 1 ưu đãi mỗi đơn</span></h3>
+      ${sel ? `<p class="applied" role="status">${ICON.check}Đã áp dụng "${esc(sel.name)}" · tiết kiệm ${minus(sel.discount)}</p>` : ""}
+      ${c.qs.status === "error" ? `<p class="hint" role="status">Chưa tính được ưu đãi lúc này. Bạn vẫn đặt đơn được với giá gốc.</p>` : ""}
+      <div class="o-cards" role="radiogroup" aria-labelledby="offers-t">${rows.map((r) => {
+        const on = c.selected === r.id;
+        const amt = r.state === "eligible" ? `<span class="amt">${minus(r.discount)}</span>` : r.state === "pending" && c.qs.status !== "error" ? '<span class="muted small">Đang tính…</span>' : "<span></span>";
+        const act = r.state === "eligible" ? `<span class="act" aria-hidden="true">${on ? ICON.check + "Đã áp dụng" : "Áp dụng"}</span>` : "";
+        return `<div class="o-card" role="radio" tabindex="0" aria-checked="${on}" data-act="select" data-id="${r.id}"${r.state === "ineligible" ? ' aria-disabled="true"' : ""}>
+          ${bestId === r.id ? '<span class="best">Tiết kiệm nhất</span>' : ""}
+          <div><p class="nm">${esc(r.name)}</p>${r.description ? `<p class="small muted">${esc(r.description)}</p>` : ""}</div>${amt}
+          ${r.state === "ineligible" ? `<p class="hint-line">${esc(r.hint)}</p>` : act}</div>`;
+      }).join("")}</div></section>`;
+  },
+});
+Store.on(() => { if (S.page !== "form") renderSeller(); });
+renderSeller();
+</script>
+</body>
+</html>

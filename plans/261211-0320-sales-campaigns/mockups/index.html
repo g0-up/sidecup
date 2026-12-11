@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup ưu đãi · chọn bản A hoặc B</title>
+<meta name="claude:search" content="Hai bản mockup tương tác cho tính năng ưu đãi bán hàng của một quán nước gọi món tại bàn. Người bán tạo, sửa, bật tắt ưu đãi kiểu mua X tặng Y, giảm giá món, giảm cả đơn, combo đồng giá; khách chọn một ưu đãi trong giỏ hàng và xem số tiền giảm trước khi đặt. Giao diện sản phẩm tiếng Việt, khung điện thoại bên cạnh màn quản trị.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="shared.css">
+<style>
+.wrap { max-width: 1080px; margin: 0 auto; padding: var(--s8) var(--s6) var(--s10); display: grid; gap: var(--s6); }
+@media (max-width: 600px) { .wrap { padding: var(--s5) var(--s4) var(--s8); } }
+.lead { max-width: 68ch; color: var(--muted-fg); }
+.pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5); }
+@media (max-width: 820px) { .pick { grid-template-columns: minmax(0, 1fr); } }
+.v { display: grid; gap: var(--s4); align-content: start; padding: var(--s6); }
+.v .tag { justify-self: start; }
+.v h2 { font-size: var(--t-xl); }
+.v ul { margin: 0; padding-left: 1.1em; display: grid; gap: 6px; font-size: var(--t-sm); }
+.v h3 { font-size: var(--t-sm); color: var(--muted-fg); text-transform: uppercase; letter-spacing: .04em; }
+.v .btn { justify-self: start; }
+.same { padding: var(--s5) var(--s6); display: grid; gap: var(--s3); }
+.same ul, .try ol { margin: 0; padding-left: 1.1em; display: grid; gap: 6px; font-size: var(--t-sm); }
+table.cmp td:first-child { font-weight: 600; width: 22%; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header style="display:grid;gap:var(--s2)">
+    <p class="small muted">Kế hoạch 261211-0320 · Chiến dịch ưu đãi</p>
+    <h1 style="font-size:var(--t-2xl)">Hai bản mockup để chọn</h1>
+    <p class="lead">Cả hai bản đều chạy được: người bán tạo, sửa, bật tắt, xoá ưu đãi; khách thêm món, chọn ưu đãi trong giỏ, đặt đơn và thấy dòng giảm trên trang đơn, VietQR và thẻ đơn của quán. Số tiền giảm do mockup tự tính để minh hoạ; bản thật lấy từ API báo giá của server.</p>
+  </header>
+
+  <div class="pick">
+    <article class="card v">
+      <span class="tag">Bản A</span>
+      <h2>Bám sát plan</h2>
+      <p class="muted">Gọn, ít màn mới, khớp từng dòng của phase 10 và 11.</p>
+      <h3>Người bán</h3>
+      <ul><li>Bảng danh sách: tên, loại, trạng thái, lượt dùng, quán, công tắc bật.</li><li>Tạo và sửa trong một dialog cuộn dọc; chọn kiểu bằng 4 ô radio.</li></ul>
+      <h3>Khách</h3>
+      <ul><li>Menu có một dòng gập "N ưu đãi", mở ra xem danh sách.</li><li>Giỏ hàng: nhóm radio "Ưu đãi" phía trên Tổng, giữ đúng thứ tự seller tạo.</li><li>Chỉ hiện dòng "Ưu đãi &lt;tên&gt; −X"; không gạch giá từng món trong giỏ.</li></ul>
+      <a class="btn btn-primary" href="campaigns-a-list-dialog.html">Mở bản A</a>
+    </article>
+    <article class="card v">
+      <span class="tag">Bản B</span>
+      <h2>Có dẫn dắt</h2>
+      <p class="muted">Thêm câu chữ và gợi ý để seller ít đoán, khách dễ thấy món hời.</p>
+      <h3>Người bán</h3>
+      <ul><li>Thẻ có câu tóm tắt quy tắc ("Mua 2 Trà sữa, tặng 1…"), thanh lượt dùng khi có giới hạn, lọc theo trạng thái.</li><li>Tạo trên trang riêng: chọn kiểu bằng 4 thẻ có ví dụ, rồi 5 bước đánh số, khung Tóm tắt dính bên phải, gợi ý tên từ quy tắc.</li></ul>
+      <h3>Khách</h3>
+      <ul><li>Menu có dải thẻ "Ưu đãi hôm nay" cuộn ngang.</li><li>Giỏ xếp ưu đãi đủ điều kiện lên đầu theo số tiền, nhãn "Tiết kiệm nhất", nút Áp dụng.</li><li>Gạch giá từng món được giảm; thanh giỏ nhắc "Có ưu đãi −X".</li></ul>
+      <a class="btn btn-primary" href="campaigns-b-guided-cards.html">Mở bản B</a>
+    </article>
+  </div>
+
+  <section class="card" aria-labelledby="cmp-t">
+    <h2 id="cmp-t" style="padding:var(--s5) var(--s6) 0">So sánh nhanh</h2>
+    <table class="cmp"><thead><tr><th>Tiêu chí</th><th>Bản A</th><th>Bản B</th></tr></thead><tbody>
+      <tr><td>Khối lượng làm</td><td>Ít nhất, đúng phạm vi plan</td><td>Thêm: câu tóm tắt quy tắc (dùng lại được cho thẻ), trang form riêng, sắp xếp và gạch giá trong giỏ</td></tr>
+      <tr><td>Seller hiểu quy tắc</td><td>Phải mở dialog để đọc lại cấu hình</td><td>Đọc được ngay trên thẻ và trong Tóm tắt khi đang nhập</td></tr>
+      <tr><td>Khách thấy món hời</td><td>Phải mở giỏ và đọc từng dòng</td><td>Thấy ưu đãi trên menu, giỏ đẩy ưu đãi lớn nhất lên đầu</td></tr>
+      <tr><td>Rủi ro so với plan</td><td>Không</td><td>Gạch giá từng món và sắp xếp theo số tiền cần thêm việc ở phase 10; vẫn không tự chọn thay khách</td></tr>
+      <tr><td>Nhiều quán, nhiều ưu đãi</td><td>Bảng dài dễ quét</td><td>Lọc trạng thái giúp khi có trên 10 ưu đãi</td></tr>
+    </tbody></table>
+  </section>
+
+  <section class="card same">
+    <h2>Giống nhau ở cả hai bản</h2>
+    <ul>
+      <li>Mỗi đơn một ưu đãi. Khách tự chọn; bấm lại ưu đãi đang chọn để bỏ chọn.</li>
+      <li>Trạng thái dòng ưu đãi: "Đang tính…", đủ điều kiện "−15.000đ", chưa đủ thì mờ kèm gợi ý ("Thêm 1 món Cơm trưa", "Đơn từ 200.000đ · còn thiếu …", "Hôm nay đã hết lượt").</li>
+      <li>Khi đang chờ báo giá, Tổng hiện "Đang tính…" và nút đặt bị khoá. Báo giá lỗi thì bỏ chọn và vẫn đặt được giá gốc.</li>
+      <li>Đặt đơn gặp 409 thì giữ giỏ, hiện lý do, bỏ chọn và tính lại.</li>
+      <li>Danh sách seller vẫn ghi "Đang chạy" khi ngoài khung giờ; khách chỉ thấy ưu đãi trong khung giờ.</li>
+    </ul>
+  </section>
+
+  <section class="card same try">
+    <h2>Gợi ý thử</h2>
+    <ol>
+      <li>Khách: thêm 3 trà sữa khác vị, mở giỏ, chọn "Mua 2 tặng 1 trà sữa": ly rẻ nhất (khoai môn 28.000đ) được tặng.</li>
+      <li>Thêm 1 Cơm gà + 1 Nước cam: "Combo cơm + nước 45k" giảm 20.000đ, "Cơm trưa thêm 20k có nước" giảm 10.000đ.</li>
+      <li>Đổi "Giờ giả lập" sang 15:00: ưu đãi cơm trưa biến mất khỏi menu, "Giờ vàng" xuất hiện.</li>
+      <li>Bật "Báo giá lỗi" hoặc bấm "Ưu đãi vừa hết lượt (409)" trước khi đặt để xem các trạng thái lỗi.</li>
+      <li>Người bán: tắt một ưu đãi và xem giỏ khách cập nhật; tạo ưu đãi mới và bấm Lưu khi chưa nhập gì để xem lỗi.</li>
+    </ol>
+  </section>
+</div>
+</body>
+</html>

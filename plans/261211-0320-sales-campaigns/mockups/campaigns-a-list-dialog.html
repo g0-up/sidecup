@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup A · Ưu đãi: bảng + dialog, radio trong giỏ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="shared.css">
+<style>
+/* Bản A: bám sát plan. Danh sách dạng bảng, form trong dialog, ưu đãi trong giỏ là nhóm radio. */
+.c-name { font-weight: 600; }
+.kind-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
+@media (max-width: 520px) { .kind-grid { grid-template-columns: minmax(0, 1fr); } }
+.kind-opt { position: relative; }
+.kind-opt input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.kind-opt > span { display: grid; gap: 2px; height: 100%; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: #fff; }
+.kind-opt b { font-weight: 600; }
+.kind-opt small { color: var(--muted-fg); font-size: var(--t-sm); }
+.kind-opt input:checked + span { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); background: var(--secondary); }
+.kind-opt input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 2px; }
+.sec { display: grid; gap: var(--s3); }
+.sec + .sec { border-top: 1px solid var(--border); padding-top: var(--s5); }
+.sec > h3 { font-size: var(--t-md); }
+.kind-fixed { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
+
+/* Bảng thành thẻ xếp chồng trên màn hẹp. */
+@media (max-width: 860px) {
+  table.stacked thead { display: none; }
+  table.stacked tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s1) var(--s3); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--border); }
+  table.stacked tbody tr:last-child { border-bottom: 0; }
+  table.stacked td { padding: 0; border: 0; }
+  table.stacked td.full { grid-column: 1 / -1; }
+  table.stacked td.sw { grid-row: 1; grid-column: 2; }
+  table.stacked .lbl-m { display: inline; color: var(--muted-fg); margin-right: 4px; }
+}
+.lbl-m { display: none; }
+
+/* Khách: danh sách ưu đãi trên menu và nhóm radio trong giỏ. */
+.offer-toggle { display: flex; width: calc(100% - 32px); margin: var(--s3) var(--s4) 0; align-items: center; gap: var(--s2); min-height: 44px; padding: 0 var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: #fff; cursor: pointer; text-align: left; }
+.offer-toggle svg { width: 18px; height: 18px; color: var(--primary); flex: none; }
+.offer-toggle .chev { margin-left: auto; transition: transform var(--fast) var(--ease); }
+.offer-toggle[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.offer-menu-list { margin: var(--s2) var(--s4) 0; padding: var(--s1) var(--s3); list-style: none; border-radius: var(--r-md); background: var(--secondary); }
+.offer-menu-list li { padding: var(--s2) 0; }
+.offer-menu-list li + li { border-top: 1px solid #d3dbec; }
+.offers h3 { margin-bottom: var(--s2); }
+.offer-list { border: 1px solid var(--border); border-radius: var(--r-lg); }
+.offer-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: var(--s3); align-items: start; min-height: 56px; padding: var(--s3); cursor: pointer; }
+.offer-row + .offer-row { border-top: 1px solid var(--border); }
+.offer-row:hover { background: #fbfbfc; }
+.offer-row .dot { width: 20px; height: 20px; margin-top: 1px; border-radius: 50%; border: 2px solid var(--input); display: grid; place-items: center; }
+.offer-row[aria-checked="true"] { background: var(--success-bg); }
+.offer-row[aria-checked="true"] .dot { border-color: var(--success); }
+.offer-row[aria-checked="true"] .dot::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--success); }
+.offer-row[aria-disabled="true"] { cursor: default; background: none; }
+.offer-row[aria-disabled="true"] .nm, .offer-row[aria-disabled="true"] .dot { opacity: .55; }
+.offer-row .nm { font-weight: 600; }
+.offer-row .hint-line { color: var(--warn-fg); font-size: var(--t-sm); margin-top: 2px; }
+.offer-row .amt { font-size: var(--t-sm); padding-top: 1px; }
+</style>
+</head>
+<body>
+<div class="mock-bar"></div>
+<div class="stage">
+  <section class="pane-seller" aria-label="Màn người bán">
+    <p class="pane-label">Người bán · Gọi nước</p>
+    <div class="seller-app">
+      <div class="s-top"><span class="s-brand">Gọi nước</span>
+        <nav class="s-nav" aria-label="Trang người bán">
+          <button data-tab="orders">Đơn</button><button disabled>Bảng giá</button><button disabled>Menu</button><button disabled>Quán</button><button disabled>Sale</button><button data-tab="campaigns">Ưu đãi</button><button disabled>Báo cáo</button>
+        </nav></div>
+      <main class="s-main" id="seller-main"></main>
+    </div>
+  </section>
+  <section class="pane-buyer" aria-label="Màn khách">
+    <p class="pane-label">Khách</p>
+    <div class="phone"><div class="phone-screen" id="buyer"></div></div>
+  </section>
+</div>
+<script src="shared.js"></script>
+<script>
+"use strict";
+mountMockBar("A");
+document.querySelector(".pane-buyer .pane-label").textContent = `Khách · ${PARTNER_NAME[BUYER_PARTNER]} · ${BUYER_TABLE}`;
+
+/* ---------- Người bán ---------- */
+const S = { tab: "campaigns", dlg: null };
+const main = document.getElementById("seller-main");
+
+function listHTML() {
+  const list = Store.campaigns;
+  const head = `<div class="page-head"><div><h1>Ưu đãi</h1><p class="sub">Khách chọn tối đa một ưu đãi mỗi đơn. Ưu đãi chỉ hiện ở các quán bạn chọn.</p></div>
+    <button class="btn btn-primary" data-new>${ICON.plus}Tạo ưu đãi</button></div>`;
+  if (!list.length) return head + `<div class="card" style="padding:40px;text-align:center;display:grid;gap:12px;justify-items:center"><h2>Chưa có ưu đãi nào</h2><p class="muted">Tạo ưu đãi đầu tiên, ví dụ "Mua 2 tặng 1 trà sữa".</p><button class="btn btn-primary" data-new>${ICON.plus}Tạo ưu đãi</button></div>`;
+  return head + `<div class="card"><table class="stacked"><thead><tr><th>Ưu đãi</th><th>Loại</th><th>Trạng thái</th><th>Lượt dùng</th><th>Quán</th><th>Bật</th><th><span class="sr-only">Thao tác</span></th></tr></thead><tbody>
+    ${list.map((c) => `<tr>
+      <td class="full"><p class="c-name">${esc(c.name)}</p>${c.description ? `<p class="muted small">${esc(c.description)}</p>` : ""}</td>
+      <td><span class="tag out">${KINDS[c.kind].label}</span></td>
+      <td>${statusHTML(c)}</td>
+      <td class="full small"><span class="lbl-m">Lượt:</span>${usageText(c)}${c.limits.total || c.limits.daily ? `<br><span class="muted">Giới hạn ${[c.limits.total && c.limits.total + " lượt", c.limits.daily && c.limits.daily + "/ngày"].filter(Boolean).join(" · ")}</span>` : ""}</td>
+      <td class="full small"><span class="lbl-m">Quán:</span>${esc(partnersText(c))}</td>
+      <td class="sw"><button class="switch" role="switch" aria-checked="${c.active}" aria-label="Bật ${esc(c.name)}" data-toggle="${c.id}"></button></td>
+      <td class="full"><div class="row" style="flex-wrap:nowrap"><button class="icon-btn" aria-label="Sửa ${esc(c.name)}" title="Sửa" data-edit="${c.id}">${ICON.edit}</button><button class="icon-btn" aria-label="Xoá ${esc(c.name)}" title="Xoá" data-del="${c.id}">${ICON.trash}</button></div></td>
+    </tr>`).join("")}</tbody></table></div>`;
+}
+function renderSeller() {
+  document.querySelectorAll(".s-nav [data-tab]").forEach((b) => b.setAttribute("aria-current", b.dataset.tab === S.tab ? "page" : "false"));
+  main.innerHTML = S.tab === "orders"
+    ? `<div class="page-head"><div><h1>Đơn</h1><p class="sub">Đơn có ưu đãi hiện nhãn "Ưu đãi −X" cạnh tổng. Tổng là số khách trả.</p></div></div>${sellerOrdersHTML()}`
+    : listHTML();
+}
+document.querySelector(".s-nav").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) { S.tab = b.dataset.tab; renderSeller(); } });
+main.addEventListener("click", (e) => {
+  const t = e.target.closest("button"); if (!t) return;
+  if (t.dataset.new !== undefined) openDialog(null, t);
+  if (t.dataset.edit) openDialog(Store.campaigns.find((c) => c.id === t.dataset.edit), t);
+  if (t.dataset.toggle) { const c = Store.campaigns.find((x) => x.id === t.dataset.toggle); Store.setActive(c.id, !c.active); toast(`${c.active ? "Đã bật" : "Đã tắt"} "${c.name}". Khách thấy thay đổi ngay.`); main.querySelector(`[data-toggle="${c.id}"]`)?.focus(); }
+  if (t.dataset.del) { const c = Store.campaigns.find((x) => x.id === t.dataset.del); confirmDelete(c, () => { Store.remove(c.id); toast(`Đã xoá "${c.name}"`); }); }
+});
+
+/* ---------- Dialog tạo/sửa ---------- */
+function openDialog(c, trigger) {
+  S.dlg = { draft: c ? clone(c) : newDraft(), isNew: !c, E: {}, tried: false, saving: false, top: "", trigger };
+  const o = document.createElement("div"); o.className = "overlay"; o.id = "dlg";
+  o.innerHTML = `<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-t">
+    <div class="dlg-head"><h2 id="dlg-t">${c ? "Sửa ưu đãi" : "Tạo ưu đãi"}</h2><button class="icon-btn" data-close aria-label="Đóng">${ICON.x}</button></div>
+    <form class="dlg-body" id="dlg-body" novalidate></form>
+    <div class="dlg-foot"><button class="btn btn-outline" data-close>Huỷ</button><button class="btn btn-primary" data-save>Lưu ưu đãi</button></div></div>`;
+  document.body.append(o);
+  const body = o.querySelector("#dlg-body");
+  bindForm(body, () => S.dlg?.draft, (re) => { if (re) rerenderKeepFocus(body, bodyHTML()); if (S.dlg.tried) { S.dlg.E = validateCampaign(S.dlg.draft); refreshErrors(body, S.dlg.E); } });
+  body.addEventListener("change", (e) => { if (e.target.name === "kind") { S.dlg.draft.kind = e.target.value; S.dlg.draft.config = KINDS[e.target.value].defaults(); rerenderKeepFocus(body, bodyHTML()); } });
+  body.addEventListener("submit", (e) => e.preventDefault());
+  o.addEventListener("click", (e) => { if (e.target === o || e.target.closest("[data-close]")) closeDialog(); if (e.target.closest("[data-save]")) save(); });
+  o.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDialog(); trapTab(e, o); });
+  body.innerHTML = bodyHTML();
+  body.querySelector("#f-name").focus();
+}
+function trapTab(e, root) {
+  if (e.key !== "Tab") return;
+  const f = [...root.querySelectorAll("button:not([disabled]), input, select, textarea")].filter((n) => n.offsetParent);
+  if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f.at(-1).focus(); }
+  else if (!e.shiftKey && document.activeElement === f.at(-1)) { e.preventDefault(); f[0].focus(); }
+}
+function closeDialog() { const t = S.dlg?.trigger; document.getElementById("dlg")?.remove(); S.dlg = null; t?.isConnected && t.focus(); }
+function bodyHTML() {
+  const { draft: d, E, isNew, top } = S.dlg;
+  const kindPick = isNew
+    ? `<div class="kind-grid" role="radiogroup" aria-label="Kiểu ưu đãi">${KIND_ORDER.map((k) => `<label class="kind-opt"><input type="radio" name="kind" value="${k}"${d.kind === k ? " checked" : ""}><span><b>${KINDS[k].label}</b><small>${KINDS[k].description}</small></span></label>`).join("")}</div>${errP(E, "kind")}`
+    : `<div class="kind-fixed"><span class="tag">${KINDS[d.kind].label}</span><span class="muted small">Không đổi được kiểu sau khi tạo.</span></div>`;
+  return `${top ? `<p class="form-alert" role="alert">${esc(top)}</p>` : ""}
+    <section class="sec"><h3>Thông tin</h3>${basicsHTML(d, E)}<label class="check"><input type="checkbox" data-path="active"${d.active ? " checked" : ""}><span>Bật ngay sau khi lưu</span></label></section>
+    <section class="sec"><h3>Kiểu ưu đãi</h3>${kindPick}</section>
+    ${d.kind ? `<section class="sec"><h3>Quy tắc</h3>${kindFormHTML(d, E)}</section>` : ""}
+    <section class="sec"><h3>Điều kiện đơn</h3>${conditionsHTML(d, E)}</section>
+    <section class="sec"><h3>Thời gian</h3>${timeHTML(d, E)}</section>
+    <section class="sec"><h3>Giới hạn lượt</h3>${limitsHTML(d, E)}</section>
+    <section class="sec"><h3>Quán áp dụng</h3>${partnersHTML(d, E)}</section>`;
+}
+function save() {
+  const dl = S.dlg, body = document.getElementById("dlg-body"), btn = document.querySelector("[data-save]");
+  dl.tried = true; dl.top = ""; dl.E = validateCampaign(dl.draft);
+  if (Object.keys(dl.E).length) { rerenderKeepFocus(body, bodyHTML()); focusFirstError(body); return; }
+  btn.disabled = true; btn.innerHTML = '<span class="spin" aria-hidden="true"></span>Đang lưu…';
+  setTimeout(() => {
+    btn.disabled = false; btn.textContent = "Lưu ưu đãi";
+    // Giả lập lỗi 400 có fields từ server: trùng tên.
+    if (Store.campaigns.some((c) => c.id !== dl.draft.id && c.name.trim().toLowerCase() === dl.draft.name.trim().toLowerCase())) {
+      dl.E = { name: "Tên này đã dùng cho một ưu đãi khác" }; dl.top = "Chưa lưu được. Kiểm tra các ô được đánh dấu.";
+      rerenderKeepFocus(body, bodyHTML()); body.scrollTop = 0; focusFirstError(body); return;
+    }
+    const c = dl.draft; if (!c.id) c.id = uid();
+    const isNew = dl.isNew; closeDialog(); Store.save(clone(c));
+    toast(isNew ? `Đã tạo "${c.name}"` : `Đã lưu "${c.name}"`);
+  }, 500);
+}
+
+/* ---------- Khách: radio trong giỏ ---------- */
+const buyer = createBuyer(document.getElementById("buyer"), {
+  menuOffersHTML(camps, b) {
+    if (!camps.length) return "";
+    const open = !!b.ui.offersOpen;
+    return `<button class="offer-toggle" data-act="toggle-offers" aria-expanded="${open}" aria-controls="menu-offers">${ICON.tag}<span><b>${camps.length} ưu đãi</b> <span class="muted small">· chọn trong giỏ hàng</span></span><span class="chev">${ICON.chev}</span></button>
+      <ul class="offer-menu-list" id="menu-offers"${open ? "" : " hidden"}>${camps.map((c) => `<li><p style="font-weight:600">${esc(c.name)}</p>${c.description ? `<p class="small muted">${esc(c.description)}</p>` : ""}</li>`).join("")}</ul>`;
+  },
+  cartOffersHTML(c) {
+    if (!c.rows.length) return "";
+    return `<section class="offers"><h3 id="offers-t">Ưu đãi <span class="muted small" style="font-weight:400">· chọn 1</span></h3>
+      ${c.qs.status === "error" ? `<p class="hint" role="status" style="margin-bottom:8px">Chưa tính được ưu đãi lúc này. Bạn vẫn đặt đơn được.</p>` : ""}
+      <div class="offer-list" role="radiogroup" aria-labelledby="offers-t">${c.rows.map((r) => {
+        const sel = c.selected === r.id;
+        const amt = r.state === "pending" ? (c.qs.status === "error" ? "" : '<span class="muted">Đang tính…</span>') : r.state === "eligible" ? `<span class="save">${minus(r.discount)}</span>` : "";
+        return `<div class="offer-row" role="radio" tabindex="0" aria-checked="${sel}" data-act="select" data-id="${r.id}"${r.state === "ineligible" ? ' aria-disabled="true"' : ""}>
+          <span class="dot" aria-hidden="true"></span><span><p class="nm">${esc(r.name)}</p>${r.description ? `<p class="small muted">${esc(r.description)}</p>` : ""}${r.state === "ineligible" ? `<p class="hint-line">${esc(r.hint)}</p>` : ""}</span><span class="amt">${amt}</span></div>`;
+      }).join("")}</div></section>`;
+  },
+  onAction(a, el, b) { if (a === "toggle-offers") { b.ui.offersOpen = !b.ui.offersOpen; b.render(); document.querySelector('[data-act="toggle-offers"]').focus(); } },
+});
+Store.on(() => { if (!S.dlg) renderSeller(); });
+renderSeller();
+</script>
+</body>
+</html>
