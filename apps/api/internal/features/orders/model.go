@@ -73,6 +73,8 @@ type OrderItem struct {
 	Temperature *string `json:"temperature,omitempty"`
 	VolumeML    *int    `json:"volume_ml,omitempty"`
 	LineTotal   int64   `json:"line_total"`
+	// Discount là phần giảm của dòng; đơn cũ không có = 0.
+	Discount int64 `json:"discount,omitempty"`
 }
 
 type OrderItems []OrderItem
@@ -97,15 +99,22 @@ func (it *OrderItems) Scan(src any) error {
 }
 
 type Order struct {
-	ID               uuid.UUID           `gorm:"column:id;type:uuid;primaryKey"`
-	Code             string              `gorm:"column:code"`
-	QRToken          string              `gorm:"column:qr_token"`
-	PartnerID        uuid.UUID           `gorm:"column:partner_id;type:uuid"`
-	PartnerName      string              `gorm:"column:partner_name"`
-	TableLabel       string              `gorm:"column:table_label"`
-	Items            OrderItems          `gorm:"column:items;type:jsonb"`
-	Note             *string             `gorm:"column:note"`
-	Total            int64               `gorm:"column:total"`
+	ID          uuid.UUID  `gorm:"column:id;type:uuid;primaryKey"`
+	Code        string     `gorm:"column:code"`
+	QRToken     string     `gorm:"column:qr_token"`
+	PartnerID   uuid.UUID  `gorm:"column:partner_id;type:uuid"`
+	PartnerName string     `gorm:"column:partner_name"`
+	TableLabel  string     `gorm:"column:table_label"`
+	Items       OrderItems `gorm:"column:items;type:jsonb"`
+	Note        *string    `gorm:"column:note"`
+	Total       int64      `gorm:"column:total"`
+	// Subtotal là tổng trước giảm; Total = Subtotal - DiscountTotal.
+	Subtotal         int64             `gorm:"column:subtotal"`
+	CampaignID       *uuid.UUID        `gorm:"column:campaign_id;type:uuid"`
+	CampaignSnapshot *CampaignSnapshot `gorm:"column:campaign_snapshot;type:jsonb"`
+	// OrderDiscount là phần giảm cấp đơn, chỉ dùng khi ghi; đơn đọc từ DB luôn = 0,
+	// view tính bằng DiscountTotal − Σ Items[i].Discount.
+	OrderDiscount    int64               `gorm:"-"`
 	DiscountTotal    int64               `gorm:"column:discount_total"`
 	Status           Status              `gorm:"column:status"`
 	CancelReason     *string             `gorm:"column:cancel_reason"`

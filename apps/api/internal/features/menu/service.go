@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"sidecup/api/internal/features/campaigns"
 	"sidecup/api/internal/features/products"
 	"sidecup/api/internal/platform/clock"
 )
@@ -33,20 +34,22 @@ type View struct {
 	Partner struct {
 		Name string `json:"name"`
 	} `json:"partner"`
-	TableLabel string         `json:"table_label"`
-	EtaMinutes int            `json:"eta_minutes"`
-	Ordering   Ordering       `json:"ordering"`
-	Products   []ProductView  `json:"products"`
-	Categories []CategoryView `json:"categories"`
-	MyOrders   []myOrder      `json:"my_orders"`
-	ServerTime time.Time      `json:"server_time"`
+	TableLabel string              `json:"table_label"`
+	EtaMinutes int                 `json:"eta_minutes"`
+	Ordering   Ordering            `json:"ordering"`
+	Products   []ProductView       `json:"products"`
+	Categories []CategoryView      `json:"categories"`
+	Campaigns  []campaigns.Summary `json:"campaigns"`
+	MyOrders   []myOrder           `json:"my_orders"`
+	ServerTime time.Time           `json:"server_time"`
 }
 
 // UpdatePayload là data của message menu.updated: đủ để trang menu vẽ lại mà không gọi REST.
 type UpdatePayload struct {
-	Products   []ProductView  `json:"products"`
-	Categories []CategoryView `json:"categories"`
-	Ordering   Ordering       `json:"ordering"`
+	Products   []ProductView       `json:"products"`
+	Categories []CategoryView      `json:"categories"`
+	Campaigns  []campaigns.Summary `json:"campaigns"`
+	Ordering   Ordering            `json:"ordering"`
 }
 
 // catalogViews dựng món kèm danh mục và danh sách danh mục có ít nhất một món trong ps (theo sort, tên).
@@ -124,12 +127,17 @@ func (s *Service) Get(ctx context.Context, token, clientID string) (View, error)
 	if err != nil {
 		return View{}, err
 	}
+	camps, err := campaigns.ActiveForPartner(ctx, s.db, t.Partner.ID, now, s.clock.Location())
+	if err != nil {
+		return View{}, err
+	}
 	v := View{
 		TableLabel: qr.TableLabel,
 		EtaMinutes: t.Settings.EtaMinutes,
 		Ordering:   OrderingGate(t.Partner, t.Settings, now, s.clock.Location()),
 		Products:   ps,
 		Categories: cats,
+		Campaigns:  camps,
 		MyOrders:   mine,
 		ServerTime: now,
 	}

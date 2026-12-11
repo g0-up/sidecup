@@ -10,6 +10,8 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"sidecup/api/internal/features/campaigns"
+	"sidecup/api/internal/features/campaigns/promo"
 	"sidecup/api/internal/features/menu"
 	"sidecup/api/internal/features/notifications"
 	"sidecup/api/internal/features/settings"
@@ -55,10 +57,13 @@ type Service struct {
 	repo    Repository
 	zalo    ZaloLinked
 	baseURL string
+	// campaigns tính ưu đãi; đặt đơn và báo giá dùng chung để tổng hai bên không lệch.
+	campaigns campaigns.Evaluator
 }
 
 func NewService(gdb *gorm.DB, clk clock.Clock, hub Publisher, outbox Outbox, zaloLinked ZaloLinked, publicBaseURL string) *Service {
-	return &Service{db: gdb, clock: clk, hub: hub, outbox: outbox, zalo: zaloLinked, baseURL: publicBaseURL}
+	return &Service{db: gdb, clock: clk, hub: hub, outbox: outbox, zalo: zaloLinked, baseURL: publicBaseURL,
+		campaigns: campaigns.Evaluator{Engine: promo.Engine{MinPayable: MinPayableWithCampaign}}}
 }
 
 // NormalizePhone bỏ khoảng trắng, dấu chấm, gạch; đổi +84/84 thành 0.
@@ -82,6 +87,9 @@ func (s *Service) Create(ctx context.Context, token, clientID, idemKey string, r
 			return PublicView{}, false, apperr.Field("phone", "Số điện thoại gồm 10 chữ số, bắt đầu bằng 0")
 		}
 		phone = &p
+	}
+	if req.CampaignID != nil && req.ExpectedTotal == nil {
+		return PublicView{}, false, apperr.Field("expected_total", "Thiếu tổng tiền dự kiến")
 	}
 	var note *string
 	if req.Note != nil {
@@ -126,25 +134,51 @@ func (s *Service) Create(ctx context.Context, token, clientID, idemKey string, r
 		if err := menu.OrderingGate(table.Partner, table.Settings, now, s.clock.Location()).Err(); err != nil {
 			return err
 		}
-		catalog := make(Catalog, len(table.Products))
-		for _, p := range table.Products {
-			for _, v := range p.Variants {
-				catalog.Add(Priced{
-					ProductID: p.ID, Name: p.Name, Temperature: v.Temperature, VolumeML: v.VolumeML, Price: v.Price,
-					HasSweet: p.HasSweet, HasIce: v.HasIce, Available: v.Available,
-				})
-			}
-		}
-		items, total, err := MergeLines(req.Items, catalog)
+		items, total, err := MergeLines(req.Items, catalogOf(table))
 		if err != nil {
 			return err
 		}
 
-		inserted, ok, err := s.writer.Insert(ctx, tx, &Order{
+		o := &Order{
 			QRToken: qr.Token, PartnerID: table.Partner.ID, PartnerName: table.Partner.Name, TableLabel: qr.TableLabel,
-			Items: items, Note: note, Total: total, CustomerPhone: phone,
+			Items: items, Note: note, Subtotal: total, Total: total, CustomerPhone: phone,
 			ClientID: clientID, IdempotencyKey: idemKey, CreatedAt: now,
-		})
+		}
+		if req.CampaignID != nil {
+			// Khoá dòng chiến dịch trước khi đếm lượt: các đơn cùng chiến dịch xếp hàng ở đây.
+			c, err := campaigns.GetForUpdate(ctx, tx, *req.CampaignID)
+			if err != nil {
+				return err
+			}
+			// Request song song cùng key có thể đã commit trong lúc chờ khoá; trả đơn đó, không tiêu thêm lượt.
+			existing, err := s.repo.ByIdempotencyKey(ctx, tx, idemKey)
+			if err != nil {
+				return err
+			}
+			if existing != nil {
+				order, err = sameClient(existing, clientID)
+				return err
+			}
+			// Đếm lượt chạy trong Evaluate, sau khi đã giữ khoá.
+			res, err := s.evaluateCampaign(ctx, tx, c, table.Partner.ID, items, now)
+			if err != nil {
+				return err
+			}
+			if res.Reason != "" {
+				return errCampaignUnavailable(res.Reason, res.Outcome.Hint)
+			}
+			lines, orderDiscount, discount := applyOutcome(items, res.Outcome)
+			if total-discount != *req.ExpectedTotal {
+				return errCampaignUnavailable(ReasonTotalChanged, "Giá vừa thay đổi, vui lòng xem lại giỏ hàng")
+			}
+			snap, err := snapshotOf(c)
+			if err != nil {
+				return err
+			}
+			o.Items, o.OrderDiscount, o.DiscountTotal, o.Total = lines, orderDiscount, discount, total-discount
+			o.CampaignID, o.CampaignSnapshot = &c.ID, snap
+		}
+		inserted, ok, err := s.writer.Insert(ctx, tx, o)
 		if err != nil {
 			return err
 		}
@@ -175,6 +209,28 @@ func (s *Service) Create(ctx context.Context, token, clientID, idemKey string, r
 		s.hub.Publish(realtime.TopicOrder(order.ID.String()), realtime.TypeOrderUpdated, pub)
 	}
 	return pub, created, nil
+}
+
+// catalogOf dựng bảng giá từ menu của bàn; đặt đơn và báo giá dùng chung.
+func catalogOf(table menu.Table) Catalog {
+	catalog := make(Catalog, len(table.Products))
+	for _, p := range table.Products {
+		for _, v := range p.Variants {
+			catalog.Add(Priced{
+				ProductID: p.ID, Name: p.Name, Temperature: v.Temperature, VolumeML: v.VolumeML, Price: v.Price,
+				HasSweet: p.HasSweet, HasIce: v.HasIce, Available: v.Available,
+			})
+		}
+	}
+	return catalog
+}
+
+// campaignName là tên ưu đãi trong snapshot của đơn; rỗng khi đơn không dùng ưu đãi.
+func campaignName(o *Order) string {
+	if o.CampaignSnapshot == nil {
+		return ""
+	}
+	return o.CampaignSnapshot.Name
 }
 
 func sameClient(o *Order, clientID string) (*Order, error) {
@@ -385,7 +441,7 @@ func (s *Service) notification(kind, recipient string, o *Order) notifications.N
 		Payload: notifications.Payload{
 			OrderID: o.ID, Code: o.Code, PartnerName: o.PartnerName, TableLabel: o.TableLabel,
 			Status: string(o.Status), CancelReason: deref(o.CancelReason), Total: o.Total, ItemsSummary: o.Items.Summary(),
-			ItemLines: o.Items.Lines(),
+			ItemLines: o.Items.Lines(), DiscountTotal: o.DiscountTotal, CampaignName: campaignName(o),
 			SellerURL: s.baseURL + "/seller/orders/" + o.ID.String(),
 			OrderURL:  s.baseURL + "/o/" + o.ID.String(),
 		},

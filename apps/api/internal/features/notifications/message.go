@@ -35,6 +35,9 @@ func RenderCustomerStatus(p Payload) string {
 	for _, line := range p.ItemLines {
 		fmt.Fprintf(&b, "%s\n", line)
 	}
+	if p.DiscountTotal > 0 {
+		fmt.Fprintf(&b, "Ưu đãi %s: −%s\n", p.CampaignName, reports.FormatVND(p.DiscountTotal))
+	}
 	fmt.Fprintf(&b, "Tổng: %s", reports.FormatVND(p.Total))
 	if p.OrderURL != "" {
 		fmt.Fprintf(&b, "\nXem đơn: %s", p.OrderURL)

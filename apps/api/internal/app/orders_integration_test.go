@@ -468,9 +468,9 @@ func TestSellerOrderHistory(t *testing.T) {
 	// 205 đơn trong tháng 12, 150 đơn trùng một created_at để ranh giới trang rơi giữa nhóm trùng.
 	tie := time.Date(2026, 12, 5, 10, 0, 0, 123456000, h.Loc)
 	clone := func(n int, at time.Time, step time.Duration, prefix string) {
-		require.NoError(t, h.DB.Exec(`INSERT INTO orders (code, qr_token, partner_id, partner_name, table_label, items, total,
+		require.NoError(t, h.DB.Exec(`INSERT INTO orders (code, qr_token, partner_id, partner_name, table_label, items, total, subtotal,
 			status, client_id, idempotency_key, created_at, updated_at)
-			SELECT ? || g, qr_token, partner_id, partner_name, table_label, items, total,
+			SELECT ? || g, qr_token, partner_id, partner_name, table_label, items, total, subtotal,
 				'sent', client_id, gen_random_uuid()::text, ?::timestamptz + g * ? * interval '1 second', now()
 			FROM orders, generate_series(1, ?) g WHERE id = ?`,
 			prefix, at, int(step.Seconds()), n, after).Error)

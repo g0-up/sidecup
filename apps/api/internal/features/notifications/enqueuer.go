@@ -26,7 +26,10 @@ type Payload struct {
 	Status       string    `json:"status"`
 	CancelReason string    `json:"cancel_reason,omitempty"`
 	Total        int64     `json:"total"`
-	ItemsSummary string    `json:"items_summary"`
+	// DiscountTotal và CampaignName chỉ có khi đơn dùng ưu đãi; payload cũ không có.
+	DiscountTotal int64  `json:"discount_total,omitempty"`
+	CampaignName  string `json:"campaign_name,omitempty"`
+	ItemsSummary  string `json:"items_summary"`
 	// ItemLines là từng dòng món kèm thành tiền ("1 Bánh mì: 30.000đ"); payload cũ không có.
 	ItemLines []string `json:"item_lines,omitempty"`
 	SellerURL string   `json:"seller_url"`

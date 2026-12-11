@@ -14,12 +14,16 @@ var errBadCursor = apperr.Field("cursor", "Trang tiếp không hợp lệ, tải
 
 // OrderView là phần đơn mà cả khách lẫn người bán đều thấy: không SĐT, không client_id.
 type OrderView struct {
-	ID            uuid.UUID  `json:"id"`
-	Code          string     `json:"code"`
-	Status        Status     `json:"status"`
-	Items         OrderItems `json:"items"`
-	Note          *string    `json:"note"`
-	Total         int64      `json:"total"`
+	ID     uuid.UUID  `json:"id"`
+	Code   string     `json:"code"`
+	Status Status     `json:"status"`
+	Items  OrderItems `json:"items"`
+	Note   *string    `json:"note"`
+	Total  int64      `json:"total"`
+	// Subtotal là tổng trước giảm; DiscountTotal và CampaignName chỉ khác 0/null khi đơn dùng ưu đãi.
+	Subtotal      int64      `json:"subtotal"`
+	DiscountTotal int64      `json:"discount_total"`
+	CampaignName  *string    `json:"campaign_name"`
 	PartnerName   string     `json:"partner_name"`
 	TableLabel    string     `json:"table_label"`
 	CancelReason  *string    `json:"cancel_reason"`
@@ -57,8 +61,13 @@ func toView(o Order) OrderView {
 	if items == nil {
 		items = OrderItems{}
 	}
+	var campaignName *string
+	if o.CampaignSnapshot != nil {
+		campaignName = &o.CampaignSnapshot.Name
+	}
 	return OrderView{
 		ID: o.ID, Code: o.Code, Status: o.Status, Items: items, Note: o.Note, Total: o.Total,
+		Subtotal: o.Subtotal, DiscountTotal: o.DiscountTotal, CampaignName: campaignName,
 		PartnerName: o.PartnerName, TableLabel: o.TableLabel, CancelReason: o.CancelReason, PaymentMethod: o.PaymentMethod,
 		CreatedAt: o.CreatedAt, AcceptedAt: o.AcceptedAt, DeliveringAt: o.DeliveringAt, PaidAt: o.PaidAt,
 		ClosedAt: o.ClosedAt, UpdatedAt: o.UpdatedAt, MenuPath: "/t/" + url.PathEscape(o.QRToken),
@@ -126,6 +135,37 @@ type CreateReq struct {
 	Note  *string   `json:"note" validate:"omitempty,max=200"`
 	// Phone không bắt buộc: bỏ trống thì khách không nhận tin trạng thái đơn qua Zalo.
 	Phone string `json:"phone" validate:"omitempty,max=20"`
+	// CampaignID là ưu đãi khách chọn; có thì bắt buộc ExpectedTotal là tổng khách đã thấy trên giỏ.
+	CampaignID    *uuid.UUID `json:"campaign_id"`
+	ExpectedTotal *int64     `json:"expected_total"`
+}
+
+// QuoteReq là giỏ hiện tại của khách; cùng kiểu dòng với CreateReq.
+type QuoteReq struct {
+	Items []LineReq `json:"items" validate:"required,min=1,max=30,dive"`
+}
+
+type QuoteLine struct {
+	Index    int   `json:"index"`
+	Discount int64 `json:"discount"`
+}
+
+// QuoteOffer là kết quả một ưu đãi trên giỏ; Reason và Hint chỉ có khi chưa áp được.
+type QuoteOffer struct {
+	ID          uuid.UUID   `json:"id"`
+	Name        string      `json:"name"`
+	Description string      `json:"description"`
+	Eligible    bool        `json:"eligible"`
+	Reason      string      `json:"reason,omitempty"`
+	Hint        string      `json:"hint,omitempty"`
+	Discount    int64       `json:"discount"`
+	Total       int64       `json:"total"`
+	Lines       []QuoteLine `json:"lines"`
+}
+
+type QuoteView struct {
+	Subtotal int64        `json:"subtotal"`
+	Offers   []QuoteOffer `json:"offers"`
 }
 
 type TransitionReq struct {

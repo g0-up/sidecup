@@ -25,6 +25,7 @@ func insertSentOrder(t *testing.T, gdb *gorm.DB, partnerID uuid.UUID, key string
 		o, inserted, err := Writer{}.Insert(context.Background(), tx, &Order{
 			QRToken: "TESTTOKEN1", PartnerID: partnerID, PartnerName: "Quán test", TableLabel: "Bàn 1",
 			Items:         OrderItems{{ProductID: uuid.New(), Name: "Trà đá", UnitPrice: 15000, Qty: 3, LineTotal: 45000}},
+			Subtotal:      45000,
 			Total:         45000,
 			CustomerPhone: &phone, ClientID: uuid.NewString(), IdempotencyKey: key,
 			CreatedAt: time.Now(),
@@ -146,4 +147,48 @@ func TestConcurrentTransitionOnlyOneWins(t *testing.T) {
 	_, err2 := Writer{}.UpdateWhereStatus(ctx, gdb, o.ID, StatusSent, Set("status", StatusRejected))
 	assert.NoError(t, err1)
 	assert.ErrorIs(t, err2, ErrNotFound)
+}
+
+func TestWriterInsertStoresDiscountAndSnapshot(t *testing.T) {
+	gdb := testdb.Open(t)
+	pid := testdb.SeedPartner(t, gdb, testdb.PartnerOpts{})
+	var cid uuid.UUID
+	require.NoError(t, gdb.Raw(`INSERT INTO campaigns (name, kind, config_version, config)
+		VALUES ('Test', 'test_kind', 1, '{}') RETURNING id`).Row().Scan(&cid))
+
+	var got *Order
+	require.NoError(t, db.WithTx(context.Background(), gdb, func(tx *gorm.DB) error {
+		o, inserted, err := Writer{}.Insert(context.Background(), tx, &Order{
+			QRToken: "TESTTOKEN1", PartnerID: pid, PartnerName: "Quán test", TableLabel: "Bàn 1",
+			Items: OrderItems{
+				{ProductID: uuid.New(), Name: "Trà đá", UnitPrice: 15000, Qty: 2, LineTotal: 30000},
+				{ProductID: uuid.New(), Name: "Nước suối", UnitPrice: 10000, Qty: 2, LineTotal: 20000, Discount: 5000},
+			},
+			Subtotal: 50000, DiscountTotal: 5000, Total: 45000,
+			CampaignID: &cid,
+			CampaignSnapshot: &CampaignSnapshot{ID: cid, Name: "Test", Kind: "test_kind", ConfigVersion: 1,
+				Config: []byte(`{}`), Conditions: []byte(`[]`), Limits: []byte(`[]`)},
+			ClientID: uuid.NewString(), IdempotencyKey: "key-campaign", CreatedAt: time.Now(),
+		})
+		if err != nil {
+			return err
+		}
+		require.True(t, inserted)
+		got = o
+		return nil
+	}))
+
+	var reread Order
+	require.NoError(t, gdb.First(&reread, "id = ?", got.ID).Error)
+	for _, o := range []Order{*got, reread} {
+		assert.Equal(t, int64(50000), o.Subtotal)
+		assert.Equal(t, int64(5000), o.DiscountTotal)
+		assert.Equal(t, int64(45000), o.Total)
+		assert.Equal(t, int64(5000), o.Items[1].Discount)
+		assert.Zero(t, o.Items[0].Discount)
+		require.NotNil(t, o.CampaignID)
+		assert.Equal(t, cid, *o.CampaignID)
+		require.NotNil(t, o.CampaignSnapshot)
+		assert.Equal(t, "Test", o.CampaignSnapshot.Name)
+	}
 }

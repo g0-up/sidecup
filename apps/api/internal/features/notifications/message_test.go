@@ -36,3 +36,9 @@ func TestRenderCustomerStatusListsLinesBeforeTotal(t *testing.T) {
 	assert.Equal(t, "Sidecup – đơn #A1B2\nVăn phòng ABC · Bàn 3\nTrạng thái: Đang mang ra\n"+
 		"1 Bánh mì: 30.000đ\n1 Cà phê sữa (lạnh, 500ml): 25.000đ\nTổng: 55.000đ\nXem đơn: https://sidecup.vn/o/abc", got)
 }
+
+func TestRenderShowsCampaignDiscount(t *testing.T) {
+	got := RenderCustomerStatus(Payload{Status: "accepted", Total: 30000, DiscountTotal: 15000, CampaignName: "Mua 2 tặng 1"})
+	assert.Contains(t, got, "Ưu đãi Mua 2 tặng 1: −15.000đ\nTổng: 30.000đ")
+	assert.NotContains(t, RenderCustomerStatus(Payload{Status: "accepted", Total: 30000}), "Ưu đãi")
+}

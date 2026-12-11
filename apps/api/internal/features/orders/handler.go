@@ -25,10 +25,29 @@ func (h *Handler) RegisterCustomer(g *gin.RouterGroup, createLimits ...gin.Handl
 	g.POST("/orders/:id/cancel", h.cancel)
 }
 
+// RegisterQuote gắn báo giá ưu đãi; limits riêng với POST đơn vì web gọi lại mỗi lần đổi giỏ.
+func (h *Handler) RegisterQuote(g *gin.RouterGroup, limits ...gin.HandlerFunc) {
+	g.POST("/t/:token/quote", append(limits, h.quote)...)
+}
+
 func (h *Handler) RegisterSeller(g *gin.RouterGroup) {
 	g.GET("/orders", h.list)
 	g.GET("/orders/:id", h.getSeller)
 	g.POST("/orders/:id/transition", h.transition)
+}
+
+func (h *Handler) quote(c *gin.Context) {
+	var req QuoteReq
+	if err := httpx.BindJSON(c, &req); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	v, err := h.svc.Quote(c.Request.Context(), c.Param("token"), req)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, v)
 }
 
 func (h *Handler) create(c *gin.Context) {

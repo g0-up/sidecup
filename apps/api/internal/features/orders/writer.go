@@ -74,11 +74,15 @@ func (s SetClause) build(id any, from Status) (string, []any, error) {
 // caller tự SELECT lại đơn đã có. Mã đơn trùng (hiếm) thì sinh mã khác, tối đa 3 lần, trong savepoint
 // để không làm hỏng transaction bao ngoài.
 func (Writer) Insert(ctx context.Context, tx *gorm.DB, o *Order) (*Order, bool, error) {
+	if err := checkMoney(o); err != nil {
+		return nil, false, err
+	}
 	tx = tx.WithContext(ctx)
 	const sql = `INSERT INTO orders (
-		code, qr_token, partner_id, partner_name, table_label, items, note, total, discount_total,
+		code, qr_token, partner_id, partner_name, table_label, items, note, total,
+		subtotal, campaign_id, campaign_snapshot, discount_total,
 		status, customer_phone, client_id, idempotency_key, created_at, updated_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'sent', ?, ?, ?, ?, ?)
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sent', ?, ?, ?, ?, ?)
 	ON CONFLICT (idempotency_key) DO NOTHING
 	RETURNING *`
 
@@ -89,7 +93,7 @@ func (Writer) Insert(ctx context.Context, tx *gorm.DB, o *Order) (*Order, bool, 
 		}
 		var out Order
 		res := tx.Raw(sql, code, o.QRToken, o.PartnerID, o.PartnerName, o.TableLabel, o.Items, o.Note, o.Total,
-			o.CustomerPhone, o.ClientID, o.IdempotencyKey, o.CreatedAt, o.CreatedAt).Scan(&out)
+			o.Subtotal, o.CampaignID, o.CampaignSnapshot, o.DiscountTotal, o.CustomerPhone, o.ClientID, o.IdempotencyKey, o.CreatedAt, o.CreatedAt).Scan(&out)
 		if res.Error != nil {
 			if isUniqueViolation(res.Error, "orders_code_key") && attempt < maxCodeAttempts {
 				if err := tx.RollbackTo("order_insert").Error; err != nil {
@@ -104,6 +108,36 @@ func (Writer) Insert(ctx context.Context, tx *gorm.DB, o *Order) (*Order, bool, 
 		}
 		return &out, true, nil
 	}
+}
+
+// checkMoney chặn đơn lệch tiền trước khi chạm DB; các điều kiện khớp CHECK của bảng orders.
+func checkMoney(o *Order) error {
+	var sum, lineDiscount int64
+	for i, it := range o.Items {
+		if it.Discount < 0 || it.Discount > it.LineTotal {
+			return fmt.Errorf("orders.Writer: dòng %d giảm %d ngoài [0, %d]", i, it.Discount, it.LineTotal)
+		}
+		sum += it.LineTotal
+		lineDiscount += it.Discount
+	}
+	switch {
+	case o.Subtotal != sum:
+		return fmt.Errorf("orders.Writer: subtotal %d khác tổng các dòng %d", o.Subtotal, sum)
+	case o.OrderDiscount < 0:
+		return fmt.Errorf("orders.Writer: phần giảm cấp đơn âm %d", o.OrderDiscount)
+	case o.DiscountTotal != lineDiscount+o.OrderDiscount:
+		return fmt.Errorf("orders.Writer: discount_total %d khác giảm dòng %d + giảm đơn %d",
+			o.DiscountTotal, lineDiscount, o.OrderDiscount)
+	case o.Total != o.Subtotal-o.DiscountTotal:
+		return fmt.Errorf("orders.Writer: total %d khác subtotal %d - discount_total %d", o.Total, o.Subtotal, o.DiscountTotal)
+	case (o.CampaignID == nil) != (o.CampaignSnapshot == nil):
+		return errors.New("orders.Writer: campaign_id và campaign_snapshot phải cùng có hoặc cùng không")
+	case (o.CampaignID == nil) != (o.DiscountTotal == 0):
+		return errors.New("orders.Writer: chỉ đơn có ưu đãi mới có phần giảm, và đơn có ưu đãi phải được giảm")
+	case o.CampaignID != nil && o.Total < MinPayableWithCampaign:
+		return fmt.Errorf("orders.Writer: đơn có ưu đãi phải trả tối thiểu %d, đang là %d", MinPayableWithCampaign, o.Total)
+	}
+	return nil
 }
 
 // UpdateWhereStatus là conditional UPDATE: chỉ ghi khi đơn vẫn ở trạng thái `from`.

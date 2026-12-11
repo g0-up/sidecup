@@ -121,6 +121,22 @@ func categoryLinks(ctx context.Context, tx *gorm.DB, productIDs []uuid.UUID) ([]
 	return out, err
 }
 
+// CategoryIDsOf trả danh mục của từng món; món không có danh mục không có khoá.
+func CategoryIDsOf(ctx context.Context, tx *gorm.DB, productIDs []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
+	out := map[uuid.UUID][]uuid.UUID{}
+	if len(productIDs) == 0 {
+		return out, nil
+	}
+	links, err := categoryLinks(ctx, tx, productIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range links {
+		out[l.ProductID] = append(out[l.ProductID], l.CategoryID)
+	}
+	return out, nil
+}
+
 type myOrder struct {
 	ID     uuid.UUID `json:"id"`
 	Code   string    `json:"code"`

@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	"sidecup/api/internal/features/auth"
+	"sidecup/api/internal/features/campaigns"
 	"sidecup/api/internal/features/categories"
 	"sidecup/api/internal/features/menu"
 	"sidecup/api/internal/features/menus"
@@ -86,6 +87,7 @@ func New(d Deps) (*App, error) {
 	productsH := products.NewHandler(products.NewService(d.DB, menuCast), newImages(cfg, d.Images))
 	partnersH := partners.NewHandler(partners.NewService(d.DB, menuCast))
 	salesH := sales.NewHandler(sales.NewService(d.DB))
+	campaignsH := campaigns.NewHandler(campaigns.NewService(d.DB, d.Clock, menuCast))
 	menusH := menus.NewHandler(menus.NewService(d.DB, menuCast))
 	categoriesH := categories.NewHandler(categories.NewService(d.DB, menuCast))
 	qrH := qrcodes.NewHandler(qrcodes.NewService(d.DB, d.Clock, d.Hub, cfg.PublicBaseURL))
@@ -119,6 +121,10 @@ func New(d Deps) (*App, error) {
 		middleware.RateLimit(middleware.NewLimiter(10), middleware.ByClientID),
 		middleware.RateLimit(middleware.NewLimiter(30), middleware.ByIP),
 	)
+	ordersH.RegisterQuote(customer,
+		middleware.RateLimit(middleware.NewLimiter(60), middleware.ByClientID),
+		middleware.RateLimit(middleware.NewLimiter(600), middleware.ByIP),
+	)
 
 	// Người bán.
 	authH.RegisterPublic(api, middleware.RateLimit(middleware.NewLimiter(5), middleware.ByIP))
@@ -131,6 +137,7 @@ func New(d Deps) (*App, error) {
 	menusH.RegisterSeller(seller)
 	partnersH.RegisterSeller(seller)
 	salesH.RegisterSeller(seller)
+	campaignsH.RegisterSeller(seller)
 	qrH.RegisterSeller(seller)
 	ordersH.RegisterSeller(seller)
 	paymentsH.RegisterSeller(seller)

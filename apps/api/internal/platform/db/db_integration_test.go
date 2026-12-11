@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm/schema"
 
+	"sidecup/api/internal/features/campaigns"
 	"sidecup/api/internal/features/categories"
 	"sidecup/api/internal/features/menu"
 	"sidecup/api/internal/features/menus"
@@ -42,7 +43,7 @@ func TestMigrateRoundTrip(t *testing.T) {
 	require.NoError(t, db.Migrate(url, db.Up))
 	v, _, err = db.Version(url)
 	require.NoError(t, err)
-	assert.Equal(t, uint(12), v)
+	assert.Equal(t, uint(13), v)
 }
 
 // Chuyển món ẩn theo quán sang menu: mỗi quán vẫn hiện đúng các món như trước, tên menu không trùng.
@@ -424,10 +425,63 @@ func TestSalesConstraints(t *testing.T) {
 		partner, sale).Error, "adjustments_target_check")
 	require.NoError(t, gdb.Exec(`INSERT INTO adjustments (sale_id, amount, reason, created_by) VALUES (?, -1000, 'x', 'seller')`, sale).Error)
 
-	check(gdb.Exec(`INSERT INTO orders (code, qr_token, partner_id, partner_name, table_label, items, total, status,
+	check(gdb.Exec(`INSERT INTO orders (code, qr_token, partner_id, partner_name, table_label, items, total, subtotal, status,
 		client_id, idempotency_key, sale_id, sale_commission_rate, sale_commission_amount)
-		VALUES ('ABC123', 't', ?, 'Quán Mây', 'B1', '[]', 1000, 'sent', 'c', 'k', ?, 0.05, 50)`, partner, sale).Error,
+		VALUES ('ABC123', 't', ?, 'Quán Mây', 'B1', '[]', 1000, 1000, 'sent', 'c', 'k', ?, 0.05, 50)`, partner, sale).Error,
 		"orders_sale_snapshot_check")
+}
+
+// Tiền trên đơn khớp nhau (total = subtotal - discount_total); chỉ đơn có ưu đãi mới có giảm và có bản sao ưu đãi;
+// đơn có ưu đãi trả tối thiểu 10.000đ; ưu đãi bắt đầu trước khi kết thúc.
+func TestCampaignConstraints(t *testing.T) {
+	gdb := testdb.Open(t)
+	partner := testdb.SeedPartner(t, gdb, testdb.PartnerOpts{Name: "Quán Mây"})
+	var cid string
+	require.NoError(t, gdb.Raw(`INSERT INTO campaigns (name, kind, config_version, config)
+		VALUES ('Giảm 10%', 'order_discount', 1, '{}') RETURNING id`).Row().Scan(&cid))
+	check := func(err error, constraint string) {
+		t.Helper()
+		var pgErr *pgconn.PgError
+		require.ErrorAs(t, err, &pgErr)
+		assert.Equal(t, constraint, pgErr.ConstraintName)
+	}
+	insert := func(key string, subtotal, discount, total int64, campaign any, snapshot any) error {
+		return gdb.Exec(`INSERT INTO orders (code, qr_token, partner_id, partner_name, table_label, items, subtotal,
+			discount_total, total, campaign_id, campaign_snapshot, status, client_id, idempotency_key)
+			VALUES (?, 't', ?, 'Quán Mây', 'B1', '[]', ?, ?, ?, ?, ?::jsonb, 'sent', 'c', ?)`,
+			key, partner, subtotal, discount, total, campaign, snapshot, key).Error
+	}
+
+	check(insert("K00001", 20000, 0, 19000, nil, nil), "orders_discount_check")
+	check(insert("K00002", 20000, 1000, 19000, cid, nil), "orders_campaign_snapshot_check")
+	check(insert("K00003", 20000, 1000, 19000, nil, nil), "orders_campaign_discount_check")
+	check(insert("K00004", 12000, 3000, 9000, cid, `{"name":"Giảm 10%"}`), "orders_min_payable_check")
+	require.NoError(t, insert("K00005", 20000, 2000, 18000, cid, `{"name":"Giảm 10%"}`))
+
+	check(gdb.Exec(`INSERT INTO campaigns (name, kind, config_version, config, starts_at, ends_at)
+		VALUES ('Sai giờ', 'order_discount', 1, '{}', '2026-12-11T10:00:00Z', '2026-12-11T10:00:00Z')`).Error,
+		"campaigns_window_check")
+}
+
+// Đơn cũ có tạm tính bằng tổng và không có giảm sau khi thêm ưu đãi.
+func TestCampaignsMigrationBackfillsSubtotal(t *testing.T) {
+	gdb := testdb.Open(t)
+	url := testdb.URL()
+	t.Cleanup(func() { require.NoError(t, db.Migrate(url, db.Up)) })
+	partner := testdb.SeedPartner(t, gdb, testdb.PartnerOpts{Name: "Quán Mây"})
+	require.NoError(t, db.MigrateTo(url, 12))
+
+	var id string
+	require.NoError(t, gdb.Raw(`INSERT INTO orders (code, qr_token, partner_id, partner_name, table_label, items, total,
+		status, client_id, idempotency_key) VALUES ('OLD001', 't', ?, 'Quán Mây', 'B1', '[]', 45000, 'sent', 'c', 'k-old')
+		RETURNING id`, partner).Row().Scan(&id))
+
+	require.NoError(t, db.MigrateTo(url, 13))
+
+	var subtotal, discount int64
+	require.NoError(t, gdb.Raw(`SELECT subtotal, discount_total FROM orders WHERE id = ?`, id).Row().Scan(&subtotal, &discount))
+	assert.Equal(t, int64(45000), subtotal)
+	assert.Zero(t, discount)
 }
 
 // TestModelsMatchSchema bắt lệch giữa struct GORM và migration (không dùng AutoMigrate).
@@ -437,6 +491,7 @@ func TestModelsMatchSchema(t *testing.T) {
 		&partners.Partner{}, &menus.Menu{}, &menus.Item{}, &products.Product{}, &products.Variant{}, &qrcodes.QRCode{},
 		&categories.Category{}, &categories.ProductCategory{},
 		&orders.Order{}, &orders.Event{}, &reports.Adjustment{}, &menu.PageView{}, &sales.Sale{},
+		&campaigns.Campaign{}, &campaigns.CampaignPartner{},
 		&settings.Settings{}, &notifications.Outbox{}, &notifications.Heartbeat{}, &zalo.Account{},
 	}
 	cache := &sync.Map{}

@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"sidecup/api/internal/features/campaigns"
 	"sidecup/api/internal/features/partners"
 	"sidecup/api/internal/features/qrcodes"
 	"sidecup/api/internal/features/settings"
@@ -103,7 +104,12 @@ func (b *Broadcaster) broadcast(ctx context.Context, tokens []string, partnerID 
 		if err != nil {
 			return err
 		}
-		payload := UpdatePayload{Products: views, Categories: cats, Ordering: OrderingGate(p, st, now, b.clock.Location())}
+		camps, err := campaigns.ActiveForPartner(ctx, b.db, pid, now, b.clock.Location())
+		if err != nil {
+			return err
+		}
+		payload := UpdatePayload{Products: views, Categories: cats, Campaigns: camps,
+			Ordering: OrderingGate(p, st, now, b.clock.Location())}
 		for _, tok := range toks {
 			b.hub.Publish(realtime.TopicMenu(tok), realtime.TypeMenuUpdated, payload)
 		}

@@ -84,3 +84,14 @@ func TestCursorRoundTripKeepsMicroseconds(t *testing.T) {
 		assert.Error(t, err, bad)
 	}
 }
+
+func TestToViewCarriesDiscount(t *testing.T) {
+	o := Order{Subtotal: 45000, DiscountTotal: 15000, Total: 30000, CampaignSnapshot: &CampaignSnapshot{Name: "Mua 2 tặng 1"}}
+	v := toView(o)
+	assert.Equal(t, int64(45000), v.Subtotal)
+	assert.Equal(t, int64(15000), v.DiscountTotal)
+	require.NotNil(t, v.CampaignName)
+	assert.Equal(t, "Mua 2 tặng 1", *v.CampaignName)
+
+	assert.Nil(t, toView(Order{Subtotal: 10000, Total: 10000}).CampaignName)
+}
