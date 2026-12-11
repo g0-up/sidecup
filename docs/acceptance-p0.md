@@ -131,4 +131,4 @@ Kết quả ngày 01/10/2026: Go 15 package xanh (`-race -tags integration`, Pos
 | Route khách ≤ 120 KB gzip JS | Tự động: `pnpm size` — `/t/:token` 107,8 KB, `/o/:id` 102,2 KB (01/10/2026) |
 | LCP ≤ 2,5 giây trên 4G yếu | Tay: Lighthouse mobile "Slow 4G" trên bản build — CHƯA KIỂM |
 | Safari iOS, Chrome Android, trình duyệt nhúng Zalo | Tự động: Playwright WebKit + Chromium (khung iPhone 13). Tay trên thiết bị thật (localStorage, bàn phím số, sheet cuộn, quét QR bằng Zalo) — CHƯA KIỂM |
-| Không có bí mật trong repo | Tự động: job `gitleaks` trong `.github/workflows/ci.yml`; `.env*` bị `.gitignore` chặn |
+| Không có bí mật trong repo | `.env*` bị `.gitignore` chặn. Job `gitleaks` đã được gỡ khỏi CI ngày 11/12/2026 vì action cần license; muốn quét thì chạy tay `gitleaks` với `.gitleaks.toml` |
