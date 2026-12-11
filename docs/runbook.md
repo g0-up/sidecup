@@ -156,6 +156,21 @@ Lùi: dừng `api`, khôi phục bản sao lưu ở bước 1, gắn lại nhãn
 
 Lùi: dừng `api`, khôi phục bản sao lưu ở bước 1, gắn lại nhãn `:before-food`, rồi `up -d --no-build`. Khi chưa ai tạo đồ ăn, file down cũng lùi được (nó xoá đồ ăn, loại `none` và giá menu của đồ ăn trước khi bỏ cột), nhưng khôi phục bản sao lưu vẫn là cách mặc định.
 
+`000013_campaigns` thêm bảng `campaigns`, `campaign_partners` và trên `orders` các cột `subtotal` (đơn cũ được chép `subtotal = total`), `campaign_id`, `campaign_snapshot`, kèm ràng buộc CHECK: `total = subtotal − discount_total`, `discount_total ≤ subtotal`, có `campaign_id` ⇔ có `campaign_snapshot` ⇔ `discount_total > 0`, và đơn có ưu đãi phải trả ít nhất 10.000đ. Với **từng khách**:
+
+1. Sao lưu DB (mục dưới).
+2. Kiểm tra trước: `SELECT count(*) FROM orders WHERE discount_total <> 0;` phải ra `0` (đơn cũ chưa từng có giảm giá); khác `0` thì migration sẽ dừng ở CHECK, đừng deploy.
+3. Gắn nhãn `:before-campaigns` cho image `api`/`web` đang chạy như bước 2 ở trên, rồi `make homelab-up CUSTOMER=<khách>` ngoài giờ bán.
+4. Kiểm tra: `schema_migrations` ra `13|f`; `SELECT count(*) FROM orders WHERE subtotal <> total` ra `0`; số đơn và tổng tiền không đổi.
+
+Lùi: dừng `api`, khôi phục bản sao lưu ở bước 1, gắn lại nhãn `:before-campaigns`, rồi `up -d --no-build`. **Không** chạy file down ở production: nó xoá mọi ưu đãi, phần giảm và bản sao ưu đãi trên đơn, nên đơn đã giảm sẽ mất `subtotal` mà `total` vẫn là số sau giảm.
+
+Ưu đãi khi vận hành:
+
+- Báo giá `POST /api/t/{token}/quote` giới hạn 60/phút/máy khách và 600/phút/IP, đếm **trong bộ nhớ của từng process API**: khởi động lại API thì đếm lại từ đầu, chạy nhiều bản API thì mỗi bản đếm riêng. Giới hạn lượt của ưu đãi (theo ngày, tổng) không bị ảnh hưởng vì nó khoá dòng ưu đãi trong DB lúc đặt đơn. Nhiều khách sau cùng một NAT (wifi quán) dùng chung hạn mức IP; khi gặp `429`, danh sách ưu đãi trong giỏ báo lỗi kèm nút "Thử lại".
+- Doanh thu, hoa hồng quán, hoa hồng sale và VietQR đều tính trên `total` **sau giảm**. Không sửa tay `discount_total`/`subtotal`: CHECK ở trên sẽ chặn câu `UPDATE` làm lệch ba cột.
+- Tắt nhanh một ưu đãi: trang Ưu đãi → công tắc trên thẻ, hoặc `PUT /api/seller/campaigns/{id}/active` `{"active": false}`. Trang menu đang mở của các quán được gán nhận `menu.updated` và bỏ ưu đãi khỏi giỏ; đơn gửi lên sau đó với ưu đãi này nhận `409 CAMPAIGN_UNAVAILABLE`.
+
 ## Sao lưu
 
 PRD yêu cầu sao lưu hằng ngày ra ngoài VPS. Lệnh thủ công:
@@ -193,6 +208,7 @@ Cookie phiên không lưu ở server; đổi `SESSION_SECRET` là thu hồi mọ
 Database **không có trigger** (architecture A14). Bất biến "đơn `paid` không sửa, không xoá" và cột `updated_at` do ứng dụng thực thi: mọi ghi vào `orders` đi qua `orders.Writer` (`apps/api/internal/features/orders/writer.go`), mọi UPDATE kèm điều kiện trạng thái và không bao giờ khớp đơn `paid`. Một câu `UPDATE orders …` gõ tay trong `psql` **không bị chặn**, nên:
 
 - Không `UPDATE`/`DELETE` bảng `orders`, `order_events` bằng tay ở production.
+- `subtotal`, `discount_total`, `campaign_id`, `campaign_snapshot` và `total` ràng buộc lẫn nhau bằng CHECK (`total = subtotal − discount_total`, có ưu đãi ⇔ có giảm, đơn có ưu đãi trả ≥ 10.000đ): sửa một cột lẻ sẽ bị DB từ chối.
 - Sai số tiền sau khi đã thu → tạo **điều chỉnh** (trang Báo cáo → Điều chỉnh, hoặc `POST /api/seller/adjustments`) với số âm/dương và lý do. Báo cáo hiện điều chỉnh riêng và trừ/cộng vào "Phải trả".
 - `order_events` là dấu vết kiểm toán: mọi chuyển trạng thái có thời điểm và người bấm (`customer`, `seller`, `system`).
 - Nếu cần chốt chặn ở DB, thêm một migration mới tạo trigger chặn `UPDATE/DELETE` khi `OLD.status = 'paid'` (ngoại lệ cột `customer_phone`, `updated_at`); không phải sửa code ứng dụng.

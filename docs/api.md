@@ -24,10 +24,11 @@ Hợp đồng HTTP và WebSocket của `apps/api`. Nguồn chân lý là code (`
 | `UNAUTHENTICATED` | 401 | Thiếu/hết hạn cookie phiên, hoặc sai bearer `/internal` |
 | `INVALID_PASSWORD` | 401 | Đăng nhập sai mật khẩu |
 | `NOT_OWNER` | 403 | Khách huỷ đơn của máy khác |
-| `QR_NOT_FOUND`, `ORDER_NOT_FOUND`, `PARTNER_NOT_FOUND`, `PRODUCT_NOT_FOUND`, `VARIANT_NOT_FOUND`, `MENU_NOT_FOUND`, `NOTIFICATION_NOT_FOUND` | 404 | |
+| `QR_NOT_FOUND`, `ORDER_NOT_FOUND`, `CAMPAIGN_NOT_FOUND`, `PARTNER_NOT_FOUND`, `PRODUCT_NOT_FOUND`, `VARIANT_NOT_FOUND`, `MENU_NOT_FOUND`, `NOTIFICATION_NOT_FOUND` | 404 | |
 | `QR_REVOKED` | 410 (GET menu) / 409 (POST đơn) | Mã đã thu hồi |
 | `PAUSED`, `OUTSIDE_HOURS`, `PARTNER_INACTIVE` | 409 | Không nhận đơn; `OUTSIDE_HOURS` có `details.hours_today` |
 | `PRODUCT_UNAVAILABLE` | 409 | `details.items: [{product_id, temperature}]`: mọi loại món hết, bị bỏ hoặc không có trong menu của quán (`temperature` là `null` khi dòng đặt không ghi loại); `details.product_ids` giữ danh sách món cho client cũ |
+| `CAMPAIGN_UNAVAILABLE` | 409 | POST đơn có `campaign_id` mà ưu đãi không áp được nữa: `details.reason ∈ {inactive, not_eligible, limit_reached, total_changed}` và `details.hint` là câu gợi ý cho khách. Không tạo đơn |
 | `MENU_IN_USE` | 409 | Xoá menu đang có quán dùng |
 | `IDEMPOTENCY_MISMATCH` | 409 | Key đã dùng bởi máy khác |
 | `INVALID_TRANSITION` | 409 | Chuyển trạng thái không hợp lệ hoặc thua cuộc đua; `details.current_status` |
@@ -64,26 +65,43 @@ Menu của bàn. Ghi một page view (mỗi mã QR, mỗi ngày theo `APP_TZ`, m
                               { "temperature": "hot", "volume_ml": 360, "price": 22000, "available": false, "has_ice": false }] }],
   "categories": [{ "id": "…", "name": "Cà phê" }],
   "my_orders": [{ "id": "…", "code": "AB12CD", "status": "accepted" }],
+  "campaigns": [{ "id": "…", "name": "Mua 2 tặng 1", "description": "…" }],
   "server_time": "…"
 }
 ```
 
-`ordering.reason`: `paused` (tạm ngưng) > `closed` (ngoài giờ) > `inactive` (quán ngừng). `products` chỉ gồm món trong menu của quán và có ít nhất một loại; món chưa có loại nào bị ẩn. `variants` là các loại của món: đồ uống có tối đa một `cold` và một `hot` (lạnh trước), đồ ăn có đúng một loại `none` (không dung tích, không đá, `has_sweet: false`): `price` là giá riêng của menu cho loại đó nếu có, không thì giá ở Bảng giá; loại hết vẫn có mặt với `available: false`; `volume_ml` là dung tích (ml), `null` chỉ ở dữ liệu cũ chưa ghi; `has_ice` luôn `false` ở loại `hot`. `category_ids` là danh mục của món (có thể rỗng, có thể nhiều); `categories` chỉ gồm danh mục có ít nhất một món trong `products`, theo `sort` rồi tên. Web chia menu thành các mục theo danh mục khi có từ hai nhóm, món không thuộc danh mục nào vào nhóm "Khác", và tìm món phía client. `my_orders`: tối đa 5 đơn của thiết bị này tại bàn này trong ngày.
+`ordering.reason`: `paused` (tạm ngưng) > `closed` (ngoài giờ) > `inactive` (quán ngừng). `products` chỉ gồm món trong menu của quán và có ít nhất một loại; món chưa có loại nào bị ẩn. `variants` là các loại của món: đồ uống có tối đa một `cold` và một `hot` (lạnh trước), đồ ăn có đúng một loại `none` (không dung tích, không đá, `has_sweet: false`): `price` là giá riêng của menu cho loại đó nếu có, không thì giá ở Bảng giá; loại hết vẫn có mặt với `available: false`; `volume_ml` là dung tích (ml), `null` chỉ ở dữ liệu cũ chưa ghi; `has_ice` luôn `false` ở loại `hot`. `category_ids` là danh mục của món (có thể rỗng, có thể nhiều); `categories` chỉ gồm danh mục có ít nhất một món trong `products`, theo `sort` rồi tên. Web chia menu thành các mục theo danh mục khi có từ hai nhóm, món không thuộc danh mục nào vào nhóm "Khác", và tìm món phía client. `my_orders`: tối đa 5 đơn của thiết bị này tại bàn này trong ngày. `campaigns`: ưu đãi đang bật, gán cho quán, trong khoảng ngày và khung giờ lúc này (luôn là mảng); không đếm lượt nên ưu đãi hết lượt vẫn có mặt, số tiền giảm và đủ điều kiện hay chưa lấy từ báo giá bên dưới.
 
 ### `POST /api/t/{token}/orders`
 
 Header `Idempotency-Key: <uuid>`. Rate limit 10/phút theo `client_id` và 30/phút theo IP.
 
 ```json
-{ "items": [{ "product_id": "…", "temperature": "cold", "qty": 2, "sweet": "less", "ice": "none" }], "note": "ít đá", "phone": "0901234567" }
+{ "items": [{ "product_id": "…", "temperature": "cold", "qty": 2, "sweet": "less", "ice": "none" }], "note": "ít đá", "phone": "0901234567",
+  "campaign_id": "…", "expected_total": 45000 }
 ```
 
 - `temperature ∈ {cold, hot, none}` chọn loại của món (`none` là đồ ăn). Chỉ được bỏ trống khi món có đúng một loại (đồ ăn, hoặc client cũ); món có hai loại mà thiếu → `422` ở `fields["items[i].temperature"]`.
 - `qty ≥ 1`; tổng `qty` mọi dòng (cả đồ ăn lẫn đồ uống) tối đa 50 món mỗi đơn, vượt → `422` ở `fields.items` "Tối đa 50 món mỗi đơn"; 1..30 dòng; `note` ≤ 200 ký tự.
 - `sweet ∈ {less, medium, sweet}` chỉ gửi khi món có độ ngọt; `ice ∈ {none, less, normal}` chỉ gửi khi loại đó có đá (`has_ice`). Vắng thì mặc định `medium`/`normal`.
 - `phone` không bắt buộc: vắng, rỗng hoặc chỉ có khoảng trắng → `customer_phone = null` và khách không nhận tin trạng thái. Có giá trị thì phải là 10 số bắt đầu bằng 0 sau khi bỏ khoảng trắng/dấu chấm/gạch; `+84` được đổi thành `0`.
+- `campaign_id` không bắt buộc: ưu đãi khách chọn. Có thì bắt buộc `expected_total` (tổng sau giảm khách đã thấy trên giỏ), thiếu → `422` ở `fields.expected_total`. Server khoá ưu đãi, tính lại trong cùng transaction tạo đơn và trả `409 CAMPAIGN_UNAVAILABLE` khi ưu đãi tắt/hết hạn/ngoài khung giờ/không gán cho quán (`inactive`), giỏ chưa đủ điều kiện (`not_eligible`), hết lượt trong ngày hoặc tổng (`limit_reached`), hoặc tổng tính lại khác `expected_total` (`total_changed`). Web bỏ chọn ưu đãi, hiện `hint` và giữ `Idempotency-Key` để khách gửi lại.
 - Server tự tra giá theo loại (giá menu của loại, không thì giá Bảng giá) và gộp dòng. `201` đơn mới; `200` khi key đã dùng (trả lại đơn cũ, bỏ qua body).
 - Response: view công khai của đơn (xem dưới) + `server_time`.
+
+### `POST /api/t/{token}/quote`
+
+Báo giá ưu đãi cho giỏ hiện tại; không ghi gì. Rate limit 60/phút theo `client_id` và 600/phút theo IP (riêng với POST đơn, vì web gọi lại mỗi lần đổi giỏ). Body `{ "items": [...] }` cùng dạng dòng với POST đơn; lỗi mã/quán/món như POST đơn (`409 QR_REVOKED`, `PRODUCT_UNAVAILABLE`, `422`).
+
+```json
+{ "subtotal": 50000,
+  "offers": [{ "id": "…", "name": "Giảm 10%", "description": "…", "eligible": true, "discount": 5000, "total": 45000,
+               "lines": [{ "index": 0, "discount": 3000 }, { "index": 1, "discount": 2000 }] },
+             { "id": "…", "name": "Đơn từ 200k giảm 30k", "description": "…", "eligible": false,
+               "reason": "not_eligible", "hint": "Mua thêm 150.000đ để dùng ưu đãi", "discount": 0, "total": 50000, "lines": [] }] }
+```
+
+`offers` gồm mọi ưu đãi đang bật gán cho quán; `reason ∈ {inactive, not_eligible, limit_reached}` chỉ có khi `eligible=false`, `hint` là câu gợi ý cho khách (vắng khi không có). Không kiểm giờ mở cửa. `lines[].index` là vị trí dòng sau khi server gộp dòng trùng. `total` là số web gửi lại làm `expected_total`. Tổng sau giảm không xuống dưới 10.000đ (giảm bị cắt bớt, xem [Ưu đãi](#ưu-đãi)).
 
 ### `GET /api/orders/{id}` và `POST /api/orders/{id}/cancel`
 
@@ -93,7 +111,7 @@ View công khai (không có SĐT, không có `client_id`):
 {
   "id": "…", "code": "AB12CD", "status": "sent",
   "items": [{ "product_id": "…", "name": "Bạc xỉu", "unit_price": 29000, "qty": 2, "sweet": "less", "ice": "normal", "temperature": "cold", "volume_ml": 500, "line_total": 58000 }],
-  "note": null, "total": 58000, "partner_name": "Quán test", "table_label": "Bàn 1",
+  "note": null, "subtotal": 58000, "discount_total": 0, "campaign_name": null, "total": 58000, "partner_name": "Quán test", "table_label": "Bàn 1",
   "cancel_reason": null, "payment_method": null,
   "created_at": "…", "accepted_at": null, "delivering_at": null, "paid_at": null, "closed_at": null, "updated_at": "…",
   "menu_path": "/t/AbC123", "eta_minutes": 7, "notify_zalo": true,
@@ -102,11 +120,12 @@ View công khai (không có SĐT, không có `client_id`):
 ```
 
 - `items[].temperature` và `items[].volume_ml` chụp từ loại lúc đặt (đổi món sau không ảnh hưởng đơn cũ). Đơn đặt trước khi món có loại có thể thiếu hai trường đó; `volume_ml` vắng khi loại không có dung tích. Dòng đồ ăn không có cả `temperature` lẫn `volume_ml`.
+- `subtotal` là tổng trước giảm, `total` là số khách trả (`subtotal − discount_total`). Đơn dùng ưu đãi có `campaign_name` (tên chụp lúc đặt) và `items[].discount` ở dòng được giảm (vắng khi 0); `line_total` vẫn là giá trước giảm. Đơn cũ trước khi có ưu đãi: `subtotal = total`, `discount_total = 0`.
 - `menu_path`: đường tương đối về menu của bàn (`/t/` + token đã mã hoá URL) cho nút "Gọi thêm nước"; origin web tự ghép nên chạy được khi web và API khác host. Luôn có, kể cả khi mã đã thu hồi (trang menu khi đó chuyển sang `/revoked`).
 - `eta_minutes`: cài đặt thời gian pha hiện tại của người bán, đọc lúc trả hoặc phát tin.
 - `notify_zalo`: `true` chỉ khi đơn có SĐT **và** Zalo đang liên kết, phiên chưa hết hạn. Chỉ lộ cờ này, không bao giờ lộ SĐT; SĐT bị xoá khi purge người nhận nên đơn cũ thành `false`.
 
-Huỷ chỉ khi `X-Client-Id` trùng máy đặt (`403 NOT_OWNER`) và đơn còn `sent` (`409 INVALID_TRANSITION`).
+Lượt dùng ưu đãi đếm theo đơn chưa `rejected`/`cancelled`/`failed`, nên đơn bị huỷ hay từ chối trả lại lượt. Huỷ chỉ khi `X-Client-Id` trùng máy đặt (`403 NOT_OWNER`) và đơn còn `sent` (`409 INVALID_TRANSITION`).
 
 ## Người bán (cookie `sc_session`)
 
@@ -139,6 +158,10 @@ Cookie HttpOnly, SameSite=Lax, Secure khi `PUBLIC_BASE_URL` là https, hạn 30 
 | GET / POST | `/api/seller/categories` | `{categories:[{id, name, sort, product_count, created_at, updated_at}]}` theo `sort` rồi tên / tạo (201) với body `{name, sort}`. `name` 1..50 ký tự, không trùng (không phân biệt hoa thường) → `422` ở `fields.name`; `sort` -10000..10000, số nhỏ hiện trước. Danh mục dùng chung cho mọi menu |
 | PUT / DELETE | `/api/seller/categories/{id}` | PUT thay `{name, sort}`; DELETE `204`, món vẫn còn và chỉ bỏ khỏi danh mục. Không có → `404 CATEGORY_NOT_FOUND`. Tạo, sửa, xoá đều đẩy `menu.updated` tới mọi trang menu đang mở |
 | POST | `/api/seller/menus/{id}/duplicate` | `{name}` → `201` chi tiết bản sao: cùng món và giá riêng, chưa quán nào dùng; một transaction |
+| GET | `/api/seller/campaign-kinds` | `{kinds:[{kind, version}]}`: các loại ưu đãi server hỗ trợ (`buy_get`, `item_discount`, `order_discount`, `bundle_price`) |
+| GET / POST | `/api/seller/campaigns` | `{campaigns:[…]}` / tạo (201). Body `{name (≤ 80), description (≤ 300), active, kind, config, conditions, limits, starts_at, ends_at, schedule, partner_ids}`: `config` theo loại (xem `apps/api/internal/features/campaigns/promo/kind_*.go`); `conditions` là `[{kind: "min_subtotal", amount} \| {kind: "min_items", count}]`; `limits` là `[{kind: "daily" \| "total", max}]`; `schedule` cùng dạng `open_hours`, rỗng = cả ngày; `partner_ids` ít nhất một quán. Lỗi `422` theo field, lỗi trong `config` ở `fields["config.…"]`. View thêm `id, status ∈ {running, scheduled, off, expired, exhausted}, config_version, usage:{total, today}, created_at, updated_at` |
+| GET / PUT / DELETE | `/api/seller/campaigns/{id}` | PUT thay toàn bộ (không đổi được `kind` → `422` ở `fields.kind`); DELETE `204` xoá mềm, đơn cũ giữ tên đã chụp. Không có → `404 CAMPAIGN_NOT_FOUND`. Tạo, sửa, xoá đều đẩy `menu.updated` tới các quán được gán |
+| PUT | `/api/seller/campaigns/{id}/active` | `{active}` → view. Bật/tắt nhanh từ danh sách |
 | GET / POST | `/api/seller/partners/{id}/qrcodes` | `{qrcodes:[…]}` / `{table_label}` → `{token, url, table_label, active, created_at, revoked_at}` |
 | POST | `/api/seller/qrcodes/{token}/revoke` | Idempotent |
 | GET | `/api/seller/reports/commission?partner_id&period=current\|previous` hoặc `&from&to` | `{rows:[…], total}`; mặc định `period=current`. Mỗi dòng có `from/to` riêng (quán tuần/tháng khác nhau) |
@@ -166,7 +189,17 @@ Máy trạng thái (`to` hợp lệ theo `expected_from`):
 | `accepted` | `delivering` | người bán |
 | `delivering` | `paid` (kèm `payment_method`), `failed` | người bán |
 
-`paid` không có chuyển đi nào. Khi `paid`, `commission_rate` được chép từ quán và `commission_amount = ROUND(total × rate)` được ghi cứng; báo cáo chỉ cộng các cột này. Cùng lúc đó, nếu quán có sale **đang hoạt động**, đơn chép thêm `sale_id`, `sale_commission_rate` (tỷ lệ của sale tại quán) và `sale_commission_amount = ROUND(total × sale_commission_rate)`, cộng thêm chứ không trừ vào hoa hồng quán; sale đã tắt hoặc quán không có sale thì ba cột này null. Đổi sale hay tỷ lệ sau đó không sửa đơn đã thu tiền.
+`paid` không có chuyển đi nào. Khi `paid`, `commission_rate` được chép từ quán và `commission_amount = ROUND(total × rate)` (`total` đã trừ ưu đãi) được ghi cứng; báo cáo chỉ cộng các cột này. Cùng lúc đó, nếu quán có sale **đang hoạt động**, đơn chép thêm `sale_id`, `sale_commission_rate` (tỷ lệ của sale tại quán) và `sale_commission_amount = ROUND(total × sale_commission_rate)`, cộng thêm chứ không trừ vào hoa hồng quán; sale đã tắt hoặc quán không có sale thì ba cột này null. Đổi sale hay tỷ lệ sau đó không sửa đơn đã thu tiền.
+
+## Ưu đãi
+
+Người bán tạo ưu đãi, gán cho từng quán; khách chọn tối đa một ưu đãi mỗi đơn.
+
+- **Ranh giới gói.** `apps/api/internal/features/campaigns/promo` là logic tính thuần (giỏ vào, phần giảm ra), không đụng DB, HTTP hay gói nào khác của app. `campaigns` lưu ưu đãi, CRUD và đếm lượt, dùng `promo`. `menu` (danh sách ưu đãi trên menu và `menu.updated`) và `orders` (báo giá, đặt đơn) gọi vào `campaigns`; `campaigns` không gọi ngược lại hai gói đó.
+- **Tối thiểu 10.000đ.** Đơn có ưu đãi phải trả ít nhất 10.000đ: engine cắt bớt phần giảm (cắt phần giảm cả đơn trước, rồi các dòng từ cuối lên) và DB chặn thêm bằng CHECK. Giảm bị cắt về 0 thì ưu đãi coi như chưa áp được.
+- **Tiền sau giảm.** `total` là số khách trả. Doanh thu báo cáo, hoa hồng quán, hoa hồng sale và mã VietQR đều tính trên `total` sau giảm; phần giảm do người bán chịu.
+- **Áp thiếu, không áp thừa.** Loại ghép nhiều ô (combo, mua X tặng Y) xếp đơn vị đắt trước vào từng ô. Khi ba ô trở lên cùng nhóm món chồng nhau, engine có thể dựng ít bộ hơn mức tối đa lý thuyết; đó là chủ ý: khách có thể được giảm ít hơn, không bao giờ nhiều hơn quy tắc cho phép.
+- **Thêm loại mới chạm ba file:** `promo/kind_<tên>.go` (struct config có `Validate`, `Apply`, và `RegisterRule("<tên>", 1, …)` trong `init`), `promo/kind_<tên>_test.go`, và `apps/web/src/features/admin-campaigns/kinds/<tên>.tsx` (form và tóm tắt cho người bán; registry web tự quét thư mục `kinds/`). Đổi dạng config của loại đã có thì đăng ký version mới, giữ decoder cũ cho ưu đãi đã lưu.
 
 ## Nội bộ cho dịch vụ notifier Zalo (`Authorization: Bearer <NOTIFIER_TOKEN>`)
 
@@ -200,7 +233,7 @@ Mọi message: `{type, data, server_time}`. Server gửi `{"type":"ping"}` mỗi
 | Endpoint | Xác thực | Message |
 |----------|----------|---------|
 | `GET /ws/seller` | cookie phiên | `order.created {order}`, `order.updated {order}` (view người bán), `settings.updated {settings}`, `notifier.status {status}` |
-| `GET /ws/customer?client_id=&token=&order=` | `token` còn hiệu lực; `order` thuộc `client_id` | `order.updated {order}` (view công khai), `menu.updated {products, categories, ordering}` hoặc `menu.updated {revoked: true}` |
+| `GET /ws/customer?client_id=&token=&order=` | `token` còn hiệu lực; `order` thuộc `client_id` | `order.updated {order}` (view công khai), `menu.updated {products, categories, ordering, campaigns}` hoặc `menu.updated {revoked: true}` |
 
 Sai quyền: server nâng cấp rồi đóng với mã `4403` (client ngừng thử lại, chỉ polling). `/ws/customer` giới hạn 60 lần mở/phút/IP. Client luôn gọi lại REST sau mỗi lần (re)connect; không nối được trong 5 giây hoặc bị đóng thì polling REST 15 giây (30 giây khi tab ẩn). Màn người bán resync bằng `scope=open` (toàn bộ đơn đang mở) rồi hỏi lại từng đơn đang hiện mà không còn mở, nên không phụ thuộc mốc thời gian. Trang menu ngoài giờ bán tự tải lại mỗi phút (server không phát sự kiện theo mốc giờ).
 
