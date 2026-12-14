@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup B · Khách chọn chuyển khoản ngay hoặc trả khi nhận</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!-- Bộ mã hoá QR; trang vẫn chạy khi không có mạng, chỉ thay mã bằng ô thông báo. -->
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<style>
+/* Token lấy từ apps/web/src/index.css, giống bộ mockup ưu đãi. */
+:root {
+  --navy-900: #0a0d53; --navy-800: #1b3052; --navy-700: #233c65;
+  --surface-100: #f2f2f2; --surface-blue-50: #e8edf7;
+  --page: #f6f7f9; --fg: var(--navy-900); --primary: var(--navy-700);
+  --secondary: var(--surface-blue-50); --muted: var(--surface-100); --muted-fg: #555;
+  --border: #d8d8d8; --input: #8a8a8a; --destructive: #c4122f; --destructive-bg: #fdecef;
+  --success: #17804a; --success-bg: #eaf6ef; --warn-fg: #7a5300; --warn-bg: #fff6e0;
+  --info-fg: #1d4ed8; --info-bg: #eef3ff;
+  --cta: linear-gradient(260deg, #f45d29 0%, #f2295b 100%);
+  --r-sm: 6px; --r-md: 10px; --r-lg: 14px; --r-xl: 18px; --r-pill: 999px;
+  --shadow-card: 0 0 7px 0 rgb(0 0 0 / .15); --shadow-float: 0 5px 15px 0 rgb(0 0 0 / .15);
+  --fast: 150ms; --ease: cubic-bezier(.2, 0, 0, 1);
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px;
+  --t-xs: 12px; --t-sm: 13px; --t-base: 15px; --t-md: 16px; --t-lg: 18px; --t-xl: 20px; --t-2xl: 24px;
+  font-family: "Inter Tight", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--page); color: var(--fg); font-size: var(--t-base); line-height: 1.45; }
+button { font: inherit; color: inherit; }
+h1, h2, h3, p, ol, dl, dd { margin: 0; }
+ol { padding: 0; list-style: none; }
+.muted { color: var(--muted-fg); }
+.small { font-size: var(--t-sm); }
+.xs { font-size: var(--t-xs); }
+.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Thanh điều khiển mockup: không thuộc sản phẩm. */
+.mock-bar { position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s5); padding: var(--s2) var(--s4); background: #fffbe6; border-bottom: 1px solid #f0e1a0; font-size: var(--t-sm); }
+.mock-bar b { color: var(--warn-fg); }
+.mock-bar .grp { display: flex; align-items: center; gap: var(--s1); flex-wrap: wrap; }
+.mock-bar .tog { min-height: 32px; padding: 0 var(--s3); border-radius: var(--r-pill); border: 1px solid #e6d58c; background: #fff; cursor: pointer; }
+.mock-bar .tog[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: #fff; }
+.mock-note { flex-basis: 100%; color: var(--warn-fg); }
+
+/* Sân khấu: người bán trái, điện thoại khách phải. */
+.stage { display: grid; grid-template-columns: minmax(0, 1fr) 410px; gap: var(--s6); align-items: start; max-width: 1400px; margin: 0 auto; padding: var(--s6); }
+.pane-label { font-size: var(--t-xs); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted-fg); margin-bottom: var(--s2); }
+.pane-buyer { position: sticky; top: 96px; }
+@media (max-width: 1000px) { .stage { grid-template-columns: minmax(0, 1fr); } .pane-buyer { position: static; justify-self: center; } }
+
+/* Nút. */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); min-height: 44px; padding: 0 var(--s5); border-radius: var(--r-pill); border: 1px solid transparent; font-weight: 500; cursor: pointer; white-space: nowrap; transition: background var(--fast) var(--ease); }
+.btn-primary { background: var(--primary); color: #fff; }
+.btn-primary:hover { background: var(--navy-800); }
+.btn-outline { background: #fff; border-color: var(--border); }
+.btn-outline:hover { background: var(--secondary); }
+.btn-danger-outline { background: #fff; border-color: var(--destructive); color: var(--destructive); }
+.btn-cta { background: var(--cta); color: #fff; font-weight: 600; }
+.btn-block { width: 100%; }
+.btn-sm { min-height: 36px; padding: 0 var(--s3); font-size: var(--t-sm); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn svg { width: 18px; height: 18px; flex: none; }
+
+/* Người bán. */
+.seller-app { position: relative; background: var(--page); border: 1px solid var(--border); border-radius: var(--r-lg); overflow: clip; min-height: 720px; }
+.s-top { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s4); min-height: 56px; background: var(--primary); color: #fff; }
+.s-top b { font-weight: 600; }
+.s-top span { opacity: .78; }
+.s-main { padding: var(--s6); display: grid; gap: var(--s4); }
+.cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--s4); align-items: start; }
+.card { background: #fff; border: 1px solid var(--border); border-radius: var(--r-xl); box-shadow: var(--shadow-card); }
+.o-card { display: grid; gap: var(--s3); padding: var(--s4); transition: box-shadow var(--fast) var(--ease); }
+.o-card.flash { animation: flash 1.4s var(--ease); }
+@keyframes flash { 0%, 60% { box-shadow: 0 0 0 3px var(--info-fg); } 100% { box-shadow: var(--shadow-card); } }
+.o-card.static { opacity: .7; }
+.o-head { display: flex; justify-content: space-between; gap: var(--s3); align-items: baseline; }
+.o-head b { font-size: var(--t-lg); }
+.status { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-sm); font-weight: 500; white-space: nowrap; }
+.status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.st-sent { color: var(--warn-fg); } .st-accepted, .st-delivering { color: var(--info-fg); } .st-paid { color: var(--success); } .st-closed { color: var(--muted-fg); }
+.lines { display: grid; gap: 2px; font-size: var(--t-sm); }
+.lines div { display: flex; justify-content: space-between; gap: var(--s3); }
+.total { display: flex; justify-content: space-between; border-top: 1px solid var(--border); padding-top: var(--s2); font-weight: 600; }
+.pay-tag { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 var(--s3); border-radius: var(--r-pill); font-size: var(--t-sm); font-weight: 600; justify-self: start; }
+.pay-tag svg { width: 16px; height: 16px; }
+.pay-tag.cod { background: var(--muted); color: var(--muted-fg); }
+.pay-tag.transfer { background: var(--info-bg); color: var(--info-fg); }
+.pay-tag.done { background: var(--success-bg); color: var(--success); }
+.o-hint { font-size: var(--t-sm); color: var(--info-fg); }
+.o-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.toast-wrap { position: absolute; right: var(--s4); bottom: var(--s4); display: grid; gap: var(--s2); z-index: 5; }
+.toast { padding: var(--s2) var(--s4); border-radius: var(--r-md); background: var(--navy-900); color: #fff; font-size: var(--t-sm); box-shadow: var(--shadow-float); animation: rise .2s var(--ease); }
+@keyframes rise { from { transform: translateY(8px); opacity: 0; } }
+
+/* Hộp thoại người bán. */
+.overlay { position: absolute; inset: 0; z-index: 10; display: grid; place-items: center; padding: var(--s4); background: rgb(10 13 83 / .35); }
+.dialog { width: min(380px, 100%); padding: var(--s5); display: grid; gap: var(--s3); }
+.dialog h2 { font-size: var(--t-lg); }
+
+/* Điện thoại khách. */
+.phone { width: 390px; max-width: 100%; border: 10px solid #1d1f2b; border-radius: 40px; background: #fff; overflow: hidden; box-shadow: var(--shadow-float); }
+.screen { height: 780px; overflow-y: auto; padding: var(--s6) var(--s4) var(--s6); display: grid; gap: var(--s5); align-content: start; scrollbar-width: thin; }
+.brand { display: flex; align-items: center; gap: var(--s2); font-size: var(--t-sm); color: var(--muted-fg); }
+.brand i { width: 24px; height: 24px; border-radius: 8px; background: var(--cta); flex: none; }
+.brand b { color: var(--fg); }
+.headline { font-size: var(--t-2xl); font-weight: 700; line-height: 1.2; text-wrap: balance; }
+.steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s1); }
+.steps li { display: grid; justify-items: center; gap: 6px; text-align: center; font-size: var(--t-xs); color: var(--muted-fg); }
+.steps .dot { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--muted); font-size: var(--t-sm); font-weight: 600; }
+.steps .done .dot { background: var(--success); border-color: var(--success); color: #fff; }
+.steps .active { color: var(--fg); font-weight: 600; }
+.steps .active .dot { border-color: var(--primary); color: var(--primary); animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .5; } }
+.closed { padding: var(--s3) var(--s4); border-radius: var(--r-lg); background: var(--muted); font-size: var(--t-sm); }
+.closed b { display: block; font-size: var(--t-md); }
+.items { padding: var(--s4); display: grid; gap: var(--s2); }
+
+/* Khối thanh toán phía khách. */
+.pay { display: grid; gap: var(--s3); }
+.pay h2 { font-size: var(--t-md); }
+.choices { display: grid; gap: var(--s2); }
+.choice { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 2px var(--s3); align-items: start; padding: var(--s3) var(--s4); min-height: 64px; border: 1px solid var(--border); border-radius: var(--r-lg); background: #fff; text-align: left; cursor: pointer; transition: border-color var(--fast) var(--ease); }
+.choice:hover { border-color: var(--input); }
+.choice .radio { grid-row: span 2; width: 20px; height: 20px; margin-top: 2px; border-radius: 50%; border: 2px solid var(--input); }
+.choice b { font-weight: 600; }
+.choice span:last-child { font-size: var(--t-sm); color: var(--muted-fg); }
+.choice[aria-checked="true"] { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); background: #fbfcff; }
+.choice[aria-checked="true"] .radio { border-color: var(--primary); background: radial-gradient(circle, var(--primary) 0 5px, #fff 6px); }
+.wait { display: flex; gap: var(--s2); padding: var(--s3); border-radius: var(--r-md); background: var(--info-bg); color: var(--info-fg); font-size: var(--t-sm); }
+.wait svg { width: 18px; height: 18px; flex: none; margin-top: 1px; }
+.bank { padding: var(--s4); display: grid; gap: var(--s3); }
+.amount { text-align: center; }
+.amount b { display: block; font-size: 28px; font-weight: 700; line-height: 1.1; }
+.qr { justify-self: center; width: 200px; padding: var(--s2); border-radius: var(--r-md); background: #fff; border: 1px solid var(--border); }
+.qr svg { display: block; width: 100%; height: auto; }
+.qr-missing { display: grid; place-items: center; height: 184px; text-align: center; font-size: var(--t-sm); color: var(--muted-fg); }
+.rows { display: grid; border-top: 1px solid var(--border); }
+.rows > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s2); padding: var(--s2) 0; border-bottom: 1px solid var(--border); min-height: 52px; }
+.rows dt { font-size: var(--t-xs); color: var(--muted-fg); }
+.rows dd { font-weight: 600; word-break: break-all; }
+.copy { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 var(--s3); border: 1px solid var(--border); border-radius: var(--r-pill); background: #fff; font-size: var(--t-sm); font-weight: 500; cursor: pointer; }
+.copy svg { width: 14px; height: 14px; }
+.copy.ok { border-color: var(--success); color: var(--success); }
+.howto { display: grid; gap: var(--s1); padding-left: var(--s5); list-style: decimal; font-size: var(--t-sm); color: var(--muted-fg); }
+.paid-box { display: flex; gap: var(--s2); align-items: center; padding: var(--s3) var(--s4); border-radius: var(--r-lg); background: var(--success-bg); color: var(--success); font-weight: 600; }
+.paid-box svg { width: 20px; height: 20px; flex: none; }
+.refund { padding: var(--s3); border-radius: var(--r-md); background: var(--warn-bg); color: var(--warn-fg); font-size: var(--t-sm); }
+.footer { text-align: center; font-size: var(--t-xs); color: var(--muted-fg); }
+</style>
+</head>
+<body>
+<div class="mock-bar" id="bar"></div>
+<div class="stage">
+  <section aria-label="Màn người bán">
+    <p class="pane-label">Người bán · Bảng đơn</p>
+    <div class="seller-app" id="seller"></div>
+  </section>
+  <section class="pane-buyer" aria-label="Màn khách">
+    <p class="pane-label">Khách · Trang đơn sau khi đặt</p>
+    <div class="phone"><div class="screen" id="buyer"></div></div>
+  </section>
+</div>
+
+<script>
+"use strict";
+
+/* ---------- Dữ liệu giả ---------- */
+// Tài khoản giả có chủ ý: số 0000000000 không tồn tại, đừng chuyển tiền thật.
+const BANK = { bin: "970436", name: "Vietcombank", account: "0000000000", holder: "TIEM NUOC DEMO" };
+const ORDER = {
+  code: "K7Q2", partner: "Quán cơm Bà Ba", table: "Bàn 5", eta: 7,
+  items: [{ name: "Cà phê sữa đá", note: "Ít ngọt", qty: 2, price: 25000 }, { name: "Trà đào cam sả", note: "Lạnh", qty: 1, price: 35000 }],
+};
+ORDER.total = ORDER.items.reduce((s, i) => s + i.qty * i.price, 0);
+
+const INITIAL = { status: "sent", pref: "cod", paidMethod: null, qrMode: "accepted", bank: true, qrShown: false, dialog: false };
+let S = { ...INITIAL };
+
+const OPEN = ["sent", "accepted", "delivering"];
+const isOpen = () => OPEN.includes(S.status);
+const vnd = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "đ";
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+const ICON = {
+  copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>',
+  bank: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10l9-6 9 6M5 10v8m4.7-8v8m4.6-8v8M19 10v8M3 20h18"/></svg>',
+  cash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+};
+
+/* ---------- VietQR: bản JS của apps/api/internal/features/payments/vietqr ---------- */
+function crc16(s) {
+  let crc = 0xffff;
+  for (let i = 0; i < s.length; i++) {
+    crc ^= s.charCodeAt(i) << 8;
+    for (let b = 0; b < 8; b++) crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+  }
+  return crc.toString(16).toUpperCase().padStart(4, "0");
+}
+const tlv = (id, v) => id + String(v.length).padStart(2, "0") + v;
+function vietqrPayload(bin, account, amount, purpose) {
+  const merchant = tlv("00", "A000000727") + tlv("01", tlv("00", bin) + tlv("01", account)) + tlv("02", "QRIBFTTA");
+  const s = tlv("00", "01") + tlv("01", "12") + tlv("38", merchant) + tlv("53", "704") + tlv("54", String(amount)) + tlv("58", "VN") + tlv("62", tlv("08", purpose)) + "6304";
+  return s + crc16(s);
+}
+function qrModel() {
+  if (typeof qrcode !== "function") return null;
+  const q = qrcode(0, "M");
+  q.addData(vietqrPayload(BANK.bin, BANK.account, ORDER.total, ORDER.code));
+  q.make();
+  return q;
+}
+function qrSVG() {
+  const q = qrModel();
+  if (!q) return '<div class="qr-missing">Cần mạng để vẽ mã QR trong bản demo</div>';
+  const n = q.getModuleCount(), m = 2;
+  let d = "";
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c + m},${r + m}h1v1h-1z`;
+  return `<svg viewBox="0 0 ${n + 2 * m} ${n + 2 * m}" shape-rendering="crispEdges" role="img" aria-label="Mã VietQR"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+}
+// Ảnh lưu về máy: mã QR kèm thông tin, để mở app ngân hàng và quét từ thư viện ảnh.
+function downloadQR() {
+  const q = qrModel();
+  if (!q) return toastBuyer("Không tạo được ảnh khi chưa có mạng");
+  const n = q.getModuleCount(), cell = 10, m = 4, side = (n + 2 * m) * cell;
+  const cv = document.createElement("canvas");
+  cv.width = side; cv.height = side + 150;
+  const ctx = cv.getContext("2d");
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.fillStyle = "#000";
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) ctx.fillRect((c + m) * cell, (r + m) * cell, cell, cell);
+  ctx.fillStyle = "#0a0d53"; ctx.textAlign = "center";
+  ctx.font = "bold 26px Inter Tight, Arial"; ctx.fillText(vnd(ORDER.total), side / 2, side + 30);
+  ctx.font = "18px Inter Tight, Arial";
+  ctx.fillText(`${BANK.name} · ${BANK.account}`, side / 2, side + 64);
+  ctx.fillText(BANK.holder, side / 2, side + 92);
+  ctx.fillText(`Nội dung: ${ORDER.code}`, side / 2, side + 120);
+  const a = document.createElement("a");
+  a.href = cv.toDataURL("image/png"); a.download = `chuyen-khoan-${ORDER.code}.png`; a.click();
+  toastBuyer("Đã lưu ảnh mã QR");
+}
+
+/* ---------- Thanh điều khiển mockup ---------- */
+function renderBar() {
+  const tog = (act, val, cur, label) => `<button class="tog" data-act="${act}" data-val="${val}" aria-pressed="${cur === val}">${label}</button>`;
+  document.getElementById("bar").innerHTML = `
+    <b>MOCKUP B</b>
+    <span class="grp">Hiện mã QR cho khách: ${tog("qrMode", "accepted", S.qrMode, "Sau khi quán nhận đơn")}${tog("qrMode", "immediate", S.qrMode, "Ngay khi đặt")}</span>
+    <span class="grp">Tài khoản nhận tiền: ${tog("bank", "on", S.bank ? "on" : "off", "Đã cài")}${tog("bank", "off", S.bank ? "on" : "off", "Chưa cài")}</span>
+    <button class="tog" data-act="reset">Làm lại từ đầu</button>
+    <span class="mock-note">Chọn cách trả tiền ở điện thoại bên phải, bấm nút trên thẻ đơn bên trái để đổi trạng thái. Tài khoản ngân hàng trong mã là giả, đừng chuyển tiền thật.</span>`;
+}
+
+/* ---------- Người bán ---------- */
+const SELLER_LABEL = { sent: "Đã gửi", accepted: "Đang pha", delivering: "Đang mang ra", paid: "Đã thu tiền", rejected: "Đã từ chối", failed: "Không gặp khách" };
+const stClass = (st) => (["rejected", "failed"].includes(st) ? "st-closed" : `st-${st}`);
+
+function payTag() {
+  if (S.status === "paid") return `<span class="pay-tag done">${ICON.check}Đã thu · ${S.paidMethod === "transfer" ? "Chuyển khoản" : "Tiền mặt"}</span>`;
+  if (!S.bank || S.pref === "cod") return `<span class="pay-tag cod">${ICON.cash}Trả khi nhận</span>`;
+  return `<span class="pay-tag transfer">${ICON.bank}Khách chọn chuyển khoản</span>`;
+}
+
+function sellerActions() {
+  const b = (to, label, cls) => `<button class="btn ${cls}" data-act="go" data-val="${to}">${label}</button>`;
+  const transferFirst = S.bank && S.pref === "transfer";
+  switch (S.status) {
+    case "sent": return b("accepted", "Nhận đơn", "btn-primary") + b("rejected", "Từ chối", "btn-danger-outline");
+    case "accepted": return b("delivering", "Mang ra bàn", "btn-primary");
+    case "delivering": {
+      const transfer = `<button class="btn ${transferFirst ? "btn-primary" : "btn-outline"}" data-act="openDialog">Chuyển khoản</button>`;
+      const cash = b("paid-cash", "Thu tiền mặt", transferFirst ? "btn-outline" : "btn-primary");
+      return (transferFirst ? transfer + cash : cash + transfer) + b("failed", "Không gặp khách", "btn-danger-outline");
+    }
+    default: return `<button class="btn btn-outline btn-sm" data-act="reset">Đặt lại đơn demo</button>`;
+  }
+}
+
+function orderCard() {
+  const lines = ORDER.items.map((i) => `<div><span>${i.qty} × ${esc(i.name)} <span class="muted">· ${esc(i.note)}</span></span><span class="num">${vnd(i.qty * i.price)}</span></div>`).join("");
+  const hint = isOpen() && S.bank && S.pref === "transfer"
+    ? `<p class="o-hint">Đối chiếu khoản ${vnd(ORDER.total)} nội dung <b class="mono">${ORDER.code}</b> trong app ngân hàng trước khi bấm đã nhận tiền.</p>` : "";
+  return `<article class="card o-card" id="live-card">
+    <div class="o-head"><b>#${ORDER.code}</b><span class="status ${stClass(S.status)}">${SELLER_LABEL[S.status]}</span></div>
+    <p class="small"><b>${ORDER.table}</b> · ${ORDER.partner} · <span class="muted">20:14</span></p>
+    <div class="lines">${lines}</div>
+    <div class="total"><span>Tổng</span><span class="num">${vnd(ORDER.total)}</span></div>
+    ${payTag()}${hint}
+    <div class="o-actions">${sellerActions()}</div>
+  </article>`;
+}
+
+// Thẻ tĩnh để thấy hai loại nhãn cạnh nhau trên bảng.
+const STATIC_CARD = `<article class="card o-card static" aria-label="Đơn mẫu, không bấm được">
+    <div class="o-head"><b>#M3P8</b><span class="status st-accepted">Đang pha</span></div>
+    <p class="small"><b>Bàn 2</b> · Quán cơm Bà Ba · <span class="muted">20:09</span></p>
+    <div class="lines"><div><span>1 × Bạc xỉu <span class="muted">· Bình thường</span></span><span class="num">29.000đ</span></div></div>
+    <div class="total"><span>Tổng</span><span class="num">29.000đ</span></div>
+    <span class="pay-tag cod">${ICON.cash}Trả khi nhận</span>
+    <div class="o-actions"><button class="btn btn-primary" disabled>Mang ra bàn</button></div>
+  </article>`;
+
+function dialogHTML() {
+  if (!S.dialog) return "";
+  const pre = S.pref === "transfer" && S.bank;
+  return `<div class="overlay" data-act="closeDialog"><div class="card dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-t">
+    <h2 id="dlg-t">Chuyển khoản · #${ORDER.code}</h2>
+    <p class="small muted">${pre ? "Khách đã chọn chuyển khoản trước, có thể đã chuyển rồi. Kiểm tra app ngân hàng; nếu chưa thấy tiền thì đưa khách quét mã này." : "Đưa khách quét mã bằng app ngân hàng."}</p>
+    ${S.bank ? `<div class="qr">${qrSVG()}</div>
+    <div class="lines"><div><span class="muted">Số tiền</span><b class="num">${vnd(ORDER.total)}</b></div><div><span class="muted">Nội dung</span><b class="mono">${ORDER.code}</b></div><div><span class="muted">Tài khoản</span><span class="mono">${BANK.account}</span></div></div>`
+    : `<p class="small">Chưa cài đặt tài khoản ngân hàng nhận tiền.</p>`}
+    <div class="o-actions"><button class="btn btn-primary" data-act="go" data-val="paid-transfer" ${S.bank ? "" : "disabled"}>Đã nhận tiền</button><button class="btn btn-outline" data-act="closeDialog">Đóng</button></div>
+  </div></div>`;
+}
+
+function renderSeller() {
+  document.getElementById("seller").innerHTML = `
+    <div class="s-top"><b>Gọi nước</b><span>Đơn đang chạy</span></div>
+    <main class="s-main"><div class="cols">${orderCard()}${STATIC_CARD}</div></main>
+    ${dialogHTML()}
+    <div class="toast-wrap" id="seller-toasts" aria-live="polite"></div>`;
+}
+function toastSeller(msg) {
+  const w = document.getElementById("seller-toasts");
+  const t = document.createElement("div");
+  t.className = "toast"; t.textContent = msg; w.append(t);
+  setTimeout(() => t.remove(), 2600);
+}
+
+/* ---------- Khách ---------- */
+const STEPS = [["sent", "Đã gửi"], ["accepted", "Quán nhận"], ["delivering", "Mang ra"], ["paid", "Đã nhận nước"]];
+function headline() {
+  switch (S.status) {
+    case "sent": return "Đã gửi đơn, chờ quán xác nhận";
+    case "accepted": {
+      const t = new Date(Date.now() + ORDER.eta * 60000);
+      return `Quán đang pha, nước tới khoảng ${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`;
+    }
+    case "delivering": return "Nước đang được mang ra bàn";
+    case "paid": return "Cảm ơn bạn! Chúc ngon miệng";
+    case "rejected": return "Quán từ chối";
+    default: return "Không giao được";
+  }
+}
+function stepsHTML() {
+  const cur = STEPS.findIndex(([k]) => k === S.status);
+  return `<ol class="steps" aria-label="Tiến độ đơn">${STEPS.map(([, label], i) => {
+    const cls = i <= cur ? "done" : i === cur + 1 ? "active" : "";
+    return `<li class="${cls}"><span class="dot">${i <= cur ? ICON.check.replace("<svg", '<svg width="16" height="16"') : i + 1}</span>${label}</li>`;
+  }).join("")}</ol>`;
+}
+function closedHTML() {
+  const text = S.status === "rejected" ? "Quán không nhận được đơn lúc này. Bạn có thể gọi lại sau ít phút." : "Người bán không tìm thấy bàn của bạn nên đơn đã đóng.";
+  return `<div class="closed"><b>${headline()}</b>${text}</div>`;
+}
+function itemsHTML() {
+  return `<div class="card items"><h2 class="small muted">Món đã gọi</h2>
+    <div class="lines">${ORDER.items.map((i) => `<div><span>${i.qty} × ${esc(i.name)} <span class="muted">· ${esc(i.note)}</span></span><span class="num">${vnd(i.qty * i.price)}</span></div>`).join("")}</div>
+    <div class="total"><span>Tổng</span><span class="num">${vnd(ORDER.total)}</span></div></div>`;
+}
+
+function copyBtn(key, value) {
+  return `<button class="copy" data-act="copy" data-val="${esc(value)}" data-key="${key}">${ICON.copy}Chép</button>`;
+}
+function bankPanel() {
+  const ready = S.qrMode === "immediate" || S.status !== "sent";
+  if (!ready) {
+    return `<div class="wait">${ICON.clock}<span>Mã chuyển khoản sẽ hiện ngay khi quán nhận đơn, để bạn không chuyển tiền cho đơn bị từ chối.</span></div>`;
+  }
+  if (!S.qrShown) { S.qrShown = true; }
+  return `<div class="card bank">
+    <div class="amount"><span class="small muted">Số tiền cần chuyển</span><b class="num">${vnd(ORDER.total)}</b></div>
+    <div class="qr">${qrSVG()}</div>
+    <button class="btn btn-outline btn-block" data-act="download">${ICON.down}Lưu ảnh mã QR</button>
+    <dl class="rows">
+      <div><div><dt>Ngân hàng</dt><dd>${BANK.name}</dd></div></div>
+      <div><div><dt>Số tài khoản</dt><dd class="mono">${BANK.account}</dd></div>${copyBtn("Số tài khoản", BANK.account)}</div>
+      <div><div><dt>Chủ tài khoản</dt><dd>${BANK.holder}</dd></div></div>
+      <div><div><dt>Số tiền</dt><dd class="num">${vnd(ORDER.total)}</dd></div>${copyBtn("Số tiền", String(ORDER.total))}</div>
+      <div><div><dt>Nội dung chuyển khoản</dt><dd class="mono">${ORDER.code}</dd></div>${copyBtn("Nội dung", ORDER.code)}</div>
+    </dl>
+    <ol class="howto">
+      <li>Lưu ảnh mã rồi mở app ngân hàng, chọn quét mã từ ảnh; hoặc chép số tài khoản.</li>
+      <li>Giữ đúng nội dung <b class="mono">${ORDER.code}</b> để người bán nhận ra đơn của bạn.</li>
+      <li>Người bán xác nhận khi nhận được tiền, bạn không cần gửi ảnh chụp.</li>
+    </ol>
+  </div>`;
+}
+
+function payHTML() {
+  if (S.status === "paid") {
+    return `<div class="paid-box">${ICON.check}Đã thanh toán · ${S.paidMethod === "transfer" ? "Chuyển khoản" : "Tiền mặt"}</div>`;
+  }
+  if (!isOpen()) {
+    return S.qrShown && S.pref === "transfer"
+      ? `<p class="refund">Nếu bạn đã chuyển khoản cho đơn này, người bán sẽ liên hệ qua số điện thoại để hoàn tiền.</p>` : "";
+  }
+  if (!S.bank) return `<p class="small muted" style="text-align:center">Trả tiền khi nhận nước: tiền mặt hoặc chuyển khoản</p>`;
+  const choice = (val, title, sub) => `<button class="choice" role="radio" aria-checked="${S.pref === val}" data-act="pref" data-val="${val}">
+      <span class="radio" aria-hidden="true"></span><b>${title}</b><span>${sub}</span></button>`;
+  return `<section class="pay" aria-labelledby="pay-t">
+    <h2 id="pay-t">Bạn muốn trả tiền thế nào?</h2>
+    <div class="choices" role="radiogroup" aria-labelledby="pay-t">
+      ${choice("transfer", "Chuyển khoản ngay", "Chuyển trước, nhận nước là xong, không cần chờ thối tiền")}
+      ${choice("cod", "Trả khi nhận nước", "Tiền mặt hoặc chuyển khoản lúc người bán mang ra")}
+    </div>
+    ${S.pref === "transfer" ? bankPanel() : ""}
+  </section>`;
+}
+
+function renderBuyer() {
+  const open = isOpen();
+  const el = document.getElementById("buyer");
+  const top = el.scrollTop;
+  el.innerHTML = `
+    <header style="display:grid;gap:var(--s2)">
+      <div class="brand"><i aria-hidden="true"></i><span><b>Gọi nước</b> · ${ORDER.partner} · ${ORDER.table}</span></div>
+      <h1 class="headline" aria-live="polite">${headline()}</h1>
+      <p class="small muted mono">Đơn #${ORDER.code}</p>
+    </header>
+    ${open || S.status === "paid" ? stepsHTML() : closedHTML()}
+    ${open ? `<p class="small muted">Giữ trang này mở để theo dõi đơn.</p>` : ""}
+    ${itemsHTML()}
+    ${payHTML()}
+    <button class="btn ${open ? "btn-outline" : "btn-cta"} btn-block">Gọi thêm nước</button>
+    <p class="footer">Gọi nước · đặt tại bàn qua mã QR</p>
+    <div class="toast-wrap" id="buyer-toasts" style="position:sticky;bottom:0;right:auto;justify-items:center" aria-live="polite"></div>`;
+  el.scrollTop = top;
+}
+function toastBuyer(msg) {
+  const w = document.getElementById("buyer-toasts");
+  const t = document.createElement("div");
+  t.className = "toast"; t.textContent = msg; w.append(t);
+  setTimeout(() => t.remove(), 2000);
+}
+
+function render() { renderBar(); renderSeller(); renderBuyer(); }
+
+/* ---------- Sự kiện ---------- */
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch {
+    const ta = document.createElement("textarea");
+    ta.value = text; document.body.append(ta); ta.select();
+    const ok = document.execCommand("copy"); ta.remove(); return ok;
+  }
+}
+
+document.addEventListener("click", async (e) => {
+  const t = e.target.closest("[data-act]");
+  if (!t) return;
+  // Bấm vào trong hộp thoại thì không đóng theo lớp phủ.
+  if (t.classList.contains("overlay") && e.target !== t) return;
+  const { act, val } = t.dataset;
+  switch (act) {
+    case "pref":
+      if (S.pref === val) return;
+      S.pref = val;
+      render();
+      // Mô phỏng tin realtime tới bảng đơn người bán.
+      document.getElementById("live-card").classList.add("flash");
+      toastSeller(`#${ORDER.code}: khách chọn ${val === "transfer" ? "chuyển khoản ngay" : "trả khi nhận"}`);
+      return;
+    case "go":
+      if (val === "paid-cash" || val === "paid-transfer") { S.status = "paid"; S.paidMethod = val === "paid-cash" ? "cash" : "transfer"; S.dialog = false; }
+      else S.status = val;
+      return render();
+    case "openDialog": S.dialog = true; return render();
+    case "closeDialog": S.dialog = false; return render();
+    case "qrMode": S.qrMode = val; return render();
+    case "bank": S.bank = val === "on"; return render();
+    case "reset": S = { ...INITIAL, qrMode: S.qrMode, bank: S.bank }; return render();
+    case "download": return downloadQR();
+    case "copy": {
+      const ok = await copyText(val);
+      toastBuyer(ok ? `Đã chép ${t.dataset.key.toLowerCase()}` : "Không chép được, hãy chép tay");
+      if (ok) { t.classList.add("ok"); t.innerHTML = `${ICON.check}Đã chép`; setTimeout(() => { t.classList.remove("ok"); t.innerHTML = `${ICON.copy}Chép`; }, 1600); }
+      return;
+    }
+  }
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.dialog) { S.dialog = false; render(); } });
+
+render();
+</script>
+</body>
+</html>
