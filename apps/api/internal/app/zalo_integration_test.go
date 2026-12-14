@@ -140,7 +140,7 @@ func TestDispatcherDeliversCustomerStatusAndBeats(t *testing.T) {
 	cancel()
 	<-done
 
-	assert.True(t, strings.HasPrefix(sender.sent[0], "0901234567|Sidecup – đơn #"))
+	assert.True(t, strings.HasPrefix(sender.sent[0], "0901234567|TienDoUong – đơn #"))
 	assert.Contains(t, sender.sent[0], "Trạng thái: Quán đã nhận, đang pha")
 	assert.Contains(t, sender.sent[0], "Tổng: 30.000đ")
 }

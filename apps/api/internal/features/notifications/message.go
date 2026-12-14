@@ -29,7 +29,7 @@ func RenderCustomerStatus(p Payload) string {
 		}
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Sidecup – đơn #%s\n", p.Code)
+	fmt.Fprintf(&b, "TienDoUong – đơn #%s\n", p.Code)
 	fmt.Fprintf(&b, "%s · Bàn %s\n", p.PartnerName, p.TableLabel)
 	fmt.Fprintf(&b, "Trạng thái: %s\n", label)
 	for _, line := range p.ItemLines {
