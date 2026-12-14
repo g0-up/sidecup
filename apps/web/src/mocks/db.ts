@@ -122,3 +122,15 @@ export function menuCategories(products: MenuProduct[]): MenuCategory[] {
   const used = new Set(products.flatMap((p) => p.category_ids));
   return db.categories.filter((c) => used.has(c.id)).map(({ id, name }) => ({ id, name }));
 }
+
+// vietqrView: như API, khách và người bán nhận cùng một mã cho một đơn.
+export function vietqrView(o: SellerOrder) {
+  return {
+    payload: "00020101021238540010A00000072701240006970415011001234567890208QRIBFTTA53037045405" + o.total + "5802VN6304ABCD",
+    amount: o.total,
+    purpose: o.code,
+    bank_bin: db.settings.bank_bin,
+    bank_account: db.settings.bank_account,
+    bank_account_name: db.settings.bank_account_name,
+  };
+}

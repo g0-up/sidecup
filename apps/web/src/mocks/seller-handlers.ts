@@ -3,7 +3,7 @@ import type { SellerOrder } from "@/shared/api/orders";
 import type { SettingsUpdate } from "@/shared/api/settings";
 import type { ZaloLinkState } from "@/shared/api/zalo";
 import { todayISO } from "@/features/admin-reports/period";
-import { db } from "./db";
+import { db, vietqrView } from "./db";
 
 const err = (status: number, code: string, message: string, details?: Record<string, unknown>) =>
   HttpResponse.json({ error: { code, message, details } }, { status });
@@ -96,14 +96,7 @@ export const sellerHandlers = [
   http.get("/api/seller/orders/:id/vietqr", ({ params }) => {
     const o = db.orders.find((x) => x.id === params.id);
     if (!o) return err(404, "ORDER_NOT_FOUND", "Không tìm thấy đơn");
-    return HttpResponse.json({
-      payload: "00020101021238540010A00000072701240006970415011001234567890208QRIBFTTA53037045405" + o.total + "5802VN6304ABCD",
-      amount: o.total,
-      purpose: o.code,
-      bank_bin: db.settings.bank_bin,
-      bank_account: db.settings.bank_account,
-      bank_account_name: db.settings.bank_account_name,
-    });
+    return HttpResponse.json(vietqrView(o));
   }),
 
   http.get("/api/seller/settings", () => guard() ?? HttpResponse.json(db.settings)),

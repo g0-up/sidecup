@@ -52,8 +52,13 @@ export function useOrder(id: string) {
     },
   });
 
+  // Bỏ phản hồi về muộn hơn tin realtime mới hơn (ví dụ quán nhận đơn ngay lúc khách vừa chọn cách trả).
   const replace = useCallback((order: PublicOrder, serverTime: string) => {
-    setState({ status: "ready", order, clock: serverClock(serverTime) });
+    setState((s) =>
+      s.status === "ready" && Date.parse(s.order.updated_at) > Date.parse(order.updated_at)
+        ? s
+        : { status: "ready", order, clock: serverClock(serverTime) },
+    );
   }, []);
 
   return { state, reload: load, replace, socket };

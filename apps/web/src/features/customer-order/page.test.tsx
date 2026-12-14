@@ -1,13 +1,18 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { http, HttpResponse } from "msw";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { db, MOCK_TOKEN } from "@/mocks/db";
-import type { SellerOrder } from "@/shared/api/orders";
+import type { PaymentPreference, SellerOrder } from "@/shared/api/orders";
 import type { OrderStatus } from "@/shared/lib/order-status";
-import { renderRoutes, stubWebSocket } from "@/test/render";
+import { server } from "@/test/msw-server";
+import { renderRoutes, SilentSocket, stubWebSocket } from "@/test/render";
 import * as orderPage from "./page";
 
-function seedOrder(status: OrderStatus, opts: { phone?: string | null; ageSec?: number } = {}): SellerOrder {
+function seedOrder(
+  status: OrderStatus,
+  opts: { phone?: string | null; ageSec?: number; preference?: PaymentPreference | null } = {},
+): SellerOrder {
   const created = new Date(Date.now() - (opts.ageSec ?? 5) * 1000).toISOString();
   const order: SellerOrder = {
     id: "o-1",
@@ -23,6 +28,7 @@ function seedOrder(status: OrderStatus, opts: { phone?: string | null; ageSec?: 
     table_label: "Bàn 1",
     cancel_reason: null,
     payment_method: null,
+    payment_preference: opts.preference ?? null,
     created_at: created,
     accepted_at: status === "sent" ? null : created,
     delivering_at: null,
@@ -145,5 +151,164 @@ describe("trang đơn khách", () => {
     expect(screen.getByText("Quét mã QR trên bàn để đặt lại")).toBeInTheDocument();
     expect(document.title).toBe("Không tìm thấy đơn");
     expect(screen.queryByRole("button", { name: "Thử lại" })).not.toBeInTheDocument();
+  });
+
+  describe("chọn cách trả", () => {
+    it("chọn chuyển khoản rồi xác nhận: gửi đúng lựa chọn, nhóm chọn biến mất, chờ quán nhận đơn", async () => {
+      const user = userEvent.setup();
+      let body: unknown;
+      const onRequest = ({ request }: { request: Request }) => {
+        if (request.url.endsWith("/payment-preference")) void request.clone().json().then((b) => (body = b));
+      };
+      server.events.on("request:start", onRequest);
+      onTestFinished(() => server.events.removeListener("request:start", onRequest));
+      seedOrder("sent");
+      renderOrder();
+
+      const group = await screen.findByRole("radiogroup", { name: "Bạn muốn trả tiền thế nào?" });
+      const confirm = screen.getByRole("button", { name: "Xác nhận" });
+      expect(confirm).toBeDisabled();
+      expect(within(group).getAllByRole("radio").every((r) => r.getAttribute("aria-checked") === "false")).toBe(true);
+      expect(screen.getByText("Chọn xong không đổi được")).toBeInTheDocument();
+
+      await user.click(within(group).getByRole("radio", { name: /Chuyển khoản ngay/ }));
+      expect(within(group).getByRole("radio", { name: /Chuyển khoản ngay/ })).toHaveAttribute("aria-checked", "true");
+      await user.click(confirm);
+
+      expect(await screen.findByText(/Mã chuyển khoản sẽ hiện ngay khi quán nhận đơn/)).toBeInTheDocument();
+      expect(body).toEqual({ preference: "transfer" });
+      expect(db.orders[0].payment_preference).toBe("transfer");
+      expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Xác nhận" })).not.toBeInTheDocument();
+    });
+
+    it("mở đơn trên trình duyệt khác máy đặt: 403 thì bỏ nhóm chọn, nhắc trả khi nhận", async () => {
+      const user = userEvent.setup();
+      seedOrder("sent");
+      (db.orders[0] as unknown as { client_id: string }).client_id = "00000000-0000-4000-8000-000000000099";
+      renderOrder();
+      const group = await screen.findByRole("radiogroup");
+      await user.click(within(group).getByRole("radio", { name: /Chuyển khoản ngay/ }));
+      await user.click(screen.getByRole("button", { name: "Xác nhận" }));
+      expect(await screen.findByText(/Chỉ máy đã đặt đơn mới chọn được cách trả/)).toBeInTheDocument();
+      expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+      expect(db.orders[0].payment_preference).toBeNull();
+    });
+
+    it("chọn trả khi nhận: chỉ còn dòng nhắc trả khi nhận", async () => {
+      const user = userEvent.setup();
+      seedOrder("accepted");
+      renderOrder();
+      await user.click(await screen.findByRole("radio", { name: /Trả khi nhận nước/ }));
+      await user.click(screen.getByRole("button", { name: "Xác nhận" }));
+      expect(await screen.findByText("Bạn trả khi nhận nước: tiền mặt hoặc chuyển khoản")).toBeInTheDocument();
+      expect(db.orders[0].payment_preference).toBe("cod");
+    });
+
+    it("đã chọn ở máy khác (409): tải lại đơn và hiện lựa chọn đã lưu", async () => {
+      const user = userEvent.setup();
+      seedOrder("sent");
+      renderOrder();
+      await user.click(await screen.findByRole("radio", { name: /Chuyển khoản ngay/ }));
+      db.orders[0].payment_preference = "cod";
+      await user.click(screen.getByRole("button", { name: "Xác nhận" }));
+      expect(await screen.findByText("Bạn trả khi nhận nước: tiền mặt hoặc chuyển khoản")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("quán chưa cài ngân hàng: không có nhóm chọn, giữ câu trả khi nhận", async () => {
+      db.settings.bank_account = "";
+      seedOrder("sent");
+      renderOrder();
+      expect(await screen.findByText("Trả tiền khi nhận nước: tiền mặt hoặc chuyển khoản")).toBeInTheDocument();
+      expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+    });
+
+    it("quán đã nhận đơn chuyển khoản: hiện mã, số tài khoản và nút chép", async () => {
+      const user = userEvent.setup();
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+      seedOrder("accepted", { preference: "transfer" });
+      renderOrder();
+
+      const details = await screen.findByRole("region", { name: "Thông tin chuyển khoản" });
+      expect(within(details).getByTitle("Mã VietQR")).toBeInTheDocument();
+      expect(within(details).getByText("0123456789")).toBeInTheDocument();
+      expect(within(details).getByText("NGUYEN VAN A")).toBeInTheDocument();
+      expect(within(details).getByText(/VietinBank/)).toBeInTheDocument();
+      expect(within(details).getByRole("button", { name: "Lưu ảnh mã QR" })).toBeInTheDocument();
+
+      await user.click(within(details).getByRole("button", { name: "Chép số tài khoản" }));
+      expect(writeText).toHaveBeenCalledWith("0123456789");
+      expect(within(details).getByRole("button", { name: "Chép số tài khoản" })).toHaveTextContent("Đã chép");
+      await user.click(within(details).getByRole("button", { name: "Chép nội dung chuyển khoản" }));
+      expect(writeText).toHaveBeenLastCalledWith("AB12CD");
+    });
+
+    it("quán nhận đơn qua realtime: mã hiện ra không cần tải lại", async () => {
+      const order = seedOrder("sent", { preference: "transfer" });
+      renderOrder();
+      expect(await screen.findByText(/Mã chuyển khoản sẽ hiện ngay khi quán nhận đơn/)).toBeInTheDocument();
+
+      const now = new Date().toISOString();
+      Object.assign(order, { status: "accepted", accepted_at: now, updated_at: now });
+      const { customer_phone: _p, commission_rate: _r, commission_amount: _a, partner_id: _pi, qr_token: _q, ...pub } = order;
+      act(() => SilentSocket.instances.at(-1)?.emit("order.updated", { ...pub, eta_minutes: 7, notify_zalo: false, transfer_available: true }));
+
+      expect(await screen.findByRole("region", { name: "Thông tin chuyển khoản" })).toBeInTheDocument();
+    });
+
+    it("phản hồi chọn cách trả về sau tin quán nhận đơn: giữ trạng thái mới, vẫn hiện mã", async () => {
+      const user = userEvent.setup();
+      const order = seedOrder("sent");
+      server.use(
+        http.post("/api/orders/:id/payment-preference", () => {
+          const { customer_phone: _p, commission_rate: _r, commission_amount: _a, partner_id: _pi, qr_token: _q, ...stale } = {
+            ...order,
+            payment_preference: "transfer" as const,
+            updated_at: new Date(Date.now() - 1000).toISOString(),
+          };
+          // Quán nhận đơn và tin realtime tới trước phản hồi của lần chọn.
+          const now = new Date().toISOString();
+          Object.assign(order, { status: "accepted", payment_preference: "transfer", accepted_at: now, updated_at: now });
+          const { customer_phone: _p2, commission_rate: _r2, commission_amount: _a2, partner_id: _pi2, qr_token: _q2, ...fresh } = order;
+          act(() =>
+            SilentSocket.instances.at(-1)?.emit("order.updated", { ...fresh, eta_minutes: 7, notify_zalo: false, transfer_available: true }),
+          );
+          return HttpResponse.json({ ...stale, eta_minutes: 7, notify_zalo: false, transfer_available: true, server_time: now });
+        }),
+      );
+      renderOrder();
+      const group = await screen.findByRole("radiogroup");
+      await user.click(within(group).getByRole("radio", { name: /Chuyển khoản ngay/ }));
+      await user.click(screen.getByRole("button", { name: "Xác nhận" }));
+
+      expect(await screen.findByRole("region", { name: "Thông tin chuyển khoản" })).toBeInTheDocument();
+      expect(screen.queryByText(/Mã chuyển khoản sẽ hiện ngay khi quán nhận đơn/)).not.toBeInTheDocument();
+    });
+
+    it("chưa lấy được mã: báo khách trả khi nhận, không hiện lỗi kỹ thuật", async () => {
+      server.use(
+        http.get("/api/orders/:id/vietqr", () =>
+          HttpResponse.json({ error: { code: "BANK_NOT_CONFIGURED", message: "x" } }, { status: 409 }),
+        ),
+      );
+      seedOrder("delivering", { preference: "transfer" });
+      renderOrder();
+      expect(await screen.findByText("Chưa lấy được mã, vui lòng trả khi nhận nước")).toBeInTheDocument();
+    });
+
+    it("đơn không giao được sau khi đã hiện mã: nhắc người bán sẽ hoàn tiền", async () => {
+      seedOrder("failed", { preference: "transfer" });
+      renderOrder();
+      expect(await screen.findByText(/người bán sẽ liên hệ để hoàn tiền/)).toBeInTheDocument();
+    });
+
+    it("đơn đã thu tiền: ghi cách đã trả", async () => {
+      const order = seedOrder("paid", { preference: "transfer" });
+      order.payment_method = "transfer";
+      renderOrder();
+      expect(await screen.findByText("Đã thanh toán · Chuyển khoản")).toBeInTheDocument();
+    });
   });
 });

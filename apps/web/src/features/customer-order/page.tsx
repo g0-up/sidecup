@@ -12,6 +12,7 @@ import { cancelOrder, type PublicOrder } from "./api";
 import { ClosedNotice } from "./components/closed-notice";
 import { OrderItems } from "./components/order-items";
 import { OrderSkeleton } from "./components/order-skeleton";
+import { PaymentSection } from "./components/payment-section";
 import { StatusSteps } from "./components/status-steps";
 import { UnconfirmedPrompt } from "./components/unconfirmed-prompt";
 import { useOrder, type OrderState } from "./hooks/use-order";
@@ -129,12 +130,8 @@ function OrderPage({ id }: { id: string }) {
       )}
 
       <OrderItems order={order} />
-      {open && (
-        <>
-          <p className="text-center text-sm text-muted-foreground">Trả tiền khi nhận nước: tiền mặt hoặc chuyển khoản</p>
-          <ReorderLink order={order} primary={false} />
-        </>
-      )}
+      <PaymentSection order={order} onChange={replace} onConflict={reload} />
+      {open && <ReorderLink order={order} primary={false} />}
     </div>
   );
 }

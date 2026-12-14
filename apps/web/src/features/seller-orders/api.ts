@@ -1,5 +1,6 @@
 import { query, request } from "@/shared/api/http";
 import type { SellerOrder } from "@/shared/api/orders";
+import type { VietQR } from "@/shared/api/vietqr";
 import type { OrderStatus } from "@/shared/lib/order-status";
 import type { HistoryParams } from "./history-filter";
 
@@ -42,15 +43,6 @@ export interface TransitionBody {
 
 export function transition(id: string, body: TransitionBody) {
   return request<SellerOrderResponse>(`/api/seller/orders/${encodeURIComponent(id)}/transition`, { method: "POST", body });
-}
-
-export interface VietQR {
-  payload: string;
-  amount: number;
-  purpose: string;
-  bank_bin: string;
-  bank_account: string;
-  bank_account_name: string;
 }
 
 export function getVietQR(id: string) {
