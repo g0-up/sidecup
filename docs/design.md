@@ -73,7 +73,7 @@ Tiếng Việt ngắn, thân thiện, nói kết quả trước, xưng "bạn" v
 | Thay vì | Viết |
 |---------|------|
 | "Đã nhận" | "Quán đang pha, nước tới khoảng 10:17" |
-| "Số điện thoại (không bắt buộc) để nhận thông báo…" | "Nhận tin Zalo khi nước sắp tới. Bỏ trống nếu không cần." |
+| "Số điện thoại (bắt buộc) để nhận thông báo…" | Nhãn "Số điện thoại", dưới ô: "Để quán gọi khi mang nước tới và nhắn Zalo báo trạng thái đơn." |
 | "Không tìm thấy" | "Quét lại mã QR trên bàn" |
 
 - Mỗi màn lỗi hoặc ngõ cụt phải có bước tiếp theo: một hành động ("Thử lại", "Gọi thêm nước") hoặc một chỉ dẫn ("Quét mã QR trên bàn").

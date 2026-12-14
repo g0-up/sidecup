@@ -40,7 +40,10 @@ export const customerHandlers = [
     if (db.revokedTokens.has(String(params.token))) return err(409, "QR_REVOKED", "Mã này không còn dùng");
     if (!db.settings.accepting_orders) return err(409, "PAUSED", "Quán tạm ngưng nhận đơn");
     const body = (await request.json()) as CreateOrderBody;
-    if (body.phone && !/^0\d{9}$/.test(body.phone)) {
+    if (!body.phone?.trim()) {
+      return err(422, "VALIDATION", "Dữ liệu chưa hợp lệ", { fields: { phone: "Nhập số điện thoại để quán gọi khi mang nước tới" } });
+    }
+    if (!/^0\d{9}$/.test(body.phone)) {
       return err(422, "VALIDATION", "Dữ liệu chưa hợp lệ", { fields: { phone: "Số điện thoại gồm 10 chữ số, bắt đầu bằng 0" } });
     }
     // Như API: dòng ghi loại thì tra đúng loại đó; món chỉ có một loại thì được bỏ trống loại.

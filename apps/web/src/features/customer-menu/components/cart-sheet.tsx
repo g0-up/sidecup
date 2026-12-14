@@ -71,12 +71,20 @@ function lineKeys(cart: CartState): string[] {
 export function CartSheet(p: Props) {
   const subtotal = cartTotal(p.cart);
   const co = p.checkout;
-  // Bỏ trống là hợp lệ; đã nhập thì phải đúng số di động.
-  const phoneValid = p.phone.trim() === "" || isVNMobile(p.phone);
+  // SĐT bắt buộc: quán gọi khách khi mang nước tới.
+  const phoneEmpty = p.phone.trim() === "";
+  const phoneValid = isVNMobile(p.phone);
   // Báo lỗi khi rời ô hoặc khi đã gõ đủ 10 ký tự, không báo giữa lúc đang gõ dở.
   const [phoneBlurred, setPhoneBlurred] = useState(false);
   const phoneTouched = phoneBlurred || p.phone.trim().length >= 10;
   const serverFields = p.submit.status === "error" ? p.submit.fields : {};
+  const phoneError =
+    serverFields.phone ??
+    (phoneTouched && !phoneValid
+      ? phoneEmpty
+        ? "Nhập số điện thoại để quán gọi khi mang nước tới"
+        : "Số điện thoại gồm 10 chữ số, bắt đầu bằng 0"
+      : undefined);
   const overCap = cartCount(p.cart) > MAX_ITEMS_PER_ORDER;
   const blockedReason =
     p.cart.length === 0
@@ -87,9 +95,11 @@ export function CartSheet(p: Props) {
           ? "Bỏ món đã hết khỏi giỏ để đặt"
           : p.orderingMessage
             ? p.orderingMessage
-            : !phoneValid
-              ? "Sửa số điện thoại hoặc bỏ trống để đặt"
-              : null;
+            : phoneEmpty
+              ? "Nhập số điện thoại để đặt"
+              : !phoneValid
+                ? "Sửa số điện thoại để đặt"
+                : null;
   const submitting = p.submit.status === "submitting";
   const waiting = co.kind === "waiting";
   const hasOptions = p.cart.some((l) => l.sweet || l.ice);
@@ -227,7 +237,7 @@ export function CartSheet(p: Props) {
           </p>
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="phone">Số điện thoại (không bắt buộc)</Label>
+          <Label htmlFor="phone">Số điện thoại</Label>
           <Input
             id="phone"
             type="tel"
@@ -236,17 +246,19 @@ export function CartSheet(p: Props) {
             placeholder="09xx xxx xxx"
             value={p.phone}
             className="h-11"
-            aria-invalid={(phoneTouched && !phoneValid) || !!serverFields.phone}
-            aria-describedby="phone-help"
+            required
+            aria-required="true"
+            aria-invalid={!!phoneError}
+            aria-describedby={phoneError ? "phone-help phone-error" : "phone-help"}
             onChange={(e) => p.onPhone(e.target.value)}
             onBlur={() => setPhoneBlurred(true)}
           />
           <p id="phone-help" className="text-xs text-muted-foreground">
-            Nhận tin Zalo khi nước sắp tới. Bỏ trống nếu không cần.
+            Để quán gọi khi mang nước tới và nhắn Zalo báo trạng thái đơn.
           </p>
-          {((phoneTouched && !phoneValid) || serverFields.phone) && (
-            <p className="text-sm text-destructive">
-              {serverFields.phone ?? "Số điện thoại gồm 10 chữ số, bắt đầu bằng 0"}
+          {phoneError && (
+            <p id="phone-error" className="text-sm text-destructive">
+              {phoneError}
             </p>
           )}
         </div>

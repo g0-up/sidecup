@@ -82,7 +82,7 @@ test("đồ ăn: giá riêng trong menu, giới hạn 50 món mỗi đơn và h�
   // Một dòng 25 món được nhận.
   const res = await customerPage.request.post(`/api/t/${table.token}/orders`, {
     headers: { "Idempotency-Key": crypto.randomUUID(), "X-Client-Id": crypto.randomUUID() },
-    data: { items: [{ product_id: food.id, temperature: "none", qty: 25 }] },
+    data: { items: [{ product_id: food.id, temperature: "none", qty: 25 }], phone: "0901234567" },
   });
   expect(res.status(), await res.text()).toBe(201);
   expect(((await res.json()) as { total: number }).total).toBe(25 * 30000);

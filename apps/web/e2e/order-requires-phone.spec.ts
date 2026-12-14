@@ -1,6 +1,6 @@
 import { addToCart, expect, test } from "./fixtures";
 
-test("bỏ trống SĐT vẫn đặt được; màn người bán không có link gọi và vẫn xử lý đơn", async ({
+test("bỏ trống SĐT thì không đặt được; nhập số thì đặt được và người bán có link gọi", async ({
   customerPage,
   sellerPage,
   table,
@@ -12,15 +12,17 @@ test("bỏ trống SĐT vẫn đặt được; màn người bán không có lin
   await addToCart(customerPage, table.tea.name);
   await customerPage.getByRole("button", { name: /Xem giỏ/ }).click();
   const sheet = customerPage.getByRole("dialog", { name: "Giỏ của bạn" });
-  await expect(sheet.getByLabel("Số điện thoại")).toHaveValue("");
-  await expect(sheet.getByText("Bỏ trống nếu không cần.", { exact: false })).toBeVisible();
-  await sheet.getByRole("button", { name: "Đặt nước" }).click();
+  const phone = sheet.getByLabel("Số điện thoại");
+  const submit = sheet.getByRole("button", { name: "Đặt nước" });
+  await expect(phone).toHaveValue("");
+  await expect(submit).toBeDisabled();
+  await expect(sheet.getByText("Nhập số điện thoại để đặt")).toBeVisible();
+
+  await phone.fill("0901234567");
+  await submit.click();
   await customerPage.waitForURL(/\/o\/[0-9a-f-]{36}$/);
 
   const card = sellerPage.getByRole("article").filter({ hasText: table.partnerName });
   await expect(card).toBeVisible();
-  await expect(card.locator('a[href^="tel:"]')).toHaveCount(0);
-
-  await card.getByRole("button", { name: "Nhận đơn" }).click();
-  await expect(customerPage.getByRole("heading", { level: 1, name: /^Quán đang pha/ })).toBeVisible();
+  await expect(card.locator('a[href^="tel:"]')).toHaveCount(1);
 });

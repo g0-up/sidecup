@@ -20,33 +20,45 @@ import (
 
 func withZaloKey(d *app.Deps) { d.Config.ZaloCredentialKey = strings.Repeat("k", 32) }
 
-func TestCreateOrderWithoutPhoneSendsNoCustomerMessages(t *testing.T) {
+func TestCreateOrderRequiresPhone(t *testing.T) {
+	h := newHarness(t)
+	f := h.fixture()
+	cust, _ := h.customer()
+
+	for _, phone := range []any{nil, "", "   ", "123"} {
+		body := map[string]any{"items": []any{line(f.Tea, 1)}}
+		if phone != nil {
+			body["phone"] = phone
+		}
+		r, _ := cust.placeOrder(f.Token, body)
+		assert.Equal(t, http.StatusUnprocessableEntity, r.Code, "phone=%v", phone)
+		assert.NotEmpty(t, fieldErr(t, r)["phone"], "phone=%v", phone)
+	}
+	r, _ := cust.placeOrder(f.Token, map[string]any{"items": []any{line(f.Tea, 1)}})
+	assert.Equal(t, "Nhập số điện thoại để quán gọi khi mang nước tới", fieldErr(t, r)["phone"])
+
+	var orders, outbox int64
+	h.DB.Table("orders").Count(&orders)
+	h.DB.Table("notification_outbox").Count(&outbox)
+	assert.Zero(t, orders, "đơn thiếu số không được tạo")
+	assert.Zero(t, outbox, "đơn thiếu số không ghi outbox")
+}
+
+// Đơn cũ bị xoá SĐT sau thời hạn lưu vẫn đổi trạng thái được và không gửi tin cho khách.
+func TestOrderWithClearedPhoneSendsNoCustomerMessages(t *testing.T) {
 	h := newHarness(t)
 	f := h.fixture()
 	cust, _ := h.customer()
 	s := h.seller()
 
-	for _, phone := range []any{nil, "", "   "} {
-		body := map[string]any{"items": []any{line(f.Tea, 1)}}
-		if phone != nil {
-			body["phone"] = phone
-		}
-		r, id := cust.placeOrder(f.Token, body)
-		require.Equal(t, http.StatusCreated, r.Code, string(r.Body))
+	r, id := cust.placeOrder(f.Token, orderBody(line(f.Tea, 1)))
+	require.Equal(t, http.StatusCreated, r.Code, string(r.Body))
+	require.NoError(t, h.DB.Exec("UPDATE orders SET customer_phone = NULL WHERE id = ?", id).Error)
 
-		var stored struct{ CustomerPhone *string }
-		require.NoError(t, h.DB.Raw("SELECT customer_phone FROM orders WHERE id = ?", id).Scan(&stored).Error)
-		assert.Nil(t, stored.CustomerPhone, "phone=%v", phone)
-
-		require.Equal(t, http.StatusOK, transition(s, id, "sent", "accepted", nil).Code)
-		var outbox int64
-		h.DB.Table("notification_outbox").Where("order_id = ? AND kind = 'customer_status'", id).Count(&outbox)
-		assert.Zero(t, outbox, "không SĐT thì không có tin cho khách")
-	}
-
-	r, _ := cust.placeOrder(f.Token, map[string]any{"items": []any{line(f.Tea, 1)}, "phone": "123"})
-	assert.Equal(t, http.StatusUnprocessableEntity, r.Code)
-	assert.Contains(t, string(r.Body), `"phone"`)
+	require.Equal(t, http.StatusOK, transition(s, id, "sent", "accepted", nil).Code)
+	var outbox int64
+	h.DB.Table("notification_outbox").Where("order_id = ? AND kind = 'customer_status'", id).Count(&outbox)
+	assert.Zero(t, outbox, "không SĐT thì không có tin cho khách")
 }
 
 func TestClaimKindLeavesSellerMessagesAlone(t *testing.T) {
@@ -180,7 +192,8 @@ func TestPublicOrderPromisesZaloOnlyWithPhoneAndLiveLink(t *testing.T) {
 	r, withPhone := cust.placeOrder(f.Token, orderBody(line(f.Tea, 1)))
 	require.Equal(t, http.StatusCreated, r.Code, string(r.Body))
 	assert.Equal(t, false, r.Map(t)["notify_zalo"], "chưa liên kết")
-	_, noPhone := cust.placeOrder(f.Token, map[string]any{"items": []any{line(f.Tea, 1)}})
+	_, noPhone := cust.placeOrder(f.Token, orderBody(line(f.Tea, 1)))
+	require.NoError(t, h.DB.Exec("UPDATE orders SET customer_phone = NULL WHERE id = ?", noPhone).Error)
 
 	require.NoError(t, h.DB.Exec(`INSERT INTO zalo_account (id, encrypted_credentials, status, consent_version, consent_at, linked_at)
 		VALUES (1, '\x00', 'linked', '2026-10-02', now(), now())`).Error)

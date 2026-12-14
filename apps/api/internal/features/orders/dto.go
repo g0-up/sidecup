@@ -133,7 +133,7 @@ func decodeCursor(raw string) (Cursor, error) {
 type CreateReq struct {
 	Items []LineReq `json:"items" validate:"required,min=1,max=30,dive"`
 	Note  *string   `json:"note" validate:"omitempty,max=200"`
-	// Phone không bắt buộc: bỏ trống thì khách không nhận tin trạng thái đơn qua Zalo.
+	// Phone bắt buộc: quán gọi khách khi giao và gửi tin trạng thái đơn qua Zalo. Rỗng do service báo lỗi riêng.
 	Phone string `json:"phone" validate:"omitempty,max=20"`
 	// CampaignID là ưu đãi khách chọn; có thì bắt buộc ExpectedTotal là tổng khách đã thấy trên giỏ.
 	CampaignID    *uuid.UUID `json:"campaign_id"`

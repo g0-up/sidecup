@@ -14,8 +14,9 @@ export function StatusSteps({ status }: { status: OrderStatus }) {
   return (
     <ol className="grid grid-cols-4 gap-1" aria-label="Tiến độ đơn">
       {STEPS.map((s, i) => {
-        const done = i < current || status === "paid";
-        const active = i === current && status !== "paid";
+        // Bước trạng thái đã đạt tới thì tích ngay; bước kế tiếp là bước đang chờ.
+        const done = i <= current;
+        const active = current >= 0 && i === current + 1;
         return (
           <li key={s.key} className="flex flex-col items-center gap-1.5 text-center" aria-current={active ? "step" : undefined}>
             <span
