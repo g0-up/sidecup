@@ -168,7 +168,7 @@ Thêm:
 
 ### P0-7. Trang trạng thái cho khách
 
-- \[ \] Sau khi đặt, khách thấy mã đơn, danh sách món, tổng tiền và thanh 4 bước: Đã gửi, Quán nhận, Mang ra, Đã nhận nước.
+- \[ \] Sau khi đặt, khách thấy mã đơn, danh sách món, tổng tiền và thanh 4 bước: Đã gửi, Quán nhận, Mang ra, Đã nhận nước. Bước nào đơn đã tới thì tích xanh ngay; bước kế tiếp là bước đang chờ.
 - \[ \] Trạng thái tự cập nhật trong vòng 10 giây sau khi người bán bấm, không cần tải lại trang.
 - \[ \] Đơn ở trạng thái Đã gửi quá 60 giây: hiện thông báo quán chưa xác nhận, kèm nút "Chờ thêm" và "Huỷ đơn".
 - \[ \] Khách chỉ huỷ được khi đơn còn ở trạng thái Đã gửi.
@@ -196,8 +196,8 @@ Thêm:
 
 ### P0-11. Số điện thoại và tin trạng thái cho khách
 
-- \[ \] Giỏ có ô số điện thoại không bắt buộc. Bỏ trống thì vẫn đặt được và không gửi tin trạng thái; nhập thì phải đúng định dạng số di động Việt Nam (10 chữ số, bắt đầu bằng 0), sai thì báo lỗi ngay dưới ô và không cho đặt.
-- \[ \] Dưới ô ghi rõ: "Nhập để nhận tin trạng thái đơn qua Zalo. Bỏ trống thì không nhận tin." Nhập số và bấm "Đặt nước" là đồng ý với mục đích này.
+- \[ \] Giỏ có ô số điện thoại bắt buộc, đúng định dạng số di động Việt Nam (10 chữ số, bắt đầu bằng 0). Bỏ trống hoặc sai thì báo lỗi ngay dưới ô và không cho đặt. Số dùng để quán gọi khách khi mang nước tới và gửi tin trạng thái đơn qua Zalo. (Đổi ngày 2026-12-14: trước đó ô này tuỳ chọn; khách dùng thử phản hồi người giao cần số để gọi khi tới nơi.)
+- \[ \] Dưới ô ghi rõ: "Để quán gọi khi mang nước tới và nhắn Zalo báo trạng thái đơn." Nhập số và bấm "Đặt nước" là đồng ý với mục đích này.
 - \[ \] Trình duyệt nhớ số đã nhập để lần sau điền sẵn; khách sửa được.
 - \[ \] Khi đơn chuyển sang Đang pha, Đang mang ra, Đã thu tiền, Quán từ chối hoặc Đã huỷ do quá hạn, hệ thống gửi tin Zalo tới số này từ tài khoản gửi tin. Tin gồm: mã đơn, quán, bàn, trạng thái mới, tổng tiền.
 - \[ \] Người bán kết nối tài khoản gửi tin bằng cách quét mã QR trong trang Cài đặt (đồng ý rủi ro trước khi quét), xem trạng thái kết nối, ngắt kết nối và quét lại khi phiên hết hạn.
