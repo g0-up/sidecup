@@ -1,7 +1,7 @@
 ---
 phase: 3
 title: "Web người bán: nhãn lựa chọn và thứ tự nút thu tiền"
-status: pending
+status: completed
 priority: P2
 effort: "0.5d"
 dependencies: [1]

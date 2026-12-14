@@ -1,7 +1,7 @@
 ---
 phase: 1
 title: "API: lưu lựa chọn và VietQR cho khách"
-status: pending
+status: completed
 priority: P1
 effort: "1d"
 dependencies: []

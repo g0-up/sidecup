@@ -1,7 +1,7 @@
 ---
 phase: 2
 title: "Web khách: chọn cách trả và thông tin chuyển khoản"
-status: pending
+status: completed
 priority: P1
 effort: "1d"
 dependencies: [1]

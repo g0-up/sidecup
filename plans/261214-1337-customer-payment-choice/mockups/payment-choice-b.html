@@ -179,7 +179,7 @@ const ORDER = {
 };
 ORDER.total = ORDER.items.reduce((s, i) => s + i.qty * i.price, 0);
 
-const INITIAL = { status: "sent", pref: "cod", paidMethod: null, qrMode: "accepted", bank: true, qrShown: false, dialog: false };
+const INITIAL = { status: "sent", pref: null, picked: null, paidMethod: null, bank: true, qrShown: false, dialog: false };
 let S = { ...INITIAL };
 
 const OPEN = ["sent", "accepted", "delivering"];
@@ -253,7 +253,6 @@ function renderBar() {
   const tog = (act, val, cur, label) => `<button class="tog" data-act="${act}" data-val="${val}" aria-pressed="${cur === val}">${label}</button>`;
   document.getElementById("bar").innerHTML = `
     <b>MOCKUP B</b>
-    <span class="grp">Hiện mã QR cho khách: ${tog("qrMode", "accepted", S.qrMode, "Sau khi quán nhận đơn")}${tog("qrMode", "immediate", S.qrMode, "Ngay khi đặt")}</span>
     <span class="grp">Tài khoản nhận tiền: ${tog("bank", "on", S.bank ? "on" : "off", "Đã cài")}${tog("bank", "off", S.bank ? "on" : "off", "Chưa cài")}</span>
     <button class="tog" data-act="reset">Làm lại từ đầu</button>
     <span class="mock-note">Chọn cách trả tiền ở điện thoại bên phải, bấm nút trên thẻ đơn bên trái để đổi trạng thái. Tài khoản ngân hàng trong mã là giả, đừng chuyển tiền thật.</span>`;
@@ -265,6 +264,7 @@ const stClass = (st) => (["rejected", "failed"].includes(st) ? "st-closed" : `st
 
 function payTag() {
   if (S.status === "paid") return `<span class="pay-tag done">${ICON.check}Đã thu · ${S.paidMethod === "transfer" ? "Chuyển khoản" : "Tiền mặt"}</span>`;
+  if (!S.pref) return "";
   if (!S.bank || S.pref === "cod") return `<span class="pay-tag cod">${ICON.cash}Trả khi nhận</span>`;
   return `<span class="pay-tag transfer">${ICON.bank}Khách chọn chuyển khoản</span>`;
 }
@@ -371,7 +371,7 @@ function copyBtn(key, value) {
   return `<button class="copy" data-act="copy" data-val="${esc(value)}" data-key="${key}">${ICON.copy}Chép</button>`;
 }
 function bankPanel() {
-  const ready = S.qrMode === "immediate" || S.status !== "sent";
+  const ready = S.status !== "sent";
   if (!ready) {
     return `<div class="wait">${ICON.clock}<span>Mã chuyển khoản sẽ hiện ngay khi quán nhận đơn, để bạn không chuyển tiền cho đơn bị từ chối.</span></div>`;
   }
@@ -401,10 +401,12 @@ function payHTML() {
   }
   if (!isOpen()) {
     return S.qrShown && S.pref === "transfer"
-      ? `<p class="refund">Nếu bạn đã chuyển khoản cho đơn này, người bán sẽ liên hệ qua số điện thoại để hoàn tiền.</p>` : "";
+      ? `<p class="refund">Nếu bạn đã chuyển khoản cho đơn này, người bán sẽ liên hệ để hoàn tiền.</p>` : "";
   }
   if (!S.bank) return `<p class="small muted" style="text-align:center">Trả tiền khi nhận nước: tiền mặt hoặc chuyển khoản</p>`;
-  const choice = (val, title, sub) => `<button class="choice" role="radio" aria-checked="${S.pref === val}" data-act="pref" data-val="${val}">
+  if (S.pref === "cod") return `<p class="small muted" style="text-align:center">Bạn trả khi nhận nước: tiền mặt hoặc chuyển khoản</p>`;
+  if (S.pref === "transfer") return bankPanel();
+  const choice = (val, title, sub) => `<button class="choice" role="radio" aria-checked="${S.picked === val}" data-act="pref" data-val="${val}">
       <span class="radio" aria-hidden="true"></span><b>${title}</b><span>${sub}</span></button>`;
   return `<section class="pay" aria-labelledby="pay-t">
     <h2 id="pay-t">Bạn muốn trả tiền thế nào?</h2>
@@ -412,7 +414,8 @@ function payHTML() {
       ${choice("transfer", "Chuyển khoản ngay", "Chuyển trước, nhận nước là xong, không cần chờ thối tiền")}
       ${choice("cod", "Trả khi nhận nước", "Tiền mặt hoặc chuyển khoản lúc người bán mang ra")}
     </div>
-    ${S.pref === "transfer" ? bankPanel() : ""}
+    <button class="btn btn-primary btn-block" data-act="confirm" ${S.picked ? "" : "disabled"}>Xác nhận</button>
+    <p class="small muted" style="text-align:center">Chọn xong không đổi được</p>
   </section>`;
 }
 
@@ -462,12 +465,15 @@ document.addEventListener("click", async (e) => {
   const { act, val } = t.dataset;
   switch (act) {
     case "pref":
-      if (S.pref === val) return;
-      S.pref = val;
+      S.picked = val;
+      return render();
+    case "confirm":
+      if (!S.picked) return;
+      S.pref = S.picked;
       render();
       // Mô phỏng tin realtime tới bảng đơn người bán.
       document.getElementById("live-card").classList.add("flash");
-      toastSeller(`#${ORDER.code}: khách chọn ${val === "transfer" ? "chuyển khoản ngay" : "trả khi nhận"}`);
+      toastSeller(`#${ORDER.code}: khách chọn ${S.pref === "transfer" ? "chuyển khoản ngay" : "trả khi nhận"}`);
       return;
     case "go":
       if (val === "paid-cash" || val === "paid-transfer") { S.status = "paid"; S.paidMethod = val === "paid-cash" ? "cash" : "transfer"; S.dialog = false; }
@@ -475,9 +481,8 @@ document.addEventListener("click", async (e) => {
       return render();
     case "openDialog": S.dialog = true; return render();
     case "closeDialog": S.dialog = false; return render();
-    case "qrMode": S.qrMode = val; return render();
     case "bank": S.bank = val === "on"; return render();
-    case "reset": S = { ...INITIAL, qrMode: S.qrMode, bank: S.bank }; return render();
+    case "reset": S = { ...INITIAL, bank: S.bank }; return render();
     case "download": return downloadQR();
     case "copy": {
       const ok = await copyText(val);
