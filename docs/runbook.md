@@ -173,6 +173,10 @@ Lùi: dừng `api`, khôi phục bản sao lưu ở bước 1, gắn lại nhãn
 
 `000014_payment_preference` chỉ thêm cột NULL `orders.payment_preference` (CHECK `cod`/`transfer`), không chép hay sửa dữ liệu cũ: đơn cũ là `NULL`; đơn còn mở lúc lên bản sẽ hiện nhóm chọn cách trả trên trang đơn, đơn đã đóng hiện như trước. Vẫn sao lưu DB **từng khách** trước khi lên bản như mọi migration. Kiểm tra: `schema_migrations` ra `14|f`; `SELECT count(*) FROM orders WHERE payment_preference IS NOT NULL` ra `0` ngay sau khi lên. Lùi: khôi phục bản sao lưu là cách mặc định; file down chỉ bỏ cột này (mất lựa chọn khách đã ghi, không ảnh hưởng `payment_method` của đơn đã thu).
 
+`000015_product_archive` chỉ thêm cột NULL `products.archived_at`, không chép hay sửa dữ liệu cũ: mọi món đang có vẫn hiện như trước. Vẫn sao lưu DB **từng khách** trước khi lên bản như mọi migration. Kiểm tra: `schema_migrations` ra `15|f`; `SELECT count(*) FROM products WHERE archived_at IS NOT NULL` ra `0` ngay sau khi lên. Lùi: khôi phục bản sao lưu là cách mặc định; file down chỉ bỏ cột này, nên món người bán đã xoá sẽ hiện lại ở Bảng giá (không nằm trong menu nào).
+
+Người bán xoá nhầm một món: chưa có nút khôi phục. Sao lưu DB rồi chạy `UPDATE products SET archived_at = NULL WHERE id = '<id>';` (tìm `id` bằng `SELECT id, name, archived_at FROM products WHERE archived_at IS NOT NULL;`). Món hiện lại ở Bảng giá với đủ loại và danh mục, nhưng lúc xoá món đã rời mọi menu: người bán thêm lại vào từng menu và đặt lại giá riêng trong Chi tiết món. Ưu đãi chọn theo món vẫn giữ id món đã xoá; món không đặt được nên ưu đãi đó không còn áp dụng cho nó.
+
 ## Sao lưu
 
 PRD yêu cầu sao lưu hằng ngày ra ngoài VPS. Lệnh thủ công:
