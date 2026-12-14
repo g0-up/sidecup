@@ -75,6 +75,11 @@ export function updateProduct(id: string, body: ProductInput) {
   return request<Product>(productPath(id), { method: "PUT", body });
 }
 
+// Xoá món khỏi Bảng giá và mọi menu; khách không đặt được nữa, đơn cũ giữ nguyên tên và giá.
+export function deleteProduct(id: string) {
+  return request<void>(productPath(id), { method: "DELETE" });
+}
+
 // Thêm loại (201) hoặc sửa loại đã có (200); cả hai trả lại món.
 export function putVariant(id: string, temperature: VariantKey, body: VariantInput) {
   return request<Product>(variantPath(id, temperature), { method: "PUT", body });

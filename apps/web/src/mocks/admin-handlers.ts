@@ -547,6 +547,14 @@ export const adminHandlers: HttpHandler[] = [
     Object.assign(p, productFields(input, p.kind));
     return HttpResponse.json(productView(p));
   }),
+  // Xoá món: món rời Bảng giá và mọi menu (API giữ dòng với archived_at, mock chỉ cần bỏ khỏi danh sách).
+  http.delete("/api/seller/products/:id", ({ params }) => {
+    const p = state.products.find((x) => x.id === params.id);
+    if (!p) return productNotFound();
+    state.products = state.products.filter((x) => x.id !== p.id);
+    for (const m of state.menus) m.items = m.items.filter((i) => i.product_id !== p.id);
+    return new HttpResponse(null, { status: 204 });
+  }),
   // Thêm hoặc sửa một loại: 201 khi mới thêm; thiếu available thì loại mới đang bán, loại cũ giữ nguyên.
   http.put("/api/seller/products/:id/variants/:t", async ({ params, request }) => {
     const p = state.products.find((x) => x.id === params.id);

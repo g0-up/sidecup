@@ -40,6 +40,7 @@ function recordWrites() {
     http.put("/api/seller/products/:id/variants/:t", record),
     http.patch("/api/seller/products/:id/variants/:t/availability", record),
     http.delete("/api/seller/products/:id/variants/:t", record),
+    http.delete("/api/seller/products/:id", record),
   );
   return sent;
 }
@@ -341,6 +342,48 @@ describe("Bảng giá", () => {
       const body = sent[0].body as ProductInput;
       expect(body).toMatchObject({ name: "Cà phê sữa", has_sweet: true, menu_ids: [] });
       expect(Object.keys(body).sort()).toEqual(["category_ids", "has_sweet", "image_url", "kind", "menu_ids", "name", "sort"]);
+    });
+
+    it("Xoá món cần xác nhận; Giữ lại thì giữ món, Xoá món thì món biến khỏi Bảng giá", async () => {
+      const sent = recordWrites();
+      renderPage();
+      const dialog = await openDetail("Cà phê sữa");
+
+      await userEvent.click(within(dialog).getByRole("button", { name: "Xoá món" }));
+      expect(within(dialog).getByText("Xoá Cà phê sữa?")).toBeInTheDocument();
+      expect(within(dialog).queryByRole("button", { name: "Lưu" })).not.toBeInTheDocument();
+      const keep = within(dialog).getByRole("button", { name: "Giữ lại" });
+      expect(keep).toHaveFocus();
+      await userEvent.click(keep);
+      expect(within(dialog).getByRole("button", { name: "Lưu" })).toBeInTheDocument();
+      expect(sent).toHaveLength(0);
+
+      await userEvent.click(within(dialog).getByRole("button", { name: "Xoá món" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Xoá món" }));
+
+      await waitFor(() => expect(screen.queryAllByRole("button", { name: "Chi tiết Cà phê sữa" })).toHaveLength(0));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({ method: "DELETE", body: undefined });
+      expect(sent[0].path).toMatch(/^\/api\/seller\/products\/[^/]+$/);
+      expect(toast.success).toHaveBeenCalledWith("Đã xoá Cà phê sữa");
+    });
+
+    it("Xoá món lỗi thì báo lỗi và món vẫn còn", async () => {
+      server.use(
+        http.delete("/api/seller/products/:id", () =>
+          HttpResponse.json({ error: { code: "INTERNAL", message: "Lỗi máy chủ" } }, { status: 500 }),
+        ),
+      );
+      renderPage();
+      const dialog = await openDetail("Cà phê sữa");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Xoá món" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Xoá món" }));
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalled());
+      expect(within(dialog).getByRole("button", { name: "Lưu" })).toBeInTheDocument();
+      // Hộp thoại còn mở nên dòng ở nền bị aria-hidden; món thuộc nhiều danh mục nên có nhiều dòng.
+      expect(screen.getAllByRole("button", { name: "Chi tiết Cà phê sữa", hidden: true })).not.toHaveLength(0);
     });
 
     it("món đã có loại thì khoá chọn Đồ uống/Đồ ăn", async () => {
