@@ -37,7 +37,7 @@ test("khách chọn chuyển khoản: mã hiện khi quán nhận đơn, ngườ
   const details = customerPage.getByRole("region", { name: "Thông tin chuyển khoản" });
   await expect(details.getByText("0123456789")).toBeVisible();
   await expect(details.getByRole("definition").filter({ hasText: code })).toHaveText(code);
-  await expect(details.getByTitle("Mã VietQR")).toBeVisible();
+  await expect(details.getByRole("img", { name: "Mã VietQR" })).toBeVisible();
 
   await customerPage.reload();
   await expect(details.getByText("0123456789")).toBeVisible();

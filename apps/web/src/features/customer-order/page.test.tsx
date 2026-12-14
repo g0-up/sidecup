@@ -232,7 +232,7 @@ describe("trang đơn khách", () => {
       renderOrder();
 
       const details = await screen.findByRole("region", { name: "Thông tin chuyển khoản" });
-      expect(within(details).getByTitle("Mã VietQR")).toBeInTheDocument();
+      expect(within(details).getByRole("img", { name: "Mã VietQR" })).toBeInTheDocument();
       expect(within(details).getByText("0123456789")).toBeInTheDocument();
       expect(within(details).getByText("NGUYEN VAN A")).toBeInTheDocument();
       expect(within(details).getByText(/VietinBank/)).toBeInTheDocument();

@@ -62,7 +62,7 @@ export function TransferDetails({ order }: { order: PublicOrder }) {
         <p className="text-3xl font-bold tabular-nums">{formatVND(v.amount)}</p>
       </div>
       <div className="mx-auto w-full max-w-60 rounded-lg bg-white p-3">
-        <QRCodeSVG ref={svgRef} value={v.payload} size={240} level="M" marginSize={2} title="Mã VietQR" className="h-auto w-full" />
+        <QRCodeSVG ref={svgRef} value={v.payload} size={240} level="M" marginSize={2} role="img" aria-label="Mã VietQR" className="h-auto w-full" />
       </div>
       <Button variant="outline" size="lg" className="min-h-11 w-full" onClick={() => void saveQr(svgRef.current, order.code)}>
         <Download aria-hidden />
