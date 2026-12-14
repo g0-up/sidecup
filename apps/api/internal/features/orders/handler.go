@@ -23,6 +23,7 @@ func (h *Handler) RegisterCustomer(g *gin.RouterGroup, createLimits ...gin.Handl
 	g.POST("/t/:token/orders", append(createLimits, h.create)...)
 	g.GET("/orders/:id", h.getPublic)
 	g.POST("/orders/:id/cancel", h.cancel)
+	g.POST("/orders/:id/payment-preference", h.choosePayment)
 }
 
 // RegisterQuote gắn báo giá ưu đãi; limits riêng với POST đơn vì web gọi lại mỗi lần đổi giỏ.
@@ -99,6 +100,26 @@ func (h *Handler) cancel(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	httpx.OK(c, publicResp{PublicView: v, ServerTime: h.clock.Now()})
+}
+
+func (h *Handler) choosePayment(c *gin.Context) {
+	id, err := httpx.ParamUUID(c, "id", ErrOrderNotFound.Code, ErrOrderNotFound.Message)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	var req ChoosePaymentReq
+	if err := httpx.BindJSON(c, &req); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	v, err := h.svc.ChoosePayment(c.Request.Context(), id, c.GetString(httpx.ClientIDKey), req.Preference)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
 	httpx.OK(c, publicResp{PublicView: v, ServerTime: h.clock.Now()})
 }
 

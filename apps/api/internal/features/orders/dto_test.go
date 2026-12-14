@@ -9,13 +9,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"sidecup/api/internal/features/settings"
 )
 
 func TestToPublicEscapesMenuPathAndHidesPrivateFields(t *testing.T) {
 	phone := "0901234567"
 	o := Order{QRToken: "ab/c d?", CustomerPhone: &phone, ClientID: "client-123"}
 
-	v := ToPublic(o, 7, true)
+	v := ToPublic(o, settings.Settings{EtaMinutes: 7}, true)
 	assert.Equal(t, "/t/ab%2Fc%20d%3F", v.MenuPath)
 	assert.Equal(t, 7, v.EtaMinutes)
 	assert.True(t, v.NotifyZalo)
@@ -62,7 +64,7 @@ func TestNotifiesZaloNeedsPhoneAndLiveLink(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			s := &Service{zalo: tc.zalo}
-			assert.Equal(t, tc.want, s.publicView(context.Background(), &Order{CustomerPhone: tc.phone}, 5).NotifyZalo)
+			assert.Equal(t, tc.want, s.publicView(context.Background(), &Order{CustomerPhone: tc.phone}, settings.Settings{EtaMinutes: 5}).NotifyZalo)
 		})
 	}
 }
@@ -94,4 +96,31 @@ func TestToViewCarriesDiscount(t *testing.T) {
 	assert.Equal(t, "Mua 2 tặng 1", *v.CampaignName)
 
 	assert.Nil(t, toView(Order{Subtotal: 10000, Total: 10000}).CampaignName)
+}
+
+func TestPublicViewCarriesPaymentChoice(t *testing.T) {
+	bin, account := "970436", "0123456789"
+	pref := PreferenceTransfer
+
+	body, err := json.Marshal(ToPublic(Order{PaymentPreference: &pref}, settings.Settings{BankBin: &bin, BankAccount: &account}, false))
+	require.NoError(t, err)
+	var fields map[string]any
+	require.NoError(t, json.Unmarshal(body, &fields))
+	assert.Equal(t, "transfer", fields["payment_preference"])
+	assert.Equal(t, true, fields["transfer_available"])
+
+	body, err = json.Marshal(ToPublic(Order{}, settings.Settings{}, false))
+	require.NoError(t, err)
+	fields = nil
+	require.NoError(t, json.Unmarshal(body, &fields))
+	assert.Contains(t, fields, "payment_preference", "chưa chọn vẫn có khoá, giá trị null")
+	assert.Nil(t, fields["payment_preference"])
+	assert.Equal(t, false, fields["transfer_available"], "chưa cài ngân hàng thì không cho chọn chuyển khoản")
+
+	body, err = json.Marshal(ToSeller(Order{PaymentPreference: &pref}))
+	require.NoError(t, err)
+	fields = nil
+	require.NoError(t, json.Unmarshal(body, &fields))
+	assert.Equal(t, "transfer", fields["payment_preference"], "người bán thấy lựa chọn của khách")
+	assert.NotContains(t, fields, "transfer_available")
 }

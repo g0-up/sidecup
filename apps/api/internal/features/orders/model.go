@@ -49,6 +49,10 @@ const (
 	PaymentCash     = "cash"
 	PaymentTransfer = "transfer"
 
+	// Cách trả khách chọn trên trang đơn; chỉ là ý định, cách thu thật nằm ở PaymentMethod.
+	PreferenceCOD      = "cod"
+	PreferenceTransfer = "transfer"
+
 	ReasonCustomer        = "customer"
 	ReasonTimeout         = "timeout"
 	ReasonRejected        = "seller_rejected"
@@ -114,13 +118,15 @@ type Order struct {
 	CampaignSnapshot *CampaignSnapshot `gorm:"column:campaign_snapshot;type:jsonb"`
 	// OrderDiscount là phần giảm cấp đơn, chỉ dùng khi ghi; đơn đọc từ DB luôn = 0,
 	// view tính bằng DiscountTotal − Σ Items[i].Discount.
-	OrderDiscount    int64               `gorm:"-"`
-	DiscountTotal    int64               `gorm:"column:discount_total"`
-	Status           Status              `gorm:"column:status"`
-	CancelReason     *string             `gorm:"column:cancel_reason"`
-	PaymentMethod    *string             `gorm:"column:payment_method"`
-	CommissionRate   decimal.NullDecimal `gorm:"column:commission_rate;type:numeric(5,4)"`
-	CommissionAmount *int64              `gorm:"column:commission_amount"`
+	OrderDiscount int64   `gorm:"-"`
+	DiscountTotal int64   `gorm:"column:discount_total"`
+	Status        Status  `gorm:"column:status"`
+	CancelReason  *string `gorm:"column:cancel_reason"`
+	PaymentMethod *string `gorm:"column:payment_method"`
+	// PaymentPreference là cách trả khách chọn (cod/transfer), NULL khi chưa chọn; chỉ Writer.ChoosePayment ghi.
+	PaymentPreference *string             `gorm:"column:payment_preference"`
+	CommissionRate    decimal.NullDecimal `gorm:"column:commission_rate;type:numeric(5,4)"`
+	CommissionAmount  *int64              `gorm:"column:commission_amount"`
 	// Hoa hồng sale ghi cứng lúc `paid`; NULL khi quán không có sale hoặc sale đang tắt.
 	SaleID               *uuid.UUID          `gorm:"column:sale_id;type:uuid"`
 	SaleCommissionRate   decimal.NullDecimal `gorm:"column:sale_commission_rate;type:numeric(5,4)"`
