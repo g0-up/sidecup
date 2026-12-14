@@ -3,6 +3,7 @@ package products
 import (
 	"errors"
 	"log/slog"
+	"net/http"
 
 	"github.com/gin-gonic/gin"
 
@@ -24,6 +25,7 @@ func (h *Handler) RegisterSeller(g *gin.RouterGroup) {
 	g.POST("/products", h.create)
 	g.POST("/products/images", h.uploadImage)
 	g.PUT("/products/:id", h.update)
+	g.DELETE("/products/:id", h.archive)
 	g.PUT("/products/:id/variants/:temperature", h.putVariant)
 	g.DELETE("/products/:id/variants/:temperature", h.deleteVariant)
 	g.PATCH("/products/:id/variants/:temperature/availability", h.variantAvailability)
@@ -69,6 +71,19 @@ func (h *Handler) update(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, v)
+}
+
+func (h *Handler) archive(c *gin.Context) {
+	id, err := httpx.ParamUUID(c, "id", errNotFound.Code, errNotFound.Message)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if err := h.svc.Archive(c.Request.Context(), id); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
 
 func (h *Handler) putVariant(c *gin.Context) {

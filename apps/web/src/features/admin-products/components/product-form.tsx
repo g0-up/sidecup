@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -16,7 +16,15 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { OptionChoice } from "@/shared/ui/option-choice";
-import { cacheProduct, KIND_TEXT, productsKey, updateProduct, type Product, type ProductInput } from "../api";
+import {
+  cacheProduct,
+  deleteProduct,
+  KIND_TEXT,
+  productsKey,
+  updateProduct,
+  type Product,
+  type ProductInput,
+} from "../api";
 import { FieldError, FormField } from "../form-field";
 import { ProductImageField } from "./product-image-field";
 import { applyServerErrors } from "../server-errors";
@@ -127,6 +135,30 @@ function ProductForm({ product, onDone }: { product: Product; onDone: () => void
     },
     onError: (err) => applyServerErrors(err, setError, FIELDS),
   });
+
+  const [confirming, setConfirming] = useState(false);
+  const keepRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (confirming) keepRef.current?.focus();
+  }, [confirming]);
+
+  const remove = useMutation({
+    mutationFn: () => deleteProduct(product.id),
+    onSuccess: () => {
+      qc.setQueryData<Product[]>(productsKey, (list) => list?.filter((p) => p.id !== product.id));
+      void qc.invalidateQueries({ queryKey: productsKey });
+      // Món rời mọi menu; số món của menu và danh mục đổi theo.
+      void qc.invalidateQueries({ queryKey: menusKey });
+      void qc.invalidateQueries({ queryKey: categoriesKey });
+      toast.success(`Đã xoá ${product.name}`);
+      onDone();
+    },
+    onError: (err) => {
+      setConfirming(false);
+      toast.error(errorMessage(err));
+    },
+  });
+  const busy = save.isPending || remove.isPending;
 
   const summary = variantsSummary(product);
   const food = watch("kind") === "food";
@@ -285,14 +317,44 @@ function ProductForm({ product, onDone }: { product: Product; onDone: () => void
         )}
       />
 
-      <DialogFooter>
-        <Button type="button" variant="outline" onClick={onDone}>
-          Huỷ
-        </Button>
-        <Button type="submit" disabled={save.isPending || uploading}>
-          {save.isPending ? "Đang lưu…" : "Lưu"}
-        </Button>
-      </DialogFooter>
+      {confirming ? (
+        <div className="space-y-3 border-t pt-4" role="group" aria-labelledby="product-remove-question">
+          <p id="product-remove-question" className="font-medium">
+            Xoá {product.name}?
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Món biến khỏi Bảng giá và mọi menu, khách không đặt được nữa. Đơn cũ vẫn giữ nguyên.
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Button type="button" variant="destructive" disabled={busy} onClick={() => remove.mutate()}>
+              {remove.isPending ? "Đang xoá…" : "Xoá món"}
+            </Button>
+            <Button ref={keepRef} type="button" variant="outline" onClick={() => setConfirming(false)}>
+              Giữ lại
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <DialogFooter className="sm:justify-between">
+          <Button
+            type="button"
+            variant="outline"
+            className="text-destructive hover:text-destructive"
+            disabled={busy}
+            onClick={() => setConfirming(true)}
+          >
+            Xoá món
+          </Button>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row">
+            <Button type="button" variant="outline" onClick={onDone}>
+              Huỷ
+            </Button>
+            <Button type="submit" disabled={busy || uploading}>
+              {save.isPending ? "Đang lưu…" : "Lưu"}
+            </Button>
+          </div>
+        </DialogFooter>
+      )}
     </form>
   );
 }

@@ -67,7 +67,7 @@ func LoadTable(ctx context.Context, tx *gorm.DB, qr qrcodes.QRCode) (Table, erro
 	return t, nil
 }
 
-// VisibleProducts trả món trong menu của quán có ít nhất một loại. Giá mỗi loại là giá riêng của menu
+// VisibleProducts trả món trong menu của quán có ít nhất một loại; món đã lưu trữ không bao giờ hiện. Giá mỗi loại là giá riêng của menu
 // cho loại đó nếu có, không thì giá gốc của loại. Hai câu truy vấn, không N+1.
 func VisibleProducts(ctx context.Context, tx *gorm.DB, partnerID uuid.UUID) ([]MenuProduct, error) {
 	tx = tx.WithContext(ctx)
@@ -75,7 +75,7 @@ func VisibleProducts(ctx context.Context, tx *gorm.DB, partnerID uuid.UUID) ([]M
 	err := tx.Table("products AS p").Select("p.*").
 		Joins("JOIN menu_items mi ON mi.product_id = p.id").
 		Joins("JOIN partners pa ON pa.menu_id = mi.menu_id").
-		Where("pa.id = ?", partnerID).
+		Where("pa.id = ? AND p.archived_at IS NULL", partnerID).
 		Order("p.sort, p.name").Scan(&ps).Error
 	if err != nil {
 		return nil, err

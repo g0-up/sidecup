@@ -12,7 +12,8 @@ type Repository struct{ db *gorm.DB }
 func NewRepository(db *gorm.DB) *Repository { return &Repository{db: db} }
 
 const viewSelect = `c.id, c.name, c.sort, c.created_at, c.updated_at,
-	(SELECT count(*) FROM product_categories pc WHERE pc.category_id = c.id) AS product_count`
+	(SELECT count(*) FROM product_categories pc JOIN products p ON p.id = pc.product_id
+		WHERE pc.category_id = c.id AND p.archived_at IS NULL) AS product_count`
 
 func (r *Repository) List(ctx context.Context) ([]View, error) {
 	out := []View{}

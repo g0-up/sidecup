@@ -19,14 +19,16 @@ const (
 // Product là một món (đồ uống hoặc đồ ăn); giá, dung tích, còn/hết và tuỳ chọn đá nằm ở từng loại phục vụ (Variant).
 // Đồ uống có loại lạnh và/hoặc nóng; đồ ăn chỉ có loại "none" và không có độ ngọt.
 type Product struct {
-	ID        uuid.UUID `gorm:"column:id;type:uuid;primaryKey;default:gen_random_uuid()"`
-	Name      string    `gorm:"column:name"`
-	Kind      string    `gorm:"column:kind"`
-	ImageURL  *string   `gorm:"column:image_url"`
-	HasSweet  bool      `gorm:"column:has_sweet"`
-	Sort      int       `gorm:"column:sort"`
-	CreatedAt time.Time `gorm:"column:created_at;autoCreateTime"`
-	UpdatedAt time.Time `gorm:"column:updated_at;autoUpdateTime"`
+	ID       uuid.UUID `gorm:"column:id;type:uuid;primaryKey;default:gen_random_uuid()"`
+	Name     string    `gorm:"column:name"`
+	Kind     string    `gorm:"column:kind"`
+	ImageURL *string   `gorm:"column:image_url"`
+	HasSweet bool      `gorm:"column:has_sweet"`
+	Sort     int       `gorm:"column:sort"`
+	// ArchivedAt khác nil: người bán đã xoá món. Dòng được giữ lại nhưng món không còn ở Bảng giá hay menu nào.
+	ArchivedAt *time.Time `gorm:"column:archived_at"`
+	CreatedAt  time.Time  `gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt  time.Time  `gorm:"column:updated_at;autoUpdateTime"`
 }
 
 func (Product) TableName() string { return "products" }
