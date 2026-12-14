@@ -236,7 +236,7 @@ func createCampaign(t *testing.T, s *client, f fixture, kind string, config any,
 }
 
 func campaignOrder(c *client, f fixture, key, campaignID string, expected any, items ...map[string]any) resp {
-	body := map[string]any{"items": items}
+	body := map[string]any{"items": items, "phone": "0901234567"}
 	if campaignID != "" {
 		body["campaign_id"] = campaignID
 	}

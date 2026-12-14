@@ -80,14 +80,14 @@ func NormalizePhone(raw string) (string, bool) {
 
 // Create tạo đơn idempotent. created=false nghĩa là trả lại đơn đã có cùng Idempotency-Key (200).
 func (s *Service) Create(ctx context.Context, token, clientID, idemKey string, req CreateReq) (PublicView, bool, error) {
-	var phone *string
-	if strings.TrimSpace(req.Phone) != "" {
-		p, ok := NormalizePhone(req.Phone)
-		if !ok {
-			return PublicView{}, false, apperr.Field("phone", "Số điện thoại gồm 10 chữ số, bắt đầu bằng 0")
-		}
-		phone = &p
+	if strings.TrimSpace(req.Phone) == "" {
+		return PublicView{}, false, apperr.Field("phone", "Nhập số điện thoại để quán gọi khi mang nước tới")
 	}
+	p, ok := NormalizePhone(req.Phone)
+	if !ok {
+		return PublicView{}, false, apperr.Field("phone", "Số điện thoại gồm 10 chữ số, bắt đầu bằng 0")
+	}
+	phone := &p
 	if req.CampaignID != nil && req.ExpectedTotal == nil {
 		return PublicView{}, false, apperr.Field("expected_total", "Thiếu tổng tiền dự kiến")
 	}
