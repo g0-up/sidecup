@@ -8,7 +8,6 @@ import { CUSTOMER_STATUS_LABEL, isOpen } from "@/shared/lib/order-status";
 import { serverNow } from "@/shared/lib/time";
 import { cn } from "@/shared/lib/utils";
 import { Button, buttonVariants } from "@/shared/ui/button";
-import { CustomerFooter } from "@/shared/layout/customer-footer";
 import { cancelOrder, type PublicOrder } from "./api";
 import { ClosedNotice } from "./components/closed-notice";
 import { OrderItems } from "./components/order-items";
@@ -136,7 +135,6 @@ function OrderPage({ id }: { id: string }) {
           <ReorderLink order={order} primary={false} />
         </>
       )}
-      <CustomerFooter />
     </div>
   );
 }

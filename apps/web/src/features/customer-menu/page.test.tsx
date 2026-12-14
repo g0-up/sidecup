@@ -59,14 +59,13 @@ describe("trang menu khách", () => {
     server.events.removeAllListeners();
   });
 
-  it("hiện bàn, không hiện thời gian giao dự kiến, các mục danh mục, nút Danh mục ghi mục đầu và chân trang người bán", async () => {
+  it("hiện bàn, không hiện thời gian giao dự kiến, các mục danh mục và nút Danh mục ghi mục đầu", async () => {
     renderMenu();
     expect(await screen.findByRole("heading", { name: "Bàn 1" })).toBeInTheDocument();
     expect(screen.queryByText(/Giao trong khoảng/)).not.toBeInTheDocument();
     expect(sectionNames()).toEqual(["Bán chạy", "Cà phê", "Trà", "Đồ ăn", "Khác"]);
     expect(screen.getByRole("button", { name: "Danh mục: Bán chạy" })).toHaveAttribute("aria-haspopup", "dialog");
     expect(screen.getByRole("searchbox", { name: "Tìm món" })).toHaveAttribute("placeholder", "Tìm món…");
-    expect(screen.getByText(/pha và giao, không phải của quán/)).toBeInTheDocument();
   });
 
   it("đặt đơn: gửi Idempotency-Key, xoá giỏ, lưu SĐT và chuyển sang trang đơn", async () => {

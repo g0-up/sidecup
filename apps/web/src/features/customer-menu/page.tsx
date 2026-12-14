@@ -21,7 +21,6 @@ import { AddedToast } from "./components/added-toast";
 import { CartBar } from "./components/cart-bar";
 import { CartSheet } from "./components/cart-sheet";
 import { OfferList, TodayOffers } from "./components/offer-list";
-import { CustomerFooter } from "@/shared/layout/customer-footer";
 import { LoadError } from "./components/load-error";
 import { MenuHeader } from "./components/menu-header";
 import { MyOrders } from "./components/my-orders";
@@ -203,7 +202,6 @@ function MenuPage({ token }: { token: string }) {
         onAdd={addOne}
         onRemove={removeOne}
       />
-      <CustomerFooter />
       <p role="status" className="sr-only">
         {announcement}
       </p>
