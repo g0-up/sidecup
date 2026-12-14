@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"sidecup/api/internal/features/settings"
 	"sidecup/api/internal/platform/apperr"
 )
 
@@ -21,29 +22,32 @@ type OrderView struct {
 	Note   *string    `json:"note"`
 	Total  int64      `json:"total"`
 	// Subtotal là tổng trước giảm; DiscountTotal và CampaignName chỉ khác 0/null khi đơn dùng ưu đãi.
-	Subtotal      int64      `json:"subtotal"`
-	DiscountTotal int64      `json:"discount_total"`
-	CampaignName  *string    `json:"campaign_name"`
-	PartnerName   string     `json:"partner_name"`
-	TableLabel    string     `json:"table_label"`
-	CancelReason  *string    `json:"cancel_reason"`
-	PaymentMethod *string    `json:"payment_method"`
-	CreatedAt     time.Time  `json:"created_at"`
-	AcceptedAt    *time.Time `json:"accepted_at"`
-	DeliveringAt  *time.Time `json:"delivering_at"`
-	PaidAt        *time.Time `json:"paid_at"`
-	ClosedAt      *time.Time `json:"closed_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
+	Subtotal      int64   `json:"subtotal"`
+	DiscountTotal int64   `json:"discount_total"`
+	CampaignName  *string `json:"campaign_name"`
+	PartnerName   string  `json:"partner_name"`
+	TableLabel    string  `json:"table_label"`
+	CancelReason  *string `json:"cancel_reason"`
+	PaymentMethod *string `json:"payment_method"`
+	// PaymentPreference là cách trả khách chọn trên trang đơn: cod, transfer hoặc null khi chưa chọn.
+	PaymentPreference *string    `json:"payment_preference"`
+	CreatedAt         time.Time  `json:"created_at"`
+	AcceptedAt        *time.Time `json:"accepted_at"`
+	DeliveringAt      *time.Time `json:"delivering_at"`
+	PaidAt            *time.Time `json:"paid_at"`
+	ClosedAt          *time.Time `json:"closed_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
 	// MenuPath là đường tương đối về menu của bàn, để trang đơn có nút gọi thêm; origin web tự ghép.
 	MenuPath string `json:"menu_path"`
 }
 
-// PublicView là thứ khách (và ai có UUID đơn) thấy: đơn kèm thời gian pha dự kiến và việc khách
-// có nhận tin Zalo hay không. Chỉ có cờ notify_zalo, không bao giờ có SĐT.
+// PublicView là thứ khách (và ai có UUID đơn) thấy: đơn kèm thời gian pha dự kiến, việc khách
+// có nhận tin Zalo hay không và quán đã cài tài khoản nhận chuyển khoản chưa. Không bao giờ có SĐT.
 type PublicView struct {
 	OrderView
-	EtaMinutes int  `json:"eta_minutes"`
-	NotifyZalo bool `json:"notify_zalo"`
+	EtaMinutes        int  `json:"eta_minutes"`
+	NotifyZalo        bool `json:"notify_zalo"`
+	TransferAvailable bool `json:"transfer_available"`
 }
 
 // SellerView thêm SĐT và dữ liệu hoa hồng; chỉ trả sau khi người bán đăng nhập.
@@ -69,14 +73,16 @@ func toView(o Order) OrderView {
 		ID: o.ID, Code: o.Code, Status: o.Status, Items: items, Note: o.Note, Total: o.Total,
 		Subtotal: o.Subtotal, DiscountTotal: o.DiscountTotal, CampaignName: campaignName,
 		PartnerName: o.PartnerName, TableLabel: o.TableLabel, CancelReason: o.CancelReason, PaymentMethod: o.PaymentMethod,
-		CreatedAt: o.CreatedAt, AcceptedAt: o.AcceptedAt, DeliveringAt: o.DeliveringAt, PaidAt: o.PaidAt,
+		PaymentPreference: o.PaymentPreference,
+		CreatedAt:         o.CreatedAt, AcceptedAt: o.AcceptedAt, DeliveringAt: o.DeliveringAt, PaidAt: o.PaidAt,
 		ClosedAt: o.ClosedAt, UpdatedAt: o.UpdatedAt, MenuPath: "/t/" + url.PathEscape(o.QRToken),
 	}
 }
 
-// ToPublic ghép view của khách; etaMinutes và notifyZalo do service đọc từ cài đặt và liên kết Zalo.
-func ToPublic(o Order, etaMinutes int, notifyZalo bool) PublicView {
-	return PublicView{OrderView: toView(o), EtaMinutes: etaMinutes, NotifyZalo: notifyZalo}
+// ToPublic ghép view của khách; st là cài đặt chung, notifyZalo do service đọc từ liên kết Zalo.
+func ToPublic(o Order, st settings.Settings, notifyZalo bool) PublicView {
+	return PublicView{OrderView: toView(o), EtaMinutes: st.EtaMinutes, NotifyZalo: notifyZalo,
+		TransferAvailable: st.BankConfigured()}
 }
 
 func ToSeller(o Order) SellerView {
@@ -173,4 +179,9 @@ type TransitionReq struct {
 	ExpectedFrom  Status `json:"expected_from" validate:"required,oneof=sent accepted delivering"`
 	PaymentMethod string `json:"payment_method" validate:"omitempty,oneof=cash transfer"`
 	Reason        string `json:"reason" validate:"omitempty,max=200"`
+}
+
+// ChoosePaymentReq là cách trả khách chọn trên trang đơn; chỉ gửi được một lần.
+type ChoosePaymentReq struct {
+	Preference string `json:"preference" validate:"required,oneof=cod transfer"`
 }

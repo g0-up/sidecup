@@ -1,6 +1,13 @@
 package settings
 
-import "time"
+import (
+	"time"
+
+	"sidecup/api/internal/platform/apperr"
+)
+
+// ErrBankNotConfigured dùng chung cho mọi chỗ cần tài khoản nhận chuyển khoản (VietQR, khách chọn chuyển khoản).
+var ErrBankNotConfigured = apperr.Conflict("BANK_NOT_CONFIGURED", "Chưa cài đặt tài khoản ngân hàng để nhận chuyển khoản")
 
 // Settings là hàng duy nhất (id = 1) được migration tạo sẵn.
 type Settings struct {

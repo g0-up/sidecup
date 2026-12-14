@@ -18,7 +18,8 @@ import (
 //
 // Bất biến đơn `paid` nằm ở đây: không có DELETE, mọi UPDATE kèm `WHERE status = $from`
 // và `$from` không bao giờ là `paid`, nên không câu lệnh nào của ứng dụng chạm được đơn đã thu tiền.
-// Ngoại lệ duy nhất là ClearCustomerPhone (xoá SĐT sau 90 ngày), chỉ set đúng cột đó.
+// Ngoại lệ là ClearCustomerPhone (xoá SĐT sau 90 ngày), chỉ set đúng cột đó. ChoosePayment ghi
+// payment_preference nhưng chỉ trên đơn còn mở, nên cũng không chạm đơn `paid`.
 // Quy ước review: chỉ file này được chứa `INSERT INTO orders` / `UPDATE orders`.
 type Writer struct{}
 
@@ -64,7 +65,7 @@ func (s SetClause) build(id any, from Status) (string, []any, error) {
 		parts = append(parts, e.col+" = ?")
 		args = append(args, e.val)
 	}
-	parts = append(parts, "updated_at = now()")
+	parts = append(parts, bumpUpdatedAt)
 	args = append(args, id, string(from))
 	sql := "UPDATE orders SET " + strings.Join(parts, ", ") + " WHERE id = ? AND status = ? RETURNING *"
 	return sql, args, nil
@@ -152,6 +153,27 @@ func (Writer) UpdateWhereStatus(ctx context.Context, tx *gorm.DB, id any, from S
 	}
 	var out Order
 	res := tx.WithContext(ctx).Raw(sql, args...).Scan(&out)
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return nil, ErrNotFound
+	}
+	return &out, nil
+}
+
+// bumpUpdatedAt luôn đẩy updated_at lên. now() là giờ bắt đầu transaction: khi khách chọn cách trả và
+// người bán chuyển trạng thái cùng lúc trên một đơn, transaction bắt đầu trước có thể ghi sau và làm
+// updated_at lùi lại, nên màn người bán (gộp theo updated_at) sẽ bỏ qua bản mới nhất.
+const bumpUpdatedAt = "updated_at = GREATEST(now(), updated_at + interval '1 microsecond')"
+
+// ChoosePayment ghi cách trả khách chọn, đúng một lần và chỉ khi đơn còn mở.
+// 0 dòng (không có đơn, đã chọn rồi hoặc đơn đã đóng) → ErrNotFound; service đọc lại để báo lỗi đúng.
+func (Writer) ChoosePayment(ctx context.Context, tx *gorm.DB, id any, pref string) (*Order, error) {
+	var out Order
+	res := tx.WithContext(ctx).Raw(`UPDATE orders SET payment_preference = ?, `+bumpUpdatedAt+`
+		WHERE id = ? AND status IN ('sent', 'accepted', 'delivering') AND payment_preference IS NULL
+		RETURNING *`, pref, id).Scan(&out)
 	if res.Error != nil {
 		return nil, res.Error
 	}

@@ -34,7 +34,7 @@ func TestSetClauseBuildsConditionalUpdate(t *testing.T) {
 	now := time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)
 	sql, args, err := Set("status", StatusAccepted).Set("accepted_at", now).build(id, StatusSent)
 	require.NoError(t, err)
-	assert.Equal(t, "UPDATE orders SET status = ?, accepted_at = ?, updated_at = now() WHERE id = ? AND status = ? RETURNING *", sql)
+	assert.Equal(t, "UPDATE orders SET status = ?, accepted_at = ?, updated_at = GREATEST(now(), updated_at + interval '1 microsecond') WHERE id = ? AND status = ? RETURNING *", sql)
 	assert.Equal(t, []any{StatusAccepted, now, id, "sent"}, args)
 }
 

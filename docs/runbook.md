@@ -171,6 +171,8 @@ Lùi: dừng `api`, khôi phục bản sao lưu ở bước 1, gắn lại nhãn
 - Doanh thu, hoa hồng quán, hoa hồng sale và VietQR đều tính trên `total` **sau giảm**. Không sửa tay `discount_total`/`subtotal`: CHECK ở trên sẽ chặn câu `UPDATE` làm lệch ba cột.
 - Tắt nhanh một ưu đãi: trang Ưu đãi → công tắc trên thẻ, hoặc `PUT /api/seller/campaigns/{id}/active` `{"active": false}`. Trang menu đang mở của các quán được gán nhận `menu.updated` và bỏ ưu đãi khỏi giỏ; đơn gửi lên sau đó với ưu đãi này nhận `409 CAMPAIGN_UNAVAILABLE`.
 
+`000014_payment_preference` chỉ thêm cột NULL `orders.payment_preference` (CHECK `cod`/`transfer`), không chép hay sửa dữ liệu cũ: đơn cũ là `NULL`; đơn còn mở lúc lên bản sẽ hiện nhóm chọn cách trả trên trang đơn, đơn đã đóng hiện như trước. Vẫn sao lưu DB **từng khách** trước khi lên bản như mọi migration. Kiểm tra: `schema_migrations` ra `14|f`; `SELECT count(*) FROM orders WHERE payment_preference IS NOT NULL` ra `0` ngay sau khi lên. Lùi: khôi phục bản sao lưu là cách mặc định; file down chỉ bỏ cột này (mất lựa chọn khách đã ghi, không ảnh hưởng `payment_method` của đơn đã thu).
+
 ## Sao lưu
 
 PRD yêu cầu sao lưu hằng ngày ra ngoài VPS. Lệnh thủ công:

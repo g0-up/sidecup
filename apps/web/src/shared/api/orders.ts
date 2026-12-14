@@ -16,6 +16,8 @@ export interface OrderItem {
   discount?: number;
 }
 
+export type PaymentPreference = "cod" | "transfer";
+
 // OrderBase là phần đơn khách và người bán đều thấy: không SĐT, không client_id.
 interface OrderBase {
   id: string;
@@ -32,6 +34,8 @@ interface OrderBase {
   table_label: string;
   cancel_reason: string | null;
   payment_method: "cash" | "transfer" | null;
+  // Cách trả khách chọn trên trang đơn; null là chưa chọn. Cách trả thật vẫn là payment_method khi thu tiền.
+  payment_preference: PaymentPreference | null;
   created_at: string;
   accepted_at: string | null;
   delivering_at: string | null;
@@ -42,10 +46,12 @@ interface OrderBase {
   menu_path: string;
 }
 
-// PublicOrder là view của khách: thêm thời gian pha dự kiến và việc khách có nhận tin Zalo không.
+// PublicOrder là view của khách: thêm thời gian pha dự kiến, việc khách có nhận tin Zalo không
+// và việc quán đã cài tài khoản ngân hàng để khách chọn chuyển khoản hay chưa.
 export interface PublicOrder extends OrderBase {
   eta_minutes: number;
   notify_zalo: boolean;
+  transfer_available: boolean;
 }
 
 // SellerOrder thêm SĐT và hoa hồng; chỉ có sau khi người bán đăng nhập.

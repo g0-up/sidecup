@@ -1,7 +1,7 @@
 import { http, HttpResponse } from "msw";
 import type { CreateOrderBody } from "@/features/customer-menu/api";
 import type { PublicOrder, SellerOrder } from "@/shared/api/orders";
-import { db, mockMenu, MOCK_TOKEN } from "./db";
+import { db, mockMenu, MOCK_TOKEN, vietqrView } from "./db";
 
 const err = (status: number, code: string, message: string, details?: Record<string, unknown>) =>
   HttpResponse.json({ error: { code, message, details } }, { status });
@@ -10,8 +10,17 @@ const err = (status: number, code: string, message: string, details?: Record<str
 function publicView(o: SellerOrder): PublicOrder {
   const { customer_phone, commission_rate: _r, commission_amount: _a, partner_id: _pi, qr_token: _q, ...pub } = o;
   delete (pub as { client_id?: string }).client_id;
-  return { ...pub, eta_minutes: db.settings.eta_minutes, notify_zalo: customer_phone !== null };
+  return {
+    ...pub,
+    eta_minutes: db.settings.eta_minutes,
+    notify_zalo: customer_phone !== null,
+    transfer_available: bankConfigured(),
+  };
 }
+
+const bankConfigured = () => Boolean(db.settings.bank_bin && db.settings.bank_account);
+const isOpenStatus = (s: string) => s === "sent" || s === "accepted" || s === "delivering";
+
 
 export const customerHandlers = [
   http.get("/api/t/:token", ({ params, request }) => {
@@ -94,6 +103,7 @@ export const customerHandlers = [
       table_label: "Bàn 1",
       cancel_reason: null,
       payment_method: null,
+      payment_preference: null,
       created_at: now,
       accepted_at: null,
       delivering_at: null,
@@ -128,5 +138,40 @@ export const customerHandlers = [
     const now = new Date().toISOString();
     Object.assign(o, { status: "cancelled", cancel_reason: "customer", closed_at: now, updated_at: now });
     return HttpResponse.json({ ...publicView(o), server_time: now });
+  }),
+
+  http.post("/api/orders/:id/payment-preference", async ({ params, request }) => {
+    const o = db.orders.find((x) => x.id === params.id);
+    if (!o) return err(404, "ORDER_NOT_FOUND", "Không tìm thấy đơn");
+    const owner = (o as SellerOrder & { client_id?: string }).client_id;
+    if (owner && owner !== request.headers.get("X-Client-Id")) {
+      return err(403, "NOT_OWNER", "Bạn chỉ chọn cách trả cho đơn đặt từ máy này");
+    }
+    const { preference } = (await request.json()) as { preference?: string };
+    if (preference !== "cod" && preference !== "transfer") {
+      return err(422, "VALIDATION", "Dữ liệu chưa hợp lệ", { fields: { preference: "Giá trị không hợp lệ" } });
+    }
+    if (o.payment_preference) {
+      return err(409, "PAYMENT_ALREADY_CHOSEN", "Bạn đã chọn cách trả cho đơn này rồi", { payment_preference: o.payment_preference });
+    }
+    if (!isOpenStatus(o.status)) {
+      return err(409, "INVALID_TRANSITION", "Đơn đã đổi trạng thái", { current_status: o.status });
+    }
+    if (preference === "transfer" && !bankConfigured()) {
+      return err(409, "BANK_NOT_CONFIGURED", "Chưa cài đặt tài khoản ngân hàng để nhận chuyển khoản");
+    }
+    const now = new Date().toISOString();
+    Object.assign(o, { payment_preference: preference, updated_at: now });
+    return HttpResponse.json({ ...publicView(o), server_time: now });
+  }),
+
+  http.get("/api/orders/:id/vietqr", ({ params }) => {
+    const o = db.orders.find((x) => x.id === params.id);
+    if (!o) return err(404, "ORDER_NOT_FOUND", "Không tìm thấy đơn");
+    if (o.payment_preference !== "transfer" || (o.status !== "accepted" && o.status !== "delivering")) {
+      return err(409, "VIETQR_NOT_READY", "Mã chuyển khoản hiện khi quán nhận đơn", { current_status: o.status });
+    }
+    if (!bankConfigured()) return err(409, "BANK_NOT_CONFIGURED", "Chưa cài đặt tài khoản ngân hàng để nhận chuyển khoản");
+    return HttpResponse.json(vietqrView(o));
   }),
 ];

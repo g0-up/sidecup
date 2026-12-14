@@ -40,7 +40,7 @@ Những thứ dưới đây cố ý không làm ở bản đầu tiên. Muốn t
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | App cài đặt cho khách                              | Khách ngồi ăn 15–30 phút không tải app để gọi một ly nước; tỷ lệ đặt sẽ gần bằng 0                                                             |
 | Zalo Mini App                                      | Cần Zalo OA đã xác thực bằng giấy phép hộ kinh doanh và chờ Zalo duyệt; lợi ích chính là lấy số điện thoại khách, nay đã có qua ô nhập khi đặt |
-| Thanh toán online trước khi giao                   | Trả khi nhận đã đủ; bỏ được tích hợp cổng thanh toán, hoàn tiền và tranh chấp                                                                  |
+| Thanh toán online trước khi giao                   | Không tích hợp cổng thanh toán, hoàn tiền hay tranh chấp. Khách có thể tự chuyển khoản qua VietQR sau khi quán nhận đơn; người bán vẫn xác nhận tay (P0-7) |
 | Tài khoản khách, tích điểm, khuyến mãi             | Chỉ có giá trị khi đã có khách quen; chưa có dữ liệu để biết                                                                                   |
 | Giao ra ngoài quán đối tác, giao tận nhà           | Bài toán khác, cạnh tranh trực tiếp với app giao đồ ăn                                                                                         |
 | Tin trạng thái cho khách qua ZNS (Zalo OA)         | Cần OA đã xác thực và phí mỗi tin; bản đầu gửi qua tài khoản Zalo cá nhân (P0-11)                                                              |
@@ -173,6 +173,7 @@ Thêm:
 - \[ \] Đơn ở trạng thái Đã gửi quá 60 giây: hiện thông báo quán chưa xác nhận, kèm nút "Chờ thêm" và "Huỷ đơn".
 - \[ \] Khách chỉ huỷ được khi đơn còn ở trạng thái Đã gửi.
 - \[ \] Khách đóng trang rồi quét lại mã cùng bàn trong cùng ngày thì vẫn thấy lối vào đơn đang chạy của mình trên cùng thiết bị.
+- \[ \] Khi người bán đã cài tài khoản ngân hàng, trang đơn cho khách chọn một lần "Chuyển khoản ngay" hoặc "Trả khi nhận nước"; chọn xong không đổi được. Chọn chuyển khoản thì mã VietQR, số tài khoản và nội dung là mã đơn hiện ngay khi quán nhận đơn, kèm nút chép và lưu ảnh mã. Thẻ đơn trên màn người bán hiện lựa chọn của khách. Quán chưa cài ngân hàng thì chỉ hiện câu trả khi nhận. (Thêm ngày 2026-12-14: khách muốn chuyển khoản trong lúc chờ thay vì đợi người giao đưa mã.)
 
 ### P0-8. Thanh toán khi nhận
 

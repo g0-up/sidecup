@@ -192,3 +192,37 @@ func TestWriterInsertStoresDiscountAndSnapshot(t *testing.T) {
 		assert.Equal(t, "Test", o.CampaignSnapshot.Name)
 	}
 }
+
+func TestChoosePaymentWritesOnceAndOnlyOnOpenOrders(t *testing.T) {
+	gdb := testdb.Open(t)
+	ctx := context.Background()
+	w := Writer{}
+	pid := testdb.SeedPartner(t, gdb, testdb.PartnerOpts{})
+
+	o := insertSentOrder(t, gdb, pid, "key-choose")
+	got, err := w.ChoosePayment(ctx, gdb, o.ID, PreferenceTransfer)
+	require.NoError(t, err)
+	require.NotNil(t, got.PaymentPreference)
+	assert.Equal(t, PreferenceTransfer, *got.PaymentPreference)
+	assert.Equal(t, StatusSent, got.Status)
+
+	_, err = w.ChoosePayment(ctx, gdb, o.ID, PreferenceCOD)
+	assert.ErrorIs(t, err, ErrNotFound, "chọn lần hai không đổi dòng nào")
+	var after Order
+	require.NoError(t, gdb.First(&after, "id = ?", o.ID).Error)
+	assert.Equal(t, PreferenceTransfer, *after.PaymentPreference)
+
+	paid := moveToPaid(t, gdb, insertSentOrder(t, gdb, pid, "key-choose-paid").ID)
+	_, err = w.ChoosePayment(ctx, gdb, paid.ID, PreferenceCOD)
+	assert.ErrorIs(t, err, ErrNotFound, "đơn paid bất biến")
+
+	rejected := insertSentOrder(t, gdb, pid, "key-choose-rejected")
+	_, err = w.UpdateWhereStatus(ctx, gdb, rejected.ID, StatusSent, Set("status", StatusRejected).Set("closed_at", time.Now()))
+	require.NoError(t, err)
+	_, err = w.ChoosePayment(ctx, gdb, rejected.ID, PreferenceCOD)
+	assert.ErrorIs(t, err, ErrNotFound, "đơn đã đóng không nhận lựa chọn")
+
+	_, err = w.ChoosePayment(ctx, gdb, insertSentOrder(t, gdb, pid, "key-choose-bad").ID, "card")
+	assert.Error(t, err, "DB từ chối giá trị ngoài CHECK")
+	assert.NotErrorIs(t, err, ErrNotFound)
+}

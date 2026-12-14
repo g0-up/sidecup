@@ -121,6 +121,7 @@ func New(d Deps) (*App, error) {
 		middleware.RateLimit(middleware.NewLimiter(10), middleware.ByClientID),
 		middleware.RateLimit(middleware.NewLimiter(30), middleware.ByIP),
 	)
+	paymentsH.RegisterCustomer(customer)
 	ordersH.RegisterQuote(customer,
 		middleware.RateLimit(middleware.NewLimiter(60), middleware.ByClientID),
 		middleware.RateLimit(middleware.NewLimiter(600), middleware.ByIP),

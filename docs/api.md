@@ -23,7 +23,7 @@ Hợp đồng HTTP và WebSocket của `apps/api`. Nguồn chân lý là code (`
 | `UPLOAD_READ` | 400 | Body ảnh tải lên bị đứt giữa chừng (mạng chập chờn, quá thời gian đọc) |
 | `UNAUTHENTICATED` | 401 | Thiếu/hết hạn cookie phiên, hoặc sai bearer `/internal` |
 | `INVALID_PASSWORD` | 401 | Đăng nhập sai mật khẩu |
-| `NOT_OWNER` | 403 | Khách huỷ đơn của máy khác |
+| `NOT_OWNER` | 403 | Khách huỷ đơn hoặc chọn cách trả cho đơn của máy khác |
 | `QR_NOT_FOUND`, `ORDER_NOT_FOUND`, `CAMPAIGN_NOT_FOUND`, `PARTNER_NOT_FOUND`, `PRODUCT_NOT_FOUND`, `VARIANT_NOT_FOUND`, `MENU_NOT_FOUND`, `NOTIFICATION_NOT_FOUND` | 404 | |
 | `QR_REVOKED` | 410 (GET menu) / 409 (POST đơn) | Mã đã thu hồi |
 | `PAUSED`, `OUTSIDE_HOURS`, `PARTNER_INACTIVE` | 409 | Không nhận đơn; `OUTSIDE_HOURS` có `details.hours_today` |
@@ -32,7 +32,9 @@ Hợp đồng HTTP và WebSocket của `apps/api`. Nguồn chân lý là code (`
 | `MENU_IN_USE` | 409 | Xoá menu đang có quán dùng |
 | `IDEMPOTENCY_MISMATCH` | 409 | Key đã dùng bởi máy khác |
 | `INVALID_TRANSITION` | 409 | Chuyển trạng thái không hợp lệ hoặc thua cuộc đua; `details.current_status` |
-| `BANK_NOT_CONFIGURED` | 409 | VietQR khi chưa cài tài khoản ngân hàng |
+| `BANK_NOT_CONFIGURED` | 409 | VietQR, hoặc khách chọn chuyển khoản, khi chưa cài tài khoản ngân hàng |
+| `PAYMENT_ALREADY_CHOSEN` | 409 | Đơn đã có cách trả; `details.payment_preference` là lựa chọn đã lưu |
+| `VIETQR_NOT_READY` | 409 | Mã chuyển khoản cho khách khi đơn chưa chọn chuyển khoản hoặc không ở `accepted`/`delivering`; `details.current_status` |
 | `VALIDATION` | 422 | |
 | `FILE_TOO_LARGE` | 413 | Ảnh tải lên quá 5 MB |
 | `UPLOAD_FAILED` | 502 | Kho ảnh (R2) lỗi khi lưu ảnh |
@@ -112,9 +114,9 @@ View công khai (không có SĐT, không có `client_id`):
   "id": "…", "code": "AB12CD", "status": "sent",
   "items": [{ "product_id": "…", "name": "Bạc xỉu", "unit_price": 29000, "qty": 2, "sweet": "less", "ice": "normal", "temperature": "cold", "volume_ml": 500, "line_total": 58000 }],
   "note": null, "subtotal": 58000, "discount_total": 0, "campaign_name": null, "total": 58000, "partner_name": "Quán test", "table_label": "Bàn 1",
-  "cancel_reason": null, "payment_method": null,
+  "cancel_reason": null, "payment_method": null, "payment_preference": null,
   "created_at": "…", "accepted_at": null, "delivering_at": null, "paid_at": null, "closed_at": null, "updated_at": "…",
-  "menu_path": "/t/AbC123", "eta_minutes": 7, "notify_zalo": true,
+  "menu_path": "/t/AbC123", "eta_minutes": 7, "notify_zalo": true, "transfer_available": true,
   "server_time": "…"
 }
 ```
@@ -123,7 +125,23 @@ View công khai (không có SĐT, không có `client_id`):
 - `subtotal` là tổng trước giảm, `total` là số khách trả (`subtotal − discount_total`). Đơn dùng ưu đãi có `campaign_name` (tên chụp lúc đặt) và `items[].discount` ở dòng được giảm (vắng khi 0); `line_total` vẫn là giá trước giảm. Đơn cũ trước khi có ưu đãi: `subtotal = total`, `discount_total = 0`.
 - `menu_path`: đường tương đối về menu của bàn (`/t/` + token đã mã hoá URL) cho nút "Gọi thêm nước"; origin web tự ghép nên chạy được khi web và API khác host. Luôn có, kể cả khi mã đã thu hồi (trang menu khi đó chuyển sang `/revoked`).
 - `eta_minutes`: cài đặt thời gian pha hiện tại của người bán, đọc lúc trả hoặc phát tin.
+- `payment_preference ∈ {cod, transfer}`: cách trả khách chọn trên trang đơn, `null` khi chưa chọn. Đây chỉ là ý định của khách; `payment_method` vẫn là cách người bán đã thu khi đơn `paid`.
+- `transfer_available`: người bán đã cài tài khoản ngân hàng, nên trang đơn cho khách chọn chuyển khoản.
 - `notify_zalo`: `true` chỉ khi đơn có SĐT **và** Zalo đang liên kết, phiên chưa hết hạn. Chỉ lộ cờ này, không bao giờ lộ SĐT; SĐT bị xoá khi purge người nhận nên đơn cũ thành `false`.
+
+### `POST /api/orders/{id}/payment-preference`
+
+Body `{preference}` với `preference ∈ {cod, transfer}`. Trả view công khai như trên (`Cache-Control: no-store`) và phát `order.updated` cho người bán lẫn trang đơn. Mỗi đơn chọn một lần, không đổi được, và không ghi `order_events`.
+
+- `403 NOT_OWNER`: `X-Client-Id` không phải máy đặt.
+- `422 VALIDATION`: thiếu `preference` hoặc giá trị lạ (`details.fields.preference`).
+- `409 BANK_NOT_CONFIGURED`: chọn `transfer` khi người bán chưa cài ngân hàng; `cod` vẫn được.
+- `409 PAYMENT_ALREADY_CHOSEN`: đơn đã có lựa chọn.
+- `409 INVALID_TRANSITION`: đơn không còn mở (`sent`/`accepted`/`delivering`); `details.current_status`.
+
+### `GET /api/orders/{id}/vietqr`
+
+`{payload, amount, purpose, bank_bin, bank_account, bank_account_name}`, giống hệt route của người bán, `Cache-Control: no-store`. Chỉ trả khi khách đã chọn `transfer` **và** đơn đang `accepted` hoặc `delivering`, nên khách không chuyển tiền cho đơn bị từ chối; ngoài ra `409 VIETQR_NOT_READY`. Người bán gỡ ngân hàng sau khi khách chọn thì `409 BANK_NOT_CONFIGURED`. Như view đơn, route đọc theo `id` (UUID khó đoán) và không kiểm `X-Client-Id`; nó chỉ lộ tài khoản nhận tiền của quán.
 
 Lượt dùng ưu đãi đếm theo đơn chưa `rejected`/`cancelled`/`failed`, nên đơn bị huỷ hay từ chối trả lại lượt. Huỷ chỉ khi `X-Client-Id` trùng máy đặt (`403 NOT_OWNER`) và đơn còn `sent` (`409 INVALID_TRANSITION`).
 
@@ -138,7 +156,7 @@ Cookie HttpOnly, SameSite=Lax, Secure khi `PUBLIC_BASE_URL` là https, hạn 30 
 | GET | `/api/seller/me` | `{authenticated, expires_at}` |
 | GET | `/api/seller/orders?scope=open\|closed&updated_after=<rfc3339>` | `{orders, server_time}`. `open`: sent/accepted/delivering, cũ trước. `closed`: đóng từ đầu ngày. Không có `scope` + `updated_after`: mọi đơn đổi sau mốc, mới nhất trước. Tối đa 300 đơn. Mã hoá URL tham số thời gian (`+07:00`). |
 | GET | `/api/seller/orders?from=YYYY-MM-DD&to=YYYY-MM-DD&status=&partner_id=&cursor=` | Tab "Tất cả đơn": `{orders, next_cursor, server_time}`. Đơn đặt (`created_at`) trong `from`–`to` theo `APP_TZ`, tính cả hai đầu, tối đa 366 ngày; mọi trạng thái, mới nhất trước, 100 đơn một trang. `status` (một trạng thái) và `partner_id` không bắt buộc. Trang sau: gửi lại đúng bộ lọc kèm `cursor` = `next_cursor`; trang cuối `next_cursor` là `null`. Không dùng cùng `scope`/`updated_after`. Lỗi `422 VALIDATION` với `details.fields` ở `from`, `to`, `status`, `partner_id`, `cursor` hoặc `scope`. |
-| GET | `/api/seller/orders/{id}` | View người bán: view công khai trừ `eta_minutes, notify_zalo`, thêm `partner_id, qr_token, customer_phone, commission_rate, commission_amount` |
+| GET | `/api/seller/orders/{id}` | View người bán: view công khai trừ `eta_minutes, notify_zalo, transfer_available` (vẫn có `payment_preference`), thêm `partner_id, qr_token, customer_phone, commission_rate, commission_amount` |
 | POST | `/api/seller/orders/{id}/transition` | `{to, expected_from, payment_method?, reason?}`; `payment_method ∈ {cash, transfer}` bắt buộc khi `to=paid`, cấm khi khác |
 | GET | `/api/seller/orders/{id}/vietqr` | `{payload, amount, purpose, bank_bin, bank_account, bank_account_name}` |
 | GET / PUT | `/api/seller/settings` | `{accepting_orders, eta_minutes, bank_bin, bank_account, bank_account_name, updated_at}`. PUT cập nhật từng phần; chuỗi rỗng xoá thông tin ngân hàng |
@@ -233,7 +251,7 @@ Mọi message: `{type, data, server_time}`. Server gửi `{"type":"ping"}` mỗi
 | Endpoint | Xác thực | Message |
 |----------|----------|---------|
 | `GET /ws/seller` | cookie phiên | `order.created {order}`, `order.updated {order}` (view người bán), `settings.updated {settings}`, `notifier.status {status}` |
-| `GET /ws/customer?client_id=&token=&order=` | `token` còn hiệu lực; `order` thuộc `client_id` | `order.updated {order}` (view công khai), `menu.updated {products, categories, ordering, campaigns}` hoặc `menu.updated {revoked: true}` |
+| `GET /ws/customer?client_id=&token=&order=` | `token` còn hiệu lực; `order` thuộc `client_id` | `order.updated {order}` (view công khai; phát cả khi đổi trạng thái lẫn khi khách chọn cách trả), `menu.updated {products, categories, ordering, campaigns}` hoặc `menu.updated {revoked: true}` |
 
 Sai quyền: server nâng cấp rồi đóng với mã `4403` (client ngừng thử lại, chỉ polling). `/ws/customer` giới hạn 60 lần mở/phút/IP. Client luôn gọi lại REST sau mỗi lần (re)connect; không nối được trong 5 giây hoặc bị đóng thì polling REST 15 giây (30 giây khi tab ẩn). Màn người bán resync bằng `scope=open` (toàn bộ đơn đang mở) rồi hỏi lại từng đơn đang hiện mà không còn mở, nên không phụ thuộc mốc thời gian. Trang menu ngoài giờ bán tự tải lại mỗi phút (server không phát sự kiện theo mốc giờ).
 

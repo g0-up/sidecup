@@ -38,6 +38,8 @@ type ZaloLinked func(ctx context.Context) bool
 var (
 	ErrOrderNotFound       = apperr.NotFound("ORDER_NOT_FOUND", "Không tìm thấy đơn")
 	errNotOwner            = apperr.Forbidden("NOT_OWNER", "Bạn chỉ huỷ được đơn đặt từ máy này")
+	errNotChooser          = apperr.Forbidden("NOT_OWNER", "Bạn chỉ chọn cách trả cho đơn đặt từ máy này")
+	errPaymentChosen       = apperr.Conflict("PAYMENT_ALREADY_CHOSEN", "Bạn đã chọn cách trả cho đơn này rồi")
 	errIdempotencyMismatch = apperr.Conflict("IDEMPOTENCY_MISMATCH", "Yêu cầu đặt đơn không hợp lệ, vui lòng tải lại trang")
 	errPaymentRequired     = apperr.Field("payment_method", "Chọn tiền mặt hoặc chuyển khoản")
 	errPaymentNotAllowed   = apperr.Field("payment_method", "Chỉ chọn cách thanh toán khi thu tiền")
@@ -101,13 +103,13 @@ func (s *Service) Create(ctx context.Context, token, clientID, idemKey string, r
 	var (
 		order   *Order
 		created bool
-		eta     int
+		st      settings.Settings
 	)
 	err := db.WithTx(ctx, s.db, func(tx *gorm.DB) error {
-		// Đọc ETA trong transaction: sau commit không còn bước nào lỗi được trước khi báo người bán,
+		// Đọc cài đặt trong transaction: sau commit không còn bước nào lỗi được trước khi báo người bán,
 		// nếu không lần gửi lại cùng Idempotency-Key chỉ nhận đơn cũ và order.created mất hẳn.
 		var err error
-		if eta, err = etaMinutes(ctx, tx); err != nil {
+		if st, err = settings.Load(ctx, tx); err != nil {
 			return err
 		}
 		existing, err := s.repo.ByIdempotencyKey(ctx, tx, idemKey)
@@ -203,7 +205,7 @@ func (s *Service) Create(ctx context.Context, token, clientID, idemKey string, r
 	if err != nil {
 		return PublicView{}, false, err
 	}
-	pub := s.publicView(ctx, order, eta)
+	pub := s.publicView(ctx, order, st)
 	if created {
 		s.hub.Publish(realtime.TopicSeller, realtime.TypeOrderCreated, ToSeller(*order))
 		s.hub.Publish(realtime.TopicOrder(order.ID.String()), realtime.TypeOrderUpdated, pub)
@@ -248,27 +250,22 @@ func (s *Service) GetPublic(ctx context.Context, id uuid.UUID) (PublicView, erro
 	if o == nil {
 		return PublicView{}, ErrOrderNotFound
 	}
-	eta, err := etaMinutes(ctx, s.db)
+	st, err := settings.Load(ctx, s.db)
 	if err != nil {
 		return PublicView{}, err
 	}
-	return s.publicView(ctx, o, eta), nil
+	return s.publicView(ctx, o, st), nil
 }
 
 // publicView là nơi duy nhất dựng view của khách, để response và tin realtime luôn giống nhau.
-func (s *Service) publicView(ctx context.Context, o *Order, eta int) PublicView {
-	return ToPublic(*o, eta, s.notifiesZalo(ctx, o))
+func (s *Service) publicView(ctx context.Context, o *Order, st settings.Settings) PublicView {
+	return ToPublic(*o, st, s.notifiesZalo(ctx, o))
 }
 
 // notifiesZalo: khách chỉ nhận tin khi đã để SĐT và Zalo đang liên kết. SĐT bị xoá khi purge người nhận,
 // nên đơn cũ tự thành false.
 func (s *Service) notifiesZalo(ctx context.Context, o *Order) bool {
 	return o.CustomerPhone != nil && *o.CustomerPhone != "" && s.zalo != nil && s.zalo(ctx)
-}
-
-func etaMinutes(ctx context.Context, tx *gorm.DB) (int, error) {
-	st, err := settings.Load(ctx, tx)
-	return st.EtaMinutes, err
 }
 
 func (s *Service) GetSeller(ctx context.Context, id uuid.UUID) (SellerView, error) {
@@ -372,15 +369,15 @@ func (s *Service) transition(ctx context.Context, id uuid.UUID, actor Actor, fro
 
 	var (
 		order *Order
-		eta   int
+		st    settings.Settings
 	)
 	err := db.WithTx(ctx, s.db, func(tx *gorm.DB) error {
 		var err error
 		if order, err = s.transitionTx(ctx, tx, id, actor, from, to, opts); err != nil {
 			return err
 		}
-		// ETA đọc trong cùng transaction để tin realtime sau commit không phải truy vấn thêm hay thất bại.
-		eta, err = etaMinutes(ctx, tx)
+		// Cài đặt đọc trong cùng transaction để tin realtime sau commit không phải truy vấn thêm hay thất bại.
+		st, err = settings.Load(ctx, tx)
 		return err
 	})
 	if errors.Is(err, ErrNotFound) {
@@ -389,10 +386,84 @@ func (s *Service) transition(ctx context.Context, id uuid.UUID, actor Actor, fro
 	if err != nil {
 		return SellerView{}, PublicView{}, err
 	}
-	seller, pub := ToSeller(*order), s.publicView(ctx, order, eta)
+	return s.publishUpdated(ctx, order, st)
+}
+
+// publishUpdated báo đơn đã đổi cho bảng người bán và trang đơn của khách, sau khi đã commit.
+func (s *Service) publishUpdated(ctx context.Context, o *Order, st settings.Settings) (SellerView, PublicView, error) {
+	seller, pub := ToSeller(*o), s.publicView(ctx, o, st)
 	s.hub.Publish(realtime.TopicSeller, realtime.TypeOrderUpdated, seller)
-	s.hub.Publish(realtime.TopicOrder(order.ID.String()), realtime.TypeOrderUpdated, pub)
+	s.hub.Publish(realtime.TopicOrder(o.ID.String()), realtime.TypeOrderUpdated, pub)
 	return seller, pub, nil
+}
+
+// ChoosePayment ghi cách trả khách chọn trên trang đơn. Chỉ máy đã đặt đơn được chọn, chỉ một lần và
+// chỉ khi đơn còn mở; chọn chuyển khoản cần quán đã cài tài khoản ngân hàng. Không ghi order_events
+// (bảng đó chỉ ghi chuyển trạng thái) và không gửi tin Zalo.
+func (s *Service) ChoosePayment(ctx context.Context, id uuid.UUID, clientID, pref string) (PublicView, error) {
+	o, err := s.repo.Get(ctx, s.db, id)
+	if err != nil {
+		return PublicView{}, err
+	}
+	if o == nil {
+		return PublicView{}, ErrOrderNotFound
+	}
+	if o.ClientID != clientID {
+		return PublicView{}, errNotChooser
+	}
+	// Đơn đã chọn hoặc đã đóng báo lý do đó trước, kể cả khi quán chưa cài ngân hàng.
+	if err := choiceRejection(o); err != nil {
+		return PublicView{}, err
+	}
+	var (
+		order *Order
+		st    settings.Settings
+	)
+	err = db.WithTx(ctx, s.db, func(tx *gorm.DB) error {
+		var err error
+		if st, err = settings.Load(ctx, tx); err != nil {
+			return err
+		}
+		if pref == PreferenceTransfer && !st.BankConfigured() {
+			return settings.ErrBankNotConfigured
+		}
+		order, err = s.writer.ChoosePayment(ctx, tx, id, pref)
+		return err
+	})
+	if errors.Is(err, ErrNotFound) {
+		return PublicView{}, s.choiceConflict(ctx, id)
+	}
+	if err != nil {
+		return PublicView{}, err
+	}
+	_, pub, err := s.publishUpdated(ctx, order, st)
+	return pub, err
+}
+
+// choiceConflict đọc lại đơn khi ChoosePayment không ghi được dòng nào để báo đúng lý do.
+func (s *Service) choiceConflict(ctx context.Context, id uuid.UUID) error {
+	o, err := s.repo.Get(ctx, s.db, id)
+	if err != nil {
+		return err
+	}
+	if o == nil {
+		return ErrOrderNotFound
+	}
+	if err := choiceRejection(o); err != nil {
+		return err
+	}
+	return invalidTransition(o.Status)
+}
+
+// choiceRejection: lý do đơn không nhận lựa chọn cách trả nữa, nil khi còn chọn được.
+func choiceRejection(o *Order) error {
+	switch {
+	case o.PaymentPreference != nil:
+		return errPaymentChosen.With("payment_preference", *o.PaymentPreference)
+	case !o.Status.Open():
+		return invalidTransition(o.Status)
+	}
+	return nil
 }
 
 func (s *Service) transitionTx(ctx context.Context, tx *gorm.DB, id uuid.UUID, actor Actor, from, to Status, opts TransitionOpts) (*Order, error) {
