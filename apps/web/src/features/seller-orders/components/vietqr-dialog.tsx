@@ -31,7 +31,11 @@ export function VietQrDialog({ order, open, onOpenChange, onPaid, busy }: Props)
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>Chuyển khoản · #{order.code}</DialogTitle>
-          <DialogDescription>Đưa khách quét mã bằng app ngân hàng</DialogDescription>
+          <DialogDescription>
+            {order.payment_preference === "transfer"
+              ? "Khách đã chọn chuyển khoản trước, có thể đã chuyển rồi. Kiểm tra app ngân hàng; nếu chưa thấy tiền thì đưa khách quét mã này."
+              : "Đưa khách quét mã bằng app ngân hàng"}
+          </DialogDescription>
         </DialogHeader>
         {qr.isPending && <p className="py-10 text-center text-muted-foreground">Đang tạo mã…</p>}
         {notConfigured && (

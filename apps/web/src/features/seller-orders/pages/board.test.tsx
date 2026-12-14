@@ -28,6 +28,7 @@ function seed(id: string, status: SellerOrder["status"], code: string): SellerOr
     table_label: "Bàn 3",
     cancel_reason: null,
     payment_method: null,
+    payment_preference: null,
     created_at: now,
     accepted_at: null,
     delivering_at: null,
@@ -133,6 +134,22 @@ describe("bảng đơn người bán", () => {
     const card = await screen.findByRole("article", { name: "Đơn CCC333" });
     expect(within(card).getByText("Mới")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Đã xem 1 đơn mới/ })).toBeInTheDocument();
+  });
+
+  it("khách chọn cách trả qua WebSocket: thẻ đổi nhãn, chuyển khoản thành nút chính khi mang ra", async () => {
+    const o = seed("p", "delivering", "PAY111");
+    renderBoard();
+    const card = await screen.findByRole("article", { name: "Đơn PAY111" });
+    expect(within(card).queryByText("Khách chọn chuyển khoản")).not.toBeInTheDocument();
+    expect(within(card).getAllByRole("button").map((b) => b.textContent)).toEqual(["Thu tiền mặt", "Chuyển khoản", "Không gặp khách"]);
+    await waitFor(() => expect(SilentSocket.instances.length).toBeGreaterThan(0));
+    const ws = SilentSocket.instances[SilentSocket.instances.length - 1];
+
+    act(() => ws.emit("order.updated", { ...o, payment_preference: "transfer", updated_at: new Date(Date.now() + 1000).toISOString() }));
+    expect(await within(card).findByText("Khách chọn chuyển khoản")).toBeInTheDocument();
+    expect(within(card).getByText(/Đối chiếu 50\.000đ nội dung/)).toHaveTextContent("PAY111");
+    expect(within(card).getAllByRole("button").map((b) => b.textContent)).toEqual(["Chuyển khoản", "Thu tiền mặt", "Không gặp khách"]);
+    expect(within(card).getByRole("button", { name: "Chuyển khoản" })).toHaveAttribute("data-variant", "default");
   });
 
   it("nhận đơn thành công chuyển thẻ sang cột Đang pha", async () => {

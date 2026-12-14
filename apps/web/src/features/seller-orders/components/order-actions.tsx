@@ -22,7 +22,7 @@ export function OrderActions({ order }: { order: SellerOrder }) {
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState<ActionSpec | null>(null);
   const [qrOpen, setQrOpen] = useState(false);
-  const actions = actionsFor(order.status);
+  const actions = actionsFor(order.status, order.payment_preference);
   if (actions.length === 0) return null;
 
   async function run(a: ActionSpec) {

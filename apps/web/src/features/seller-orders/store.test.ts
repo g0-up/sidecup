@@ -18,6 +18,7 @@ function order(id: string, status: SellerOrder["status"], updated = "2026-10-01T
     table_label: "Bàn 1",
     cancel_reason: null,
     payment_method: null,
+    payment_preference: null,
     created_at: "2026-10-01T05:00:00Z",
     accepted_at: null,
     delivering_at: null,
@@ -140,5 +141,18 @@ describe("actionsFor", () => {
     expect(actionsFor("paid")).toEqual([]);
     expect(actionsFor("sent")[1].confirm).toBeTruthy();
     expect(actionsFor("delivering")[2].confirm).toBeTruthy();
+  });
+
+  it("khách chọn chuyển khoản: chuyển khoản là nút chính khi mang ra, các bước khác giữ nguyên", () => {
+    const delivering = actionsFor("delivering", "transfer");
+    expect(delivering.map((a) => [a.label, a.variant])).toEqual([
+      ["Chuyển khoản", "default"],
+      ["Thu tiền mặt", "outline"],
+      ["Không gặp khách", "outline"],
+    ]);
+    expect(delivering[0].vietqr).toBe(true);
+    expect(actionsFor("delivering", "cod")).toEqual(actionsFor("delivering"));
+    expect(actionsFor("sent", "transfer")).toEqual(actionsFor("sent"));
+    expect(actionsFor("accepted", "transfer")).toEqual(actionsFor("accepted"));
   });
 });

@@ -1,4 +1,4 @@
-import { Phone } from "lucide-react";
+import { Landmark, Phone } from "lucide-react";
 import { Link } from "react-router";
 import { itemOptions, type SellerOrder } from "@/shared/api/orders";
 import { useNow } from "@/shared/hooks/use-now";
@@ -98,6 +98,7 @@ export function OrderCard({ order, clock, unseen, onSeen, linkToDetail = true }:
         )}
       </div>
 
+      {open && <PaymentChoice order={order} />}
       {!open && (order.cancel_reason || order.payment_method) && (
         <p className="text-sm text-muted-foreground">
           {order.payment_method === "cash" && "Tiền mặt"}
@@ -107,5 +108,29 @@ export function OrderCard({ order, clock, unseen, onSeen, linkToDetail = true }:
       )}
       <OrderActions order={order} />
     </article>
+  );
+}
+
+// PaymentChoice: cách trả khách chọn trên trang đơn, chỉ khi đơn còn mở; đơn đóng ghi cách đã thu.
+function PaymentChoice({ order }: { order: SellerOrder }) {
+  if (order.payment_preference === "cod") {
+    return (
+      <Badge variant="outline" className="h-6">
+        Trả khi nhận
+      </Badge>
+    );
+  }
+  if (order.payment_preference !== "transfer") return null;
+  return (
+    <div className="space-y-1 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
+      <p className="flex items-center gap-1.5 font-semibold">
+        <Landmark aria-hidden className="size-4 text-primary" />
+        Khách chọn chuyển khoản
+      </p>
+      <p className="text-muted-foreground">
+        Đối chiếu {formatVND(order.total)} nội dung <span className="font-mono text-foreground">{order.code}</span> trong app
+        ngân hàng trước khi bấm đã nhận tiền
+      </p>
+    </div>
   );
 }

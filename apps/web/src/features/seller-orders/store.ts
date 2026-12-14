@@ -1,4 +1,4 @@
-import type { SellerOrder } from "@/shared/api/orders";
+import type { PaymentPreference, SellerOrder } from "@/shared/api/orders";
 import { isOpen, type OrderStatus } from "@/shared/lib/order-status";
 import { elapsedMs, serverClock, type ServerClock } from "@/shared/lib/time";
 import { MSG, type WsMessage } from "@/shared/realtime/messages";
@@ -107,7 +107,8 @@ export interface ActionSpec {
   vietqr?: boolean;
 }
 
-export function actionsFor(status: OrderStatus): ActionSpec[] {
+// Khách đã chọn chuyển khoản thì nút chuyển khoản là nút chính khi mang ra, để người bán đối chiếu tiền trước.
+export function actionsFor(status: OrderStatus, preference: PaymentPreference | null = null): ActionSpec[] {
   switch (status) {
     case "sent":
       return [
@@ -118,8 +119,7 @@ export function actionsFor(status: OrderStatus): ActionSpec[] {
       return [{ to: "delivering", label: "Mang ra bàn", variant: "default" }];
     case "delivering":
       return [
-        { to: "paid", label: "Thu tiền mặt", variant: "default", payment: "cash" },
-        { to: "paid", label: "Chuyển khoản", variant: "outline", payment: "transfer", vietqr: true },
+        ...payActions(preference === "transfer"),
         {
           to: "failed",
           label: "Không gặp khách",
@@ -131,4 +131,16 @@ export function actionsFor(status: OrderStatus): ActionSpec[] {
     default:
       return [];
   }
+}
+
+function payActions(transferFirst: boolean): ActionSpec[] {
+  const cash: ActionSpec = { to: "paid", label: "Thu tiền mặt", variant: transferFirst ? "outline" : "default", payment: "cash" };
+  const transfer: ActionSpec = {
+    to: "paid",
+    label: "Chuyển khoản",
+    variant: transferFirst ? "default" : "outline",
+    payment: "transfer",
+    vietqr: true,
+  };
+  return transferFirst ? [transfer, cash] : [cash, transfer];
 }
