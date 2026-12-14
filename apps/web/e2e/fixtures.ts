@@ -137,6 +137,16 @@ export class SellerApi {
     return this.req.delete(`/api/seller/menus/${id}`);
   }
 
+  async bank(): Promise<{ bin: string; account: string; name: string }> {
+    const st = await ok<{ bank_bin: string; bank_account: string; bank_account_name: string }>(await this.req.get("/api/seller/settings"));
+    return { bin: st.bank_bin, account: st.bank_account, name: st.bank_account_name };
+  }
+
+  // setBank cài tài khoản nhận chuyển khoản; chuỗi rỗng là gỡ, khách chỉ còn trả khi nhận.
+  async setBank(bin: string, account: string, name = "") {
+    await ok(await this.req.put("/api/seller/settings", { data: { bank_bin: bin, bank_account: account, bank_account_name: name } }));
+  }
+
   async setAccepting(accepting: boolean) {
     await ok(await this.req.put("/api/seller/settings", { data: { accepting_orders: accepting } }));
   }
