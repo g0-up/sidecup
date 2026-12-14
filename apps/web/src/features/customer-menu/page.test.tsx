@@ -59,10 +59,10 @@ describe("trang menu khách", () => {
     server.events.removeAllListeners();
   });
 
-  it("hiện bàn, ETA, các mục danh mục, nút Danh mục ghi mục đầu và chân trang người bán", async () => {
+  it("hiện bàn, không hiện thời gian giao dự kiến, các mục danh mục, nút Danh mục ghi mục đầu và chân trang người bán", async () => {
     renderMenu();
     expect(await screen.findByRole("heading", { name: "Bàn 1" })).toBeInTheDocument();
-    expect(screen.getByText(/Giao trong khoảng 7 phút/)).toBeInTheDocument();
+    expect(screen.queryByText(/Giao trong khoảng/)).not.toBeInTheDocument();
     expect(sectionNames()).toEqual(["Bán chạy", "Cà phê", "Trà", "Đồ ăn", "Khác"]);
     expect(screen.getByRole("button", { name: "Danh mục: Bán chạy" })).toHaveAttribute("aria-haspopup", "dialog");
     expect(screen.getByRole("searchbox", { name: "Tìm món" })).toHaveAttribute("placeholder", "Tìm món…");
