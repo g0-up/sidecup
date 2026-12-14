@@ -45,8 +45,14 @@ function recordOrders() {
   return bodies;
 }
 
+// SĐT bắt buộc khi đặt: các test không nói về SĐT dùng số đã lưu từ lần đặt trước.
+const SAVED_PHONE = "0901234567";
+
 describe("trang menu khách", () => {
-  beforeEach(() => stubWebSocket());
+  beforeEach(() => {
+    stubWebSocket();
+    localStorage.setItem("sc_phone", SAVED_PHONE);
+  });
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -64,6 +70,7 @@ describe("trang menu khách", () => {
   });
 
   it("đặt đơn: gửi Idempotency-Key, xoá giỏ, lưu SĐT và chuyển sang trang đơn", async () => {
+    localStorage.removeItem("sc_phone");
     const user = userEvent.setup();
     const keys: string[] = [];
     server.events.on("request:start", ({ request }) => {
@@ -77,7 +84,7 @@ describe("trang menu khách", () => {
     const phone = within(sheet).getByLabelText(/Số điện thoại/);
     await user.type(phone, "0901");
     expect(submit).toBeDisabled();
-    expect(within(sheet).getByText("Sửa số điện thoại hoặc bỏ trống để đặt")).toBeInTheDocument();
+    expect(within(sheet).getByText("Sửa số điện thoại để đặt")).toBeInTheDocument();
 
     await user.type(phone, " 234 567");
     expect(submit).toBeEnabled();
@@ -93,28 +100,35 @@ describe("trang menu khách", () => {
     server.events.removeAllListeners();
   });
 
-  it("bỏ trống SĐT vẫn đặt được và không gửi field phone", async () => {
+  it("bỏ trống SĐT thì không đặt được: nút khoá kèm lý do, rời ô thì báo lỗi dưới ô", async () => {
+    localStorage.removeItem("sc_phone");
     const user = userEvent.setup();
-    const bodies: Record<string, unknown>[] = [];
-    server.events.on("request:start", async ({ request }) => {
-      if (request.method === "POST") bodies.push((await request.clone().json()) as Record<string, unknown>);
+    const posts: string[] = [];
+    server.events.on("request:start", ({ request }) => {
+      if (request.method === "POST" && request.url.endsWith("/orders")) posts.push(request.url);
     });
-    const { router } = renderMenu();
+    renderMenu();
     await addOne(user, "Cà phê sữa");
     await user.click(screen.getByRole("button", { name: /Xem giỏ · 1 món/ }));
     const sheet = await screen.findByRole("dialog");
-    expect(within(sheet).getByLabelText(/Số điện thoại/)).toHaveValue("");
-    expect(within(sheet).getByText(/Bỏ trống nếu không cần/)).toBeInTheDocument();
-    await user.click(within(sheet).getByRole("button", { name: "Đặt nước" }));
+    const phone = within(sheet).getByLabelText("Số điện thoại");
+    expect(phone).toHaveValue("");
+    expect(phone).toBeRequired();
+    expect(within(sheet).queryByText(/không bắt buộc/)).not.toBeInTheDocument();
+    expect(within(sheet).getByText("Để quán gọi khi mang nước tới và nhắn Zalo báo trạng thái đơn.")).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Đặt nước" })).toBeDisabled();
+    expect(within(sheet).getByText("Nhập số điện thoại để đặt")).toBeInTheDocument();
+    expect(phone).not.toHaveAttribute("aria-invalid", "true");
 
-    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/o\//));
-    expect(db.orders[0].customer_phone).toBeNull();
-    expect(bodies[0]).not.toHaveProperty("phone");
-    server.events.removeAllListeners();
+    await user.click(phone);
+    await user.click(within(sheet).getByLabelText("Ghi chú"));
+    expect(within(sheet).getByText("Nhập số điện thoại để quán gọi khi mang nước tới")).toBeInTheDocument();
+    expect(phone).toHaveAttribute("aria-invalid", "true");
+    expect(posts).toHaveLength(0);
+    expect(db.orders).toHaveLength(0);
   });
 
-  it("SĐT đã lưu được điền sẵn và giữ nguyên; chỉ xoá khi khách tự xoá ô", async () => {
-    localStorage.setItem("sc_phone", "0901234567");
+  it("SĐT đã lưu được điền sẵn và giữ nguyên; khách xoá ô thì không đặt được", async () => {
     const user = userEvent.setup();
     const { router } = renderMenu();
     await addOne(user, "Bạc xỉu");
@@ -131,10 +145,10 @@ describe("trang menu khách", () => {
     await user.click(screen.getByRole("button", { name: /Xem giỏ/ }));
     sheet = await screen.findByRole("dialog");
     await user.clear(within(sheet).getByLabelText(/Số điện thoại/));
-    await user.click(within(sheet).getByRole("button", { name: "Đặt nước" }));
-    await waitFor(() => expect(db.orders).toHaveLength(2));
-    expect(db.orders[1].customer_phone).toBeNull();
-    expect(localStorage.getItem("sc_phone")).toBe("");
+    expect(within(sheet).getByRole("button", { name: "Đặt nước" })).toBeDisabled();
+    expect(within(sheet).getByText("Nhập số điện thoại để đặt")).toBeInTheDocument();
+    expect(db.orders).toHaveLength(1);
+    expect(localStorage.getItem("sc_phone")).toBe("0901234567");
   });
 
   it("lỗi mạng giữ nguyên key; bấm lại dùng cùng key nên không trùng đơn", async () => {
@@ -149,6 +163,7 @@ describe("trang menu khách", () => {
         return undefined;
       }),
     );
+    localStorage.removeItem("sc_phone");
     renderMenu();
     await addOne(user, "Bạc xỉu");
     await user.click(screen.getByRole("button", { name: /Xem giỏ/ }));
@@ -176,6 +191,7 @@ describe("trang menu khách", () => {
   });
 
   it("SĐT sai báo lỗi khi rời ô, không chờ gõ đủ 10 số", async () => {
+    localStorage.removeItem("sc_phone");
     const user = userEvent.setup();
     renderMenu();
     await addOne(user, "Bạc xỉu");
@@ -572,7 +588,10 @@ describe("trang menu khách", () => {
 });
 
 describe("ưu đãi trong giỏ", () => {
-  beforeEach(() => stubWebSocket());
+  beforeEach(() => {
+    stubWebSocket();
+    localStorage.setItem("sc_phone", SAVED_PHONE);
+  });
   afterEach(() => {
     vi.restoreAllMocks();
     server.events.removeAllListeners();

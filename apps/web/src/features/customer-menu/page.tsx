@@ -122,8 +122,7 @@ function MenuPage({ token }: { token: string }) {
           items,
           note: note.trim() || undefined,
           ...(co.kind === "campaign" ? { campaign_id: co.campaign_id, expected_total: co.expected_total } : {}),
-          // SĐT không bắt buộc: bỏ trống thì không gửi field, khách không nhận tin Zalo.
-          ...(normalizePhone(phone) ? { phone: normalizePhone(phone) } : {}),
+          phone: normalizePhone(phone),
         },
         key,
       );
