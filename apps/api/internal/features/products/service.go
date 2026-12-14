@@ -43,7 +43,7 @@ func NewService(db *gorm.DB, menu MenuBroadcaster) *Service {
 
 func (s *Service) List(ctx context.Context) ([]View, error) {
 	var ps []Product
-	if err := s.db.WithContext(ctx).Order("sort, name").Find(&ps).Error; err != nil {
+	if err := s.db.WithContext(ctx).Where("archived_at IS NULL").Order("sort, name").Find(&ps).Error; err != nil {
 		return nil, err
 	}
 	menus, err := menusByProduct(ctx, s.db)
@@ -196,6 +196,26 @@ func (s *Service) DeleteVariant(ctx context.Context, id uuid.UUID, temperature s
 	})
 }
 
+// Archive xoá món khỏi Bảng giá: bỏ món khỏi mọi menu rồi ghi archived_at. Dòng món, các loại và danh mục
+// được giữ lại; đơn cũ không đổi vì tên và giá đã ghi cứng trong đơn.
+func (s *Service) Archive(ctx context.Context, id uuid.UUID) error {
+	err := db.WithTx(ctx, s.db, func(tx *gorm.DB) error {
+		p, err := s.get(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if err := syncMenus(ctx, tx, id, nil); err != nil {
+			return err
+		}
+		return tx.WithContext(ctx).Model(&p).Update("archived_at", gorm.Expr("now()")).Error
+	})
+	if err != nil {
+		return err
+	}
+	s.menu.BroadcastAll(ctx)
+	return nil
+}
+
 // changeVariant chạy một thay đổi trên loại có sẵn; không có dòng nào đổi thì báo không tìm thấy loại.
 func (s *Service) changeVariant(ctx context.Context, id uuid.UUID, temperature string,
 	change func(tx *gorm.DB) (int64, error)) (View, error) {
@@ -309,10 +329,10 @@ func dedupe(ids []uuid.UUID) []uuid.UUID {
 }
 
 // get khoá dòng món tới hết transaction: đổi kind (cần món chưa có loại) và thêm loại (cần đúng kind)
-// chạy tuần tự, nên không thể ra đồ ăn mang loại lạnh/nóng.
+// chạy tuần tự, nên không thể ra đồ ăn mang loại lạnh/nóng. Món đã lưu trữ coi như không tồn tại.
 func (s *Service) get(ctx context.Context, tx *gorm.DB, id uuid.UUID) (Product, error) {
 	var p Product
-	err := tx.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).First(&p, "id = ?", id).Error
+	err := tx.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).First(&p, "id = ? AND archived_at IS NULL", id).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return p, errNotFound
 	}

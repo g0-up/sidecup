@@ -16,7 +16,8 @@ func (r *Repository) List(ctx context.Context) ([]Summary, error) {
 	out := []Summary{}
 	err := r.db.WithContext(ctx).Table("menus AS m").
 		Select(`m.id, m.name, m.created_at, m.updated_at,
-			(SELECT count(*) FROM menu_items mi WHERE mi.menu_id = m.id) AS item_count,
+			(SELECT count(*) FROM menu_items mi JOIN products p ON p.id = mi.product_id
+				WHERE mi.menu_id = m.id AND p.archived_at IS NULL) AS item_count,
 			(SELECT count(*) FROM partners pa WHERE pa.menu_id = m.id) AS partner_count`).
 		Order("lower(m.name)").Scan(&out).Error
 	return out, err
@@ -38,7 +39,7 @@ func (r *Repository) Items(ctx context.Context, tx *gorm.DB, menuID uuid.UUID) (
 	out := []ItemView{}
 	err := tx.WithContext(ctx).Table("menu_items AS mi").Select("mi.product_id, mi.cold_price, mi.hot_price, mi.price").
 		Joins("JOIN products p ON p.id = mi.product_id").
-		Where("mi.menu_id = ?", menuID).Order("p.sort, p.name").Scan(&out).Error
+		Where("mi.menu_id = ? AND p.archived_at IS NULL", menuID).Order("p.sort, p.name").Scan(&out).Error
 	return out, err
 }
 
@@ -66,9 +67,10 @@ func (r *Repository) CopyItems(ctx context.Context, tx *gorm.DB, from, to uuid.U
 		SELECT ?, product_id, cold_price, hot_price, price FROM menu_items WHERE menu_id = ?`, to, from).Error
 }
 
+// CountProducts đếm các món còn dùng trong ids; món đã lưu trữ không được thêm vào menu.
 func (r *Repository) CountProducts(ctx context.Context, tx *gorm.DB, ids []uuid.UUID) (int64, error) {
 	var n int64
-	err := tx.WithContext(ctx).Table("products").Where("id IN ?", ids).Count(&n).Error
+	err := tx.WithContext(ctx).Table("products").Where("id IN ? AND archived_at IS NULL", ids).Count(&n).Error
 	return n, err
 }
 
