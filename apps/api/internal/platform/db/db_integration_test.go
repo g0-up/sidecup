@@ -43,7 +43,7 @@ func TestMigrateRoundTrip(t *testing.T) {
 	require.NoError(t, db.Migrate(url, db.Up))
 	v, _, err = db.Version(url)
 	require.NoError(t, err)
-	assert.Equal(t, uint(13), v)
+	assert.Equal(t, uint(14), v)
 }
 
 // Chuyển món ẩn theo quán sang menu: mỗi quán vẫn hiện đúng các món như trước, tên menu không trùng.
