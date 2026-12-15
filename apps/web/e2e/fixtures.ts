@@ -1,4 +1,4 @@
-import { test as base, devices, expect, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
+import { test as base, devices, expect, type APIRequestContext, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 
 export const SELLER_PASSWORD = process.env.E2E_SELLER_PASSWORD ?? "e2e-password-not-for-production";
@@ -341,11 +341,25 @@ export async function openCartAndFillPhone(page: Page, phone = "0901234567") {
   return sheet;
 }
 
-export async function placeOrder(page: Page, table: Table): Promise<string> {
+export async function placeOrder(page: Page, table: Table, who: { name?: string; address?: string } = {}): Promise<string> {
   await page.goto(`/t/${table.token}`);
   await addToCart(page, table.tea.name);
   const sheet = await openCartAndFillPhone(page);
+  if (who.name) await sheet.getByLabel(/^Tên/).fill(who.name);
+  if (who.address) await sheet.getByLabel(/^Địa chỉ/).fill(who.address);
   await sheet.getByRole("button", { name: "Đặt nước" }).click();
   await page.waitForURL(/\/o\/[0-9a-f-]{36}$/);
   return page.url().split("/o/")[1];
+}
+
+// acceptOrder: bấm "Nhận đơn" trên thẻ rồi xác nhận số phút hẹn khách trong hộp thoại.
+// Không truyền `minutes` thì giữ số phút điền sẵn theo cài đặt chung.
+export async function acceptOrder(sellerPage: Page, card: Locator, minutes?: number) {
+  await card.getByRole("button", { name: "Nhận đơn" }).click();
+  const dialog = sellerPage.getByRole("dialog", { name: /^Nhận đơn/ });
+  const input = dialog.getByRole("spinbutton", { name: "Số phút" });
+  await expect(input).not.toHaveValue("");
+  if (minutes !== undefined) await input.fill(String(minutes));
+  await dialog.getByRole("button", { name: "Nhận đơn" }).click();
+  await expect(dialog).toBeHidden();
 }
