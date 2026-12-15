@@ -12,12 +12,10 @@ interface Props {
   order: SellerOrder;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onPaid: () => void;
-  busy: boolean;
 }
 
-// VietQR để khách quét bằng app ngân hàng; "Đã nhận tiền" chuyển đơn sang paid/transfer (P0-8).
-export function VietQrDialog({ order, open, onOpenChange, onPaid, busy }: Props) {
+// VietQR để khách quét bằng app ngân hàng (P0-8). Chỉ để xem: đóng đơn bằng nút "Đã giao" trên thẻ đơn.
+export function VietQrDialog({ order, open, onOpenChange }: Props) {
   const qr = useQuery({
     queryKey: ["seller", "vietqr", order.id, order.total],
     queryFn: () => getVietQR(order.id),
@@ -30,7 +28,7 @@ export function VietQrDialog({ order, open, onOpenChange, onPaid, busy }: Props)
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>Chuyển khoản · #{order.code}</DialogTitle>
+          <DialogTitle>Mã chuyển khoản · #{order.code}</DialogTitle>
           <DialogDescription>
             {order.payment_preference === "transfer"
               ? "Khách đã chọn chuyển khoản trước, có thể đã chuyển rồi. Kiểm tra app ngân hàng; nếu chưa thấy tiền thì đưa khách quét mã này."
@@ -68,9 +66,6 @@ export function VietQrDialog({ order, open, onOpenChange, onPaid, busy }: Props)
         <DialogFooter>
           <Button variant="outline" className="h-11" onClick={() => onOpenChange(false)}>
             Đóng
-          </Button>
-          <Button className="h-11" onClick={onPaid} disabled={busy || !qr.data}>
-            {busy ? "Đang lưu…" : "Đã nhận tiền"}
           </Button>
         </DialogFooter>
       </DialogContent>

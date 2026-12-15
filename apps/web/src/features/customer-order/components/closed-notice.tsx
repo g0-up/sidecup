@@ -1,7 +1,10 @@
 import type { PublicOrder } from "../api";
 
 const MESSAGES: Record<string, { title: string; body: string }> = {
-  rejected: { title: "Quán từ chối đơn", body: "Người bán không nhận được đơn lúc này. Bạn chưa phải trả tiền." },
+  rejected: {
+    title: "Xin lỗi quý khách, món đang tạm hết",
+    body: "Tiện xin phép liên hệ trực tiếp với quý khách trong 5 phút để đổi món",
+  },
   failed: { title: "Không giao được", body: "Người bán không tìm thấy bạn tại bàn. Bạn chưa phải trả tiền." },
 };
 

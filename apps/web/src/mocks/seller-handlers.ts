@@ -84,13 +84,25 @@ export const sellerHandlers = [
   http.post("/api/seller/orders/:id/transition", async ({ params, request }) => {
     const o = db.orders.find((x) => x.id === params.id);
     if (!o) return err(404, "ORDER_NOT_FOUND", "Không tìm thấy đơn");
-    const body = (await request.json()) as { to: string; expected_from: string; payment_method?: "cash" | "transfer" };
+    const body = (await request.json()) as { to: string; expected_from: string; eta_minutes?: number };
     if (o.status !== body.expected_from) {
       return err(409, "INVALID_TRANSITION", "Đơn đã đổi trạng thái, vui lòng xem lại", { current_status: o.status });
     }
+    if (body.eta_minutes !== undefined) {
+      if (body.to !== "accepted") {
+        return err(422, "VALIDATION", "Dữ liệu chưa hợp lệ", { fields: { eta_minutes: "Chỉ hẹn số phút khi nhận đơn" } });
+      }
+      if (!Number.isInteger(body.eta_minutes) || body.eta_minutes < 1 || body.eta_minutes > 60) {
+        return err(422, "VALIDATION", "Dữ liệu chưa hợp lệ", { fields: { eta_minutes: "Nhập số phút từ 1 tới 60" } });
+      }
+    }
     const now = new Date().toISOString();
     Object.assign(o, { status: body.to, updated_at: now });
-    if (body.to === "paid") Object.assign(o, { payment_method: body.payment_method, paid_at: now, closed_at: now });
+    // Như API: nhận đơn ghi số phút hẹn (thiếu thì lấy cài đặt chung); cách thu ghi theo lựa chọn của khách.
+    if (body.to === "accepted") Object.assign(o, { accepted_at: now, eta_minutes: body.eta_minutes ?? db.settings.eta_minutes });
+    if (body.to === "paid") {
+      Object.assign(o, { payment_method: o.payment_preference === "transfer" ? "transfer" : "cash", paid_at: now, closed_at: now });
+    }
     return HttpResponse.json({ ...o, server_time: now });
   }),
   http.get("/api/seller/orders/:id/vietqr", ({ params }) => {

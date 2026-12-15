@@ -1,3 +1,4 @@
+import { QrCode } from "lucide-react";
 import { useState } from "react";
 import type { SellerOrder } from "@/shared/api/orders";
 import {
@@ -13,35 +14,38 @@ import {
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 import { useSellerBoard } from "../board-context";
-import { actionsFor, type ActionSpec } from "../store";
+import { actionsFor, showsVietQr, type ActionSpec } from "../store";
+import { AcceptDialog } from "./accept-dialog";
 import { VietQrDialog } from "./vietqr-dialog";
 
-// OrderActions: một chạm cho mỗi bước; từ chối và không gặp khách phải xác nhận vì không quay lại được.
+// OrderActions: một chạm cho mỗi bước; nhận đơn hỏi số phút hẹn khách, từ chối và không gặp khách phải xác nhận
+// vì không quay lại được. "Xem mã QR" chỉ mở mã chuyển khoản, không đổi trạng thái đơn.
 export function OrderActions({ order }: { order: SellerOrder }) {
   const { runTransition } = useSellerBoard();
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState<ActionSpec | null>(null);
+  const [accepting, setAccepting] = useState<ActionSpec | null>(null);
   const [qrOpen, setQrOpen] = useState(false);
-  const actions = actionsFor(order.status, order.payment_preference);
+  const actions = actionsFor(order.status);
   if (actions.length === 0) return null;
 
-  async function run(a: ActionSpec) {
+  async function run(a: ActionSpec, etaMinutes?: number) {
     setBusy(true);
-    const ok = await runTransition(order, { to: a.to, payment_method: a.payment });
+    const ok = await runTransition(order, { to: a.to, eta_minutes: etaMinutes });
     setBusy(false);
     if (ok) {
       setQrOpen(false);
       setConfirming(null);
+      setAccepting(null);
     }
   }
 
   function onClick(a: ActionSpec) {
-    if (a.vietqr) setQrOpen(true);
+    if (a.eta) setAccepting(a);
     else if (a.confirm) setConfirming(a);
     else void run(a);
   }
 
-  const transfer = actions.find((a) => a.vietqr);
   return (
     <>
       <div className="flex flex-wrap gap-2">
@@ -61,6 +65,18 @@ export function OrderActions({ order }: { order: SellerOrder }) {
           </Button>
         ))}
       </div>
+      {showsVietQr(order.status) && (
+        <Button
+          variant="ghost"
+          className="h-11 w-full"
+          onClick={(e) => {
+            e.stopPropagation();
+            setQrOpen(true);
+          }}
+        >
+          <QrCode aria-hidden /> Xem mã QR
+        </Button>
+      )}
 
       <AlertDialog open={confirming !== null} onOpenChange={(o) => !o && setConfirming(null)}>
         <AlertDialogContent>
@@ -89,15 +105,15 @@ export function OrderActions({ order }: { order: SellerOrder }) {
         </AlertDialogContent>
       </AlertDialog>
 
-      {transfer && (
-        <VietQrDialog
-          order={order}
-          open={qrOpen}
-          onOpenChange={setQrOpen}
-          busy={busy}
-          onPaid={() => void run(transfer)}
-        />
-      )}
+      <AcceptDialog
+        order={order}
+        open={accepting !== null && order.status === "sent"}
+        onOpenChange={(o) => !o && setAccepting(null)}
+        busy={busy}
+        onAccept={(minutes) => accepting && void run(accepting, minutes)}
+      />
+
+      {showsVietQr(order.status) && <VietQrDialog order={order} open={qrOpen} onOpenChange={setQrOpen} />}
     </>
   );
 }

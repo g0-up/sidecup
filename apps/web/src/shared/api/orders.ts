@@ -54,11 +54,13 @@ export interface PublicOrder extends OrderBase {
   transfer_available: boolean;
 }
 
-// SellerOrder thêm SĐT và hoa hồng; chỉ có sau khi người bán đăng nhập.
+// SellerOrder thêm SĐT, tên, địa chỉ của khách và hoa hồng; chỉ có sau khi người bán đăng nhập.
 export interface SellerOrder extends OrderBase {
   partner_id: string;
   qr_token: string;
   customer_phone: string | null;
+  customer_name: string | null;
+  customer_address: string | null;
   commission_rate: number | null;
   commission_amount: number | null;
 }

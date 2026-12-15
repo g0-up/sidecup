@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SellerOrder } from "@/shared/api/orders";
 import { serverClock } from "@/shared/lib/time";
-import { actionsFor, boardReducer, closedSince, initialBoard, isLate, openColumns, startOfDayVN, type BoardState } from "./store";
+import { actionsFor, showsVietQr, boardReducer, closedSince, initialBoard, isLate, openColumns, startOfDayVN, type BoardState } from "./store";
 
 function order(id: string, status: SellerOrder["status"], updated = "2026-10-01T05:00:00Z", extra: Partial<SellerOrder> = {}): SellerOrder {
   return {
@@ -29,6 +29,8 @@ function order(id: string, status: SellerOrder["status"], updated = "2026-10-01T
     qr_token: "T",
     menu_path: "/t/T",
     customer_phone: "0901234567",
+    customer_name: null,
+    customer_address: null,
     commission_rate: null,
     commission_amount: null,
     ...extra,
@@ -137,22 +139,24 @@ describe("actionsFor", () => {
   it("map trạng thái → nút đúng P0-6", () => {
     expect(actionsFor("sent").map((a) => a.label)).toEqual(["Nhận đơn", "Từ chối"]);
     expect(actionsFor("accepted").map((a) => a.label)).toEqual(["Mang ra bàn"]);
-    expect(actionsFor("delivering").map((a) => a.label)).toEqual(["Thu tiền mặt", "Chuyển khoản", "Không gặp khách"]);
-    expect(actionsFor("paid")).toEqual([]);
-    expect(actionsFor("sent")[1].confirm).toBeTruthy();
-    expect(actionsFor("delivering")[2].confirm).toBeTruthy();
-  });
-
-  it("khách chọn chuyển khoản: chuyển khoản là nút chính khi mang ra, các bước khác giữ nguyên", () => {
-    const delivering = actionsFor("delivering", "transfer");
-    expect(delivering.map((a) => [a.label, a.variant])).toEqual([
-      ["Chuyển khoản", "default"],
-      ["Thu tiền mặt", "outline"],
+    expect(actionsFor("delivering").map((a) => [a.label, a.variant])).toEqual([
+      ["Đã giao", "default"],
       ["Không gặp khách", "outline"],
     ]);
-    expect(delivering[0].vietqr).toBe(true);
-    expect(actionsFor("delivering", "cod")).toEqual(actionsFor("delivering"));
-    expect(actionsFor("sent", "transfer")).toEqual(actionsFor("sent"));
-    expect(actionsFor("accepted", "transfer")).toEqual(actionsFor("accepted"));
+    expect(actionsFor("paid")).toEqual([]);
+    expect(actionsFor("sent")[1].confirm).toBeTruthy();
+    expect(actionsFor("delivering")[1].confirm).toBeTruthy();
+  });
+
+  it("chỉ nhận đơn mới hỏi số phút; Đã giao chuyển thẳng sang đã thanh toán", () => {
+    expect(actionsFor("sent")[0]).toMatchObject({ to: "accepted", eta: true });
+    expect(actionsFor("delivering")[0]).toEqual({ to: "paid", label: "Đã giao", variant: "default" });
+  });
+
+  it("mã VietQR chỉ xem được khi đang mang ra", () => {
+    expect(showsVietQr("delivering")).toBe(true);
+    expect(showsVietQr("sent")).toBe(false);
+    expect(showsVietQr("accepted")).toBe(false);
+    expect(showsVietQr("paid")).toBe(false);
   });
 });

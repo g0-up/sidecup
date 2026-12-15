@@ -1,4 +1,4 @@
-import { Landmark, Phone } from "lucide-react";
+import { Landmark, MapPin, Phone, User } from "lucide-react";
 import { Link } from "react-router";
 import { itemOptions, type SellerOrder } from "@/shared/api/orders";
 import { useNow } from "@/shared/hooks/use-now";
@@ -74,6 +74,28 @@ export function OrderCard({ order, clock, unseen, onSeen, linkToDetail = true }:
         ))}
       </ul>
       {order.note && <p className="rounded-md bg-secondary px-3 py-2 text-sm">Ghi chú: {order.note}</p>}
+      {(order.customer_name || order.customer_address) && (
+        <dl className="space-y-1 text-sm">
+          {order.customer_name && (
+            <div className="flex items-start gap-1.5">
+              <dt>
+                <User className="mt-0.5 size-4 text-muted-foreground" aria-hidden />
+                <span className="sr-only">Tên khách</span>
+              </dt>
+              <dd className="min-w-0 font-medium break-words">{order.customer_name}</dd>
+            </div>
+          )}
+          {order.customer_address && (
+            <div className="flex items-start gap-1.5">
+              <dt>
+                <MapPin className="mt-0.5 size-4 text-muted-foreground" aria-hidden />
+                <span className="sr-only">Địa chỉ</span>
+              </dt>
+              <dd className="min-w-0 break-words">{order.customer_address}</dd>
+            </div>
+          )}
+        </dl>
+      )}
 
       <div className="flex items-center justify-between">
         <span className="flex items-center gap-2">
@@ -129,7 +151,7 @@ function PaymentChoice({ order }: { order: SellerOrder }) {
       </p>
       <p className="text-muted-foreground">
         Đối chiếu {formatVND(order.total)} nội dung <span className="font-mono text-foreground">{order.code}</span> trong app
-        ngân hàng trước khi bấm đã nhận tiền
+        ngân hàng trước khi bấm Đã giao
       </p>
     </div>
   );

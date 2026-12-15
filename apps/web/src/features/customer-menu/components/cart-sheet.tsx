@@ -33,6 +33,8 @@ import { OptionChoice } from "@/shared/ui/option-choice";
 import { QtyStepper } from "./qty-stepper";
 
 export const NOTE_MAX = 200;
+export const NAME_MAX = 60;
+export const ADDRESS_MAX = 200;
 
 interface Props {
   open: boolean;
@@ -44,6 +46,11 @@ interface Props {
   orderingMessage: string | null;
   note: string;
   onNote: (v: string) => void;
+  // Tên và địa chỉ không bắt buộc; chỉ người bán thấy.
+  name: string;
+  onName: (v: string) => void;
+  address: string;
+  onAddress: (v: string) => void;
   phone: string;
   onPhone: (v: string) => void;
   submit: SubmitState;
@@ -235,6 +242,48 @@ export function CartSheet(p: Props) {
           <p className="text-right text-xs text-muted-foreground">
             {p.note.length}/{NOTE_MAX}
           </p>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="customer-name">
+            Tên <span className="font-normal text-muted-foreground">(không bắt buộc)</span>
+          </Label>
+          <Input
+            id="customer-name"
+            autoComplete="name"
+            placeholder="Ví dụ: Chị Lan"
+            value={p.name}
+            maxLength={NAME_MAX}
+            className="h-11"
+            aria-invalid={!!serverFields.name}
+            aria-describedby={serverFields.name ? "customer-name-error" : undefined}
+            onChange={(e) => p.onName(e.target.value)}
+          />
+          {serverFields.name && (
+            <p id="customer-name-error" className="text-sm text-destructive">
+              {serverFields.name}
+            </p>
+          )}
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="customer-address">
+            Địa chỉ <span className="font-normal text-muted-foreground">(không bắt buộc)</span>
+          </Label>
+          <Input
+            id="customer-address"
+            autoComplete="street-address"
+            placeholder="Toà 21 Bv 108, Số 11 Hàn Thuyên..."
+            value={p.address}
+            maxLength={ADDRESS_MAX}
+            className="h-11"
+            aria-invalid={!!serverFields.address}
+            aria-describedby={serverFields.address ? "customer-address-error" : undefined}
+            onChange={(e) => p.onAddress(e.target.value)}
+          />
+          {serverFields.address && (
+            <p id="customer-address-error" className="text-sm text-destructive">
+              {serverFields.address}
+            </p>
+          )}
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="phone">Số điện thoại</Label>

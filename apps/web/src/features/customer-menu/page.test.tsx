@@ -68,6 +68,47 @@ describe("trang menu khách", () => {
     expect(screen.getByRole("searchbox", { name: "Tìm món" })).toHaveAttribute("placeholder", "Tìm món…");
   });
 
+  it("giỏ có ô Tên rồi Địa chỉ rồi Số điện thoại; tên và địa chỉ không bắt buộc, gửi kèm đơn và nhớ cho lần sau", async () => {
+    const user = userEvent.setup();
+    const bodies = recordOrders() as unknown as Record<string, unknown>[];
+    const { router } = renderMenu();
+    await addOne(user, "Cà phê sữa");
+    await user.click(screen.getByRole("button", { name: /Xem giỏ · 1 món/ }));
+    const sheet = await screen.findByRole("dialog");
+    const name = within(sheet).getByLabelText(/^Tên/);
+    const address = within(sheet).getByLabelText(/^Địa chỉ/);
+    const phone = within(sheet).getByLabelText("Số điện thoại");
+    expect(name).not.toBeRequired();
+    expect(address).not.toBeRequired();
+    expect(address).toHaveAttribute("placeholder", "Toà 21 Bv 108, Số 11 Hàn Thuyên...");
+    expect(name.compareDocumentPosition(address) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(address.compareDocumentPosition(phone) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Bỏ trống cả hai vẫn đặt được.
+    expect(within(sheet).getByRole("button", { name: "Đặt nước" })).toBeEnabled();
+
+    await user.type(name, "  Chị Lan ");
+    await user.type(address, "Toà 21 Bv 108");
+    await user.click(within(sheet).getByRole("button", { name: "Đặt nước" }));
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/o\//));
+    expect(bodies[0]).toMatchObject({ name: "Chị Lan", address: "Toà 21 Bv 108", phone: SAVED_PHONE });
+    expect(db.orders[0]).toMatchObject({ customer_name: "Chị Lan", customer_address: "Toà 21 Bv 108" });
+    expect(localStorage.getItem("sc_name")).toBe("Chị Lan");
+    expect(localStorage.getItem("sc_address")).toBe("Toà 21 Bv 108");
+  });
+
+  it("bỏ trống tên và địa chỉ: đơn không gửi hai trường này", async () => {
+    const user = userEvent.setup();
+    const bodies = recordOrders() as unknown as Record<string, unknown>[];
+    const { router } = renderMenu();
+    await addOne(user, "Cà phê sữa");
+    await user.click(screen.getByRole("button", { name: /Xem giỏ · 1 món/ }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Đặt nước" }));
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/o\//));
+    expect(bodies[0]).not.toHaveProperty("name");
+    expect(bodies[0]).not.toHaveProperty("address");
+    expect(db.orders[0]).toMatchObject({ customer_name: null, customer_address: null });
+  });
+
   it("đặt đơn: gửi Idempotency-Key, xoá giỏ, lưu SĐT và chuyển sang trang đơn", async () => {
     localStorage.removeItem("sc_phone");
     const user = userEvent.setup();
@@ -113,7 +154,7 @@ describe("trang menu khách", () => {
     const phone = within(sheet).getByLabelText("Số điện thoại");
     expect(phone).toHaveValue("");
     expect(phone).toBeRequired();
-    expect(within(sheet).queryByText(/không bắt buộc/)).not.toBeInTheDocument();
+    expect(sheet.querySelector('label[for="phone"]')).toHaveTextContent(/^Số điện thoại$/);
     expect(within(sheet).getByText("Để quán gọi khi mang nước tới và nhắn Zalo báo trạng thái đơn.")).toBeInTheDocument();
     expect(within(sheet).getByRole("button", { name: "Đặt nước" })).toBeDisabled();
     expect(within(sheet).getByText("Nhập số điện thoại để đặt")).toBeInTheDocument();
