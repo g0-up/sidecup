@@ -115,7 +115,7 @@ node scripts/capture-seller-audit.mjs http://localhost:5173 ../../plans/reports/
 Script không chụp được tất cả. Xem ảnh bằng mắt ở 320 px và 768 px (nút bị cắt, nhãn đè nhau, nút đỏ đặc ngoài bước xác nhận), rồi kiểm bằng bàn phím và giảm chuyển động:
 
 - dưới `lg`: Enter trên "Mở menu" mở menu (`aria-expanded` thành `true`), Tab không thoát khỏi menu, Esc đóng và focus về "Mở menu";
-- "Từ chối" mở hộp xác nhận với focus trên "Quay lại", Tab không thoát khỏi hộp, Esc đóng và focus về "Từ chối"; đóng VietQR thì focus về "Chuyển khoản"; "Đăng xuất" hỏi lại với focus trên "Ở lại";
+- "Từ chối" mở hộp xác nhận với focus trên "Quay lại", Tab không thoát khỏi hộp, Esc đóng và focus về "Từ chối"; đóng VietQR thì focus về "Xem mã QR"; "Đăng xuất" hỏi lại với focus trên "Ở lại";
 - `reducedMotion: "reduce"`: `animation-name` của nút "Chạm để bật lại âm" là `none`.
 
 Tắt dev server khi xong. Script chạy dữ liệu giả nên MSW ghi `public/mockServiceWorker.js`; tệp này không được commit.

@@ -34,6 +34,7 @@ Hợp đồng HTTP và WebSocket của `apps/api`. Nguồn chân lý là code (`
 | `INVALID_TRANSITION` | 409 | Chuyển trạng thái không hợp lệ hoặc thua cuộc đua; `details.current_status` |
 | `BANK_NOT_CONFIGURED` | 409 | VietQR, hoặc khách chọn chuyển khoản, khi chưa cài tài khoản ngân hàng |
 | `PAYMENT_ALREADY_CHOSEN` | 409 | Đơn đã có cách trả; `details.payment_preference` là lựa chọn đã lưu |
+| `ORDER_NOT_ACCEPTED` | 409 | Khách chọn cách trả khi quán chưa nhận đơn |
 | `VIETQR_NOT_READY` | 409 | Mã chuyển khoản cho khách khi đơn chưa chọn chuyển khoản hoặc không ở `accepted`/`delivering`; `details.current_status` |
 | `VALIDATION` | 422 | |
 | `FILE_TOO_LARGE` | 413 | Ảnh tải lên quá 5 MB |
@@ -80,6 +81,7 @@ Header `Idempotency-Key: <uuid>`. Rate limit 10/phút theo `client_id` và 30/ph
 
 ```json
 { "items": [{ "product_id": "…", "temperature": "cold", "qty": 2, "sweet": "less", "ice": "none" }], "note": "ít đá", "phone": "0901234567",
+  "name": "Chị Lan", "address": "Toà 21 Bv 108, Số 11 Hàn Thuyên",
   "campaign_id": "…", "expected_total": 45000 }
 ```
 
@@ -87,6 +89,7 @@ Header `Idempotency-Key: <uuid>`. Rate limit 10/phút theo `client_id` và 30/ph
 - `qty ≥ 1`; tổng `qty` mọi dòng (cả đồ ăn lẫn đồ uống) tối đa 50 món mỗi đơn, vượt → `422` ở `fields.items` "Tối đa 50 món mỗi đơn"; 1..30 dòng; `note` ≤ 200 ký tự.
 - `sweet ∈ {less, medium, sweet}` chỉ gửi khi món có độ ngọt; `ice ∈ {none, less, normal}` chỉ gửi khi loại đó có đá (`has_ice`). Vắng thì mặc định `medium`/`normal`.
 - `phone` bắt buộc: vắng, rỗng hoặc chỉ có khoảng trắng → `422 VALIDATION` ở `fields.phone`, không tạo đơn. Giá trị phải là 10 số bắt đầu bằng 0 sau khi bỏ khoảng trắng/dấu chấm/gạch; `+84` được đổi thành `0`. Đơn cũ vẫn có thể có `customer_phone = null` vì SĐT bị xoá sau 90 ngày; đơn như vậy không nhận tin trạng thái.
+- `name` (≤ 60 ký tự) và `address` (≤ 200 ký tự) không bắt buộc; vắng, rỗng hoặc chỉ có khoảng trắng thì lưu `null`, quá dài → `422` ở `fields.name` / `fields.address`. Hai trường này chỉ có trong view người bán (`customer_name`, `customer_address`), không có trong view công khai, tin Zalo, báo cáo hay bản export, và bị xoá cùng SĐT sau 90 ngày.
 - `campaign_id` không bắt buộc: ưu đãi khách chọn. Có thì bắt buộc `expected_total` (tổng sau giảm khách đã thấy trên giỏ), thiếu → `422` ở `fields.expected_total`. Server khoá ưu đãi, tính lại trong cùng transaction tạo đơn và trả `409 CAMPAIGN_UNAVAILABLE` khi ưu đãi tắt/hết hạn/ngoài khung giờ/không gán cho quán (`inactive`), giỏ chưa đủ điều kiện (`not_eligible`), hết lượt trong ngày hoặc tổng (`limit_reached`), hoặc tổng tính lại khác `expected_total` (`total_changed`). Web bỏ chọn ưu đãi, hiện `hint` và giữ `Idempotency-Key` để khách gửi lại.
 - Server tự tra giá theo loại (giá menu của loại, không thì giá Bảng giá) và gộp dòng. `201` đơn mới; `200` khi key đã dùng (trả lại đơn cũ, bỏ qua body).
 - Response: view công khai của đơn (xem dưới) + `server_time`.
@@ -124,20 +127,21 @@ View công khai (không có SĐT, không có `client_id`):
 - `items[].temperature` và `items[].volume_ml` chụp từ loại lúc đặt (đổi món sau không ảnh hưởng đơn cũ). Đơn đặt trước khi món có loại có thể thiếu hai trường đó; `volume_ml` vắng khi loại không có dung tích. Dòng đồ ăn không có cả `temperature` lẫn `volume_ml`.
 - `subtotal` là tổng trước giảm, `total` là số khách trả (`subtotal − discount_total`). Đơn dùng ưu đãi có `campaign_name` (tên chụp lúc đặt) và `items[].discount` ở dòng được giảm (vắng khi 0); `line_total` vẫn là giá trước giảm. Đơn cũ trước khi có ưu đãi: `subtotal = total`, `discount_total = 0`.
 - `menu_path`: đường tương đối về menu của bàn (`/t/` + token đã mã hoá URL) cho nút "Gọi thêm nước"; origin web tự ghép nên chạy được khi web và API khác host. Luôn có, kể cả khi mã đã thu hồi (trang menu khi đó chuyển sang `/revoked`).
-- `eta_minutes`: cài đặt thời gian pha hiện tại của người bán, đọc lúc trả hoặc phát tin.
-- `payment_preference ∈ {cod, transfer}`: cách trả khách chọn trên trang đơn, `null` khi chưa chọn. Đây chỉ là ý định của khách; `payment_method` vẫn là cách người bán đã thu khi đơn `paid`.
-- `transfer_available`: người bán đã cài tài khoản ngân hàng, nên trang đơn cho khách chọn chuyển khoản.
+- `eta_minutes`: số phút người bán hẹn khi nhận đơn. Trang đơn đếm lùi theo `accepted_at + eta_minutes` so với `server_time` ("còn khoảng N phút"), không cần tin mới từ server. Đơn chưa được nhận, hoặc nhận trước khi có trường này, trả cài đặt thời gian pha hiện tại của người bán.
+- `payment_preference ∈ {cod, transfer}`: cách trả khách chọn trên trang đơn, `null` khi chưa chọn. Khi người bán bấm "Đã giao", server ghi `payment_method` theo lựa chọn này (`transfer` → `transfer`, `cod` hoặc chưa chọn → `cash`).
+- `transfer_available`: người bán đã cài tài khoản ngân hàng, nên trang đơn cho khách chọn chuyển khoản sau khi quán nhận đơn.
 - `notify_zalo`: `true` chỉ khi đơn có SĐT **và** Zalo đang liên kết, phiên chưa hết hạn. Chỉ lộ cờ này, không bao giờ lộ SĐT; SĐT bị xoá khi purge người nhận nên đơn cũ thành `false`.
 
 ### `POST /api/orders/{id}/payment-preference`
 
-Body `{preference}` với `preference ∈ {cod, transfer}`. Trả view công khai như trên (`Cache-Control: no-store`) và phát `order.updated` cho người bán lẫn trang đơn. Mỗi đơn chọn một lần, không đổi được, và không ghi `order_events`.
+Body `{preference}` với `preference ∈ {cod, transfer}`. Trả view công khai như trên (`Cache-Control: no-store`) và phát `order.updated` cho người bán lẫn trang đơn. Chỉ chọn được sau khi quán nhận đơn (`accepted`/`delivering`), để khách chọn chuyển khoản là thấy mã ngay. Mỗi đơn chọn một lần, không đổi được, và không ghi `order_events`.
 
 - `403 NOT_OWNER`: `X-Client-Id` không phải máy đặt.
 - `422 VALIDATION`: thiếu `preference` hoặc giá trị lạ (`details.fields.preference`).
 - `409 BANK_NOT_CONFIGURED`: chọn `transfer` khi người bán chưa cài ngân hàng; `cod` vẫn được.
 - `409 PAYMENT_ALREADY_CHOSEN`: đơn đã có lựa chọn.
-- `409 INVALID_TRANSITION`: đơn không còn mở (`sent`/`accepted`/`delivering`); `details.current_status`.
+- `409 ORDER_NOT_ACCEPTED`: đơn còn `sent`, quán chưa nhận.
+- `409 INVALID_TRANSITION`: đơn đã đóng; `details.current_status`.
 
 ### `GET /api/orders/{id}/vietqr`
 
@@ -156,8 +160,8 @@ Cookie HttpOnly, SameSite=Lax, Secure khi `PUBLIC_BASE_URL` là https, hạn 30 
 | GET | `/api/seller/me` | `{authenticated, expires_at}` |
 | GET | `/api/seller/orders?scope=open\|closed&updated_after=<rfc3339>` | `{orders, server_time}`. `open`: sent/accepted/delivering, cũ trước. `closed`: đóng từ đầu ngày. Không có `scope` + `updated_after`: mọi đơn đổi sau mốc, mới nhất trước. Tối đa 300 đơn. Mã hoá URL tham số thời gian (`+07:00`). |
 | GET | `/api/seller/orders?from=YYYY-MM-DD&to=YYYY-MM-DD&status=&partner_id=&cursor=` | Tab "Tất cả đơn": `{orders, next_cursor, server_time}`. Đơn đặt (`created_at`) trong `from`–`to` theo `APP_TZ`, tính cả hai đầu, tối đa 366 ngày; mọi trạng thái, mới nhất trước, 100 đơn một trang. `status` (một trạng thái) và `partner_id` không bắt buộc. Trang sau: gửi lại đúng bộ lọc kèm `cursor` = `next_cursor`; trang cuối `next_cursor` là `null`. Không dùng cùng `scope`/`updated_after`. Lỗi `422 VALIDATION` với `details.fields` ở `from`, `to`, `status`, `partner_id`, `cursor` hoặc `scope`. |
-| GET | `/api/seller/orders/{id}` | View người bán: view công khai trừ `eta_minutes, notify_zalo, transfer_available` (vẫn có `payment_preference`), thêm `partner_id, qr_token, customer_phone, commission_rate, commission_amount` |
-| POST | `/api/seller/orders/{id}/transition` | `{to, expected_from, payment_method?, reason?}`; `payment_method ∈ {cash, transfer}` bắt buộc khi `to=paid`, cấm khi khác |
+| GET | `/api/seller/orders/{id}` | View người bán: view công khai trừ `eta_minutes, notify_zalo, transfer_available` (vẫn có `payment_preference`), thêm `partner_id, qr_token, customer_phone, customer_name, customer_address, commission_rate, commission_amount` (tên và địa chỉ là `null` khi khách bỏ trống) |
+| POST | `/api/seller/orders/{id}/transition` | `{to, expected_from, eta_minutes?, reason?}`. `eta_minutes` (1..60) chỉ gửi khi `to=accepted`: số phút hẹn khách, vắng thì lấy cài đặt thời gian pha; gửi ở bước khác → `422` ở `fields.eta_minutes`. `to=paid` không cần gì thêm: server ghi `payment_method` theo lựa chọn của khách (`payment_preference = transfer` → `transfer`, còn lại → `cash`); `payment_method` do client cũ gửi lên được nhận nhưng bỏ qua |
 | GET | `/api/seller/orders/{id}/vietqr` | `{payload, amount, purpose, bank_bin, bank_account, bank_account_name}` |
 | GET / PUT | `/api/seller/settings` | `{accepting_orders, eta_minutes, bank_bin, bank_account, bank_account_name, updated_at}`. PUT cập nhật từng phần; chuỗi rỗng xoá thông tin ngân hàng |
 | GET / POST | `/api/seller/products` | `{products:[…]}` theo `sort` rồi tên / tạo (201). Body `{name, kind?, image_url? (chỉ https://), has_sweet, sort, menu_ids?, category_ids?}`: `kind ∈ {drink, food}`, POST thiếu thì là `drink`; đồ ăn luôn lưu `has_sweet=false`. View `{id, name, kind, image_url, has_sweet, sort, menu_ids, category_ids, variants:[{temperature, volume_ml, price, available, has_ice}]}` (món mới chưa có loại nào, khách chưa thấy). Danh mục lạ → `422` ở `fields.category_ids`, menu lạ ở `fields.menu_ids`. Món mới không có `menu_ids` thì chưa vào menu nào; bảng giá gửi mọi menu. Form người bán đặt `image_url` bằng URL nhận từ route tải ảnh bên dưới |
@@ -206,7 +210,7 @@ Máy trạng thái (`to` hợp lệ theo `expected_from`):
 | `sent` | `accepted`, `rejected` | người bán |
 | `sent` | `cancelled` | khách, hoặc hệ thống sau 5 phút |
 | `accepted` | `delivering` | người bán |
-| `delivering` | `paid` (kèm `payment_method`), `failed` | người bán |
+| `delivering` | `paid` (`payment_method` suy ra từ `payment_preference`), `failed` | người bán |
 
 `paid` không có chuyển đi nào. Khi `paid`, `commission_rate` được chép từ quán và `commission_amount = ROUND(total × rate)` (`total` đã trừ ưu đãi) được ghi cứng; báo cáo chỉ cộng các cột này. Cùng lúc đó, nếu quán có sale **đang hoạt động**, đơn chép thêm `sale_id`, `sale_commission_rate` (tỷ lệ của sale tại quán) và `sale_commission_amount = ROUND(total × sale_commission_rate)`, cộng thêm chứ không trừ vào hoa hồng quán; sale đã tắt hoặc quán không có sale thì ba cột này null. Đổi sale hay tỷ lệ sau đó không sửa đơn đã thu tiền.
 
