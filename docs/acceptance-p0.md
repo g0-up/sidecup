@@ -21,7 +21,7 @@ Kết quả ngày 01/10/2026: Go 15 package xanh (`-race -tags integration`, Pos
 
 | Tiêu chí | Bằng chứng |
 |----------|-----------|
-| Tên bàn, tên quán, thời gian giao, "Trả tiền khi nhận…" | Tự động: `web/customer-menu/page.test.tsx`, `e2e/happy-path.spec.ts` |
+| Tên bàn, tên quán, dòng "Chế biến khi bạn gọi - Phục vụ ngay khi món vừa xong" (thay cho thời gian giao dự kiến), "Trả tiền khi nhận…" | Tự động: `web/customer-menu/page.test.tsx`, `e2e/happy-path.spec.ts` |
 | Chỉ món trong menu của quán (và có ít nhất một loại) xuất hiện, mỗi loại với giá riêng của menu đó nếu có | Tự động: `app/TestMenuShowsOnlyPartnerMenuAndRecordsPageViews`, `app/TestCustomerPaysMenuPrice`, `app/TestPartnerMenuSwitchAndMenuSavePushToCustomer`, `e2e/menus.spec.ts`, `e2e/variants.spec.ts`, `app/TestSettingsUpdatePublishesToSellerAndMenu` |
 | Loại hết vẫn hiện trên thẻ món: gạch chữ, ghi "Hết", không có nút thêm; loại còn lại của món vẫn chọn được | Tự động: `web/customer-menu/page.test.tsx`, `app/TestMenuShowsOnlyPartnerMenuAndRecordsPageViews` |
 | Ngoài giờ bán / tạm ngưng: xem được menu, nút đặt khoá kèm lý do | Tự động: `e2e/paused.spec.ts`, `web/ordering-banner.test.tsx`, `menu/TestOrderingGate` (nhiều khung, qua nửa đêm, APP_TZ), `app/TestCreateOrderRejections` |
