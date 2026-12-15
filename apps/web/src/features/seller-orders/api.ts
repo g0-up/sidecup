@@ -37,7 +37,8 @@ export function getOrder(id: string) {
 export interface TransitionBody {
   to: OrderStatus;
   expected_from: OrderStatus;
-  payment_method?: "cash" | "transfer";
+  // Chỉ gửi khi nhận đơn: số phút hẹn khách, 1 tới 60.
+  eta_minutes?: number;
   reason?: string;
 }
 

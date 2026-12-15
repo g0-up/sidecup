@@ -1,6 +1,6 @@
 import { expect, placeOrder, test } from "./fixtures";
 
-test("người bán từ chối (xác nhận hai bước) → khách thấy quán từ chối", async ({ customerPage, sellerPage, table }) => {
+test("người bán từ chối (xác nhận hai bước) → khách thấy lời xin lỗi món tạm hết", async ({ customerPage, sellerPage, table }) => {
   await sellerPage.goto("/seller");
   await placeOrder(customerPage, table);
 
@@ -11,5 +11,6 @@ test("người bán từ chối (xác nhận hai bước) → khách thấy quá
   await confirm.getByRole("button", { name: "Xác nhận" }).click();
 
   await expect(card).toBeHidden();
-  await expect(customerPage.getByText("Quán từ chối đơn")).toBeVisible();
+  await expect(customerPage.getByText("Xin lỗi quý khách, món đang tạm hết")).toBeVisible();
+  await expect(customerPage.getByText("Tiện xin phép liên hệ trực tiếp với quý khách trong 5 phút để đổi món")).toBeVisible();
 });

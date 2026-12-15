@@ -1,4 +1,4 @@
-import { Banknote, Check, Clock, Landmark } from "lucide-react";
+import { Banknote, Check, Landmark } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { isApiError } from "@/shared/api/errors";
 import type { PaymentPreference } from "@/shared/api/orders";
@@ -29,7 +29,7 @@ const CHOICES: { value: PaymentPreference; title: string; body: string; icon: Re
   },
 ];
 
-// PaymentSection: khách chọn cách trả một lần trên trang đơn, rồi thấy mã chuyển khoản khi quán đã nhận đơn.
+// PaymentSection: sau khi quán nhận đơn, khách chọn cách trả một lần; chọn chuyển khoản thì thấy mã ngay.
 export function PaymentSection({ order, onChange, onConflict }: Props) {
   switch (paymentView(order)) {
     case "paid":
@@ -46,6 +46,7 @@ export function PaymentSection({ order, onChange, onConflict }: Props) {
         </p>
       );
     case "none":
+    case "pending":
       return null;
     case "cod-only":
       return <p className="text-center text-sm text-muted-foreground">Trả tiền khi nhận nước: tiền mặt hoặc chuyển khoản</p>;
@@ -53,13 +54,6 @@ export function PaymentSection({ order, onChange, onConflict }: Props) {
       return <PaymentChoice order={order} onChange={onChange} onConflict={onConflict} />;
     case "cod":
       return <p className="text-center text-sm text-muted-foreground">Bạn trả khi nhận nước: tiền mặt hoặc chuyển khoản</p>;
-    case "transfer-wait":
-      return (
-        <p role="status" className="flex items-start gap-2 rounded-lg border bg-muted/50 p-3 text-sm">
-          <Clock aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-          Mã chuyển khoản sẽ hiện ngay khi quán nhận đơn, để bạn không chuyển tiền cho đơn bị từ chối.
-        </p>
-      );
     case "transfer":
       return <TransferDetails order={order} />;
   }

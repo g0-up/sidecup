@@ -12,7 +12,7 @@ export const CUSTOMER_STATUS_LABEL: Record<OrderStatus, string> = {
   accepted: "Quán đã nhận, đang pha",
   delivering: "Đang mang ra",
   paid: "Đã nhận nước",
-  rejected: "Quán từ chối",
+  rejected: "Món đang tạm hết",
   cancelled: "Đã huỷ",
   failed: "Không giao được",
 };

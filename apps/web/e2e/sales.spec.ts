@@ -40,7 +40,7 @@ test("sale: gán quán, chốt hoa hồng khi thu tiền, báo cáo và điều 
   const id = await placeOrder(customerPage, table);
   await seller.transition(id, "sent", "accepted");
   await seller.transition(id, "accepted", "delivering");
-  await seller.transition(id, "delivering", "paid", { payment_method: "cash" });
+  await seller.transition(id, "delivering", "paid");
 
   // 5. Báo cáo theo sale: 1 đơn, 5% của 15.000đ = 750đ, mở ra thấy quán ở 5%.
   await page.goto("/seller/reports");
@@ -92,7 +92,7 @@ test("sale đã tắt lúc thu tiền thì đơn không tính hoa hồng sale", 
   await seller.transition(id, "sent", "accepted");
   await seller.transition(id, "accepted", "delivering");
   await seller.setSaleActive(sale.id, false);
-  await seller.transition(id, "delivering", "paid", { payment_method: "cash" });
+  await seller.transition(id, "delivering", "paid");
 
   // Sale đã tắt, không có đơn nào chốt cho sale: lọc đúng sale vẫn trả về dòng 0đ.
   const report = await seller.saleCommission(sale.id);

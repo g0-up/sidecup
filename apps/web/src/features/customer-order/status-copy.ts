@@ -1,11 +1,10 @@
 import { CUSTOMER_STATUS_LABEL, type OrderStatus } from "@/shared/lib/order-status";
-import { formatTime } from "@/shared/lib/time";
 import type { PublicOrder } from "./api";
 
 type CopyInput = Pick<PublicOrder, "status" | "accepted_at" | "eta_minutes">;
 
-// statusHeadline: câu lớn đầu trang đơn. Giờ dự kiến = lúc quán nhận + ETA, theo giờ Sài Gòn;
-// quá giờ đó (so với giờ server ước lượng) thì không hứa một giờ đã qua.
+// statusHeadline: câu lớn đầu trang đơn. Số phút còn lại = lúc quán nhận + số phút người bán hẹn − giờ server
+// ước lượng, làm tròn lên; trang đơn vẽ lại mỗi giây nên con số tự giảm từng phút. Hết giờ hẹn thì không đếm âm.
 // Đơn đã đóng dùng nhãn trạng thái ngắn; lời giải thích nằm trong ClosedNotice.
 export function statusHeadline(order: CopyInput, serverNowMs: number): string {
   switch (order.status as OrderStatus) {
@@ -15,7 +14,7 @@ export function statusHeadline(order: CopyInput, serverNowMs: number): string {
       if (!order.accepted_at) return "Quán đang pha nước cho bạn";
       const dueMs = Date.parse(order.accepted_at) + order.eta_minutes * 60_000;
       if (dueMs <= serverNowMs) return "Quán đang pha, sắp xong";
-      return `Quán đang pha, nước tới khoảng ${formatTime(new Date(dueMs).toISOString())}`;
+      return `Quán đang pha, còn khoảng ${Math.ceil((dueMs - serverNowMs) / 60_000)} phút`;
     }
     case "delivering":
       return "Nước đang được mang ra bàn";

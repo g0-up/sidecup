@@ -85,6 +85,9 @@ export interface CreateOrderBody {
   note?: string;
   // Bắt buộc: quán gọi khách khi giao và gửi tin trạng thái đơn qua Zalo.
   phone: string;
+  // Không bắt buộc; chỉ người bán thấy.
+  name?: string;
+  address?: string;
   // Đi cùng nhau: server tính lại, lệch expected_total thì trả 409 CAMPAIGN_UNAVAILABLE.
   campaign_id?: string;
   expected_total?: number;

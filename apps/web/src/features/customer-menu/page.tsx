@@ -54,6 +54,10 @@ function MenuPage({ token }: { token: string }) {
   const [note, setNote] = useState("");
   const [savedPhone, savePhone] = useLocalStorage("sc_phone");
   const [phone, setPhone] = useState(savedPhone);
+  const [savedName, saveName] = useLocalStorage("sc_name");
+  const [name, setName] = useState(savedName);
+  const [savedAddress, saveAddress] = useLocalStorage("sc_address");
+  const [address, setAddress] = useState(savedAddress);
   const [submit, dispatchSubmit] = useReducer(submitReducer, { status: "idle" });
   const inflight = useRef(false);
   // Lời báo "Đã thêm…" cho trình đọc màn hình; kèm tổng số món nên lần thêm nào chữ cũng đổi và được đọc lại,
@@ -122,11 +126,15 @@ function MenuPage({ token }: { token: string }) {
           note: note.trim() || undefined,
           ...(co.kind === "campaign" ? { campaign_id: co.campaign_id, expected_total: co.expected_total } : {}),
           phone: normalizePhone(phone),
+          name: name.trim() || undefined,
+          address: address.trim() || undefined,
         },
         key,
       );
       clearIdempotencyKey(token);
       savePhone(normalizePhone(phone));
+      saveName(name.trim());
+      saveAddress(address.trim());
       dispatch({ type: "clear" });
       dispatchSubmit({ type: "reset" });
       navigate(`/o/${res.data.id}`);
@@ -221,6 +229,10 @@ function MenuPage({ token }: { token: string }) {
         orderingMessage={blocked}
         note={note}
         onNote={setNote}
+        name={name}
+        onName={setName}
+        address={address}
+        onAddress={setAddress}
         phone={phone}
         onPhone={(v) => {
           setPhone(v);

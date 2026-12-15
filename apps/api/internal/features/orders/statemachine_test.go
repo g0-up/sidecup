@@ -50,7 +50,9 @@ func TestApplyTransitionColumns(t *testing.T) {
 		}
 		return out
 	}
-	assert.Equal(t, []string{"status", "accepted_at"}, cols(applyTransition(StatusAccepted, now, TransitionOpts{})))
+	accepted := applyTransition(StatusAccepted, now, TransitionOpts{EtaMinutes: 15})
+	assert.Equal(t, []string{"status", "accepted_at", "eta_minutes"}, cols(accepted))
+	assert.Equal(t, 15, accepted.entries[2].val)
 	assert.Equal(t, []string{"status", "delivering_at"}, cols(applyTransition(StatusDelivering, now, TransitionOpts{})))
 	assert.Equal(t, []string{"status", "closed_at", "cancel_reason"}, cols(applyTransition(StatusRejected, now, TransitionOpts{})))
 	paid := applyTransition(StatusPaid, now, TransitionOpts{PaymentMethod: PaymentCash, CommissionRate: decimal.RequireFromString("0.15"), Total: 45000})

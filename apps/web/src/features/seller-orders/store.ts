@@ -1,4 +1,4 @@
-import type { PaymentPreference, SellerOrder } from "@/shared/api/orders";
+import type { SellerOrder } from "@/shared/api/orders";
 import { isOpen, type OrderStatus } from "@/shared/lib/order-status";
 import { elapsedMs, serverClock, type ServerClock } from "@/shared/lib/time";
 import { MSG, type WsMessage } from "@/shared/realtime/messages";
@@ -102,24 +102,30 @@ export interface ActionSpec {
   variant: "default" | "outline";
   // danger: bước không quay lại được; nút đầu viền + chữ đỏ, nền đỏ chỉ ở bước xác nhận.
   danger?: boolean;
-  payment?: "cash" | "transfer";
   confirm?: string;
-  vietqr?: boolean;
+  // eta: hỏi số phút hẹn khách trước khi chuyển trạng thái.
+  eta?: boolean;
 }
 
-// Khách đã chọn chuyển khoản thì nút chuyển khoản là nút chính khi mang ra, để người bán đối chiếu tiền trước.
-export function actionsFor(status: OrderStatus, preference: PaymentPreference | null = null): ActionSpec[] {
+// Bước cuối chỉ có "Đã giao" và "Không gặp khách": cách thu tiền ghi theo lựa chọn của khách, người bán không chọn lại.
+export function actionsFor(status: OrderStatus): ActionSpec[] {
   switch (status) {
     case "sent":
       return [
-        { to: "accepted", label: "Nhận đơn", variant: "default" },
-        { to: "rejected", label: "Từ chối", variant: "outline", danger: true, confirm: "Từ chối đơn này? Khách sẽ nhận tin quán từ chối." },
+        { to: "accepted", label: "Nhận đơn", variant: "default", eta: true },
+        {
+          to: "rejected",
+          label: "Từ chối",
+          variant: "outline",
+          danger: true,
+          confirm: "Từ chối đơn này? Khách sẽ thấy lời báo món đang tạm hết và quán sẽ liên hệ trong 5 phút để đổi món.",
+        },
       ];
     case "accepted":
       return [{ to: "delivering", label: "Mang ra bàn", variant: "default" }];
     case "delivering":
       return [
-        ...payActions(preference === "transfer"),
+        { to: "paid", label: "Đã giao", variant: "default" },
         {
           to: "failed",
           label: "Không gặp khách",
@@ -133,14 +139,5 @@ export function actionsFor(status: OrderStatus, preference: PaymentPreference | 
   }
 }
 
-function payActions(transferFirst: boolean): ActionSpec[] {
-  const cash: ActionSpec = { to: "paid", label: "Thu tiền mặt", variant: transferFirst ? "outline" : "default", payment: "cash" };
-  const transfer: ActionSpec = {
-    to: "paid",
-    label: "Chuyển khoản",
-    variant: transferFirst ? "default" : "outline",
-    payment: "transfer",
-    vietqr: true,
-  };
-  return transferFirst ? [transfer, cash] : [cash, transfer];
-}
+// Mã VietQR để khách quét lúc giao; chỉ xem, không đổi trạng thái đơn.
+export const showsVietQr = (status: OrderStatus) => status === "delivering";

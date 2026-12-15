@@ -39,6 +39,8 @@ function seed(id: string, status: SellerOrder["status"], code: string): SellerOr
     qr_token: "DEVTEST001",
     menu_path: "/t/DEVTEST001",
     customer_phone: "0901234567",
+    customer_name: null,
+    customer_address: null,
     commission_rate: null,
     commission_amount: null,
   };
@@ -136,20 +138,96 @@ describe("bảng đơn người bán", () => {
     expect(screen.getByRole("button", { name: /Đã xem 1 đơn mới/ })).toBeInTheDocument();
   });
 
-  it("khách chọn cách trả qua WebSocket: thẻ đổi nhãn, chuyển khoản thành nút chính khi mang ra", async () => {
+  it("thẻ đơn hiện tên và địa chỉ khách khi có", async () => {
+    Object.assign(seed("n", "sent", "NAM111"), { customer_name: "Chị Lan", customer_address: "Toà 21 Bv 108" });
+    seed("m", "sent", "NAM222");
+    renderBoard();
+    const card = await screen.findByRole("article", { name: "Đơn NAM111" });
+    expect(within(card).getByText("Chị Lan")).toBeInTheDocument();
+    expect(within(card).getByText("Toà 21 Bv 108")).toBeInTheDocument();
+    const bare = screen.getByRole("article", { name: "Đơn NAM222" });
+    expect(within(bare).queryByText("Tên khách")).not.toBeInTheDocument();
+    expect(within(bare).queryByText("Địa chỉ")).not.toBeInTheDocument();
+  });
+
+  it("khách chọn cách trả qua WebSocket: thẻ đổi nhãn, nút bước cuối giữ nguyên", async () => {
     const o = seed("p", "delivering", "PAY111");
     renderBoard();
     const card = await screen.findByRole("article", { name: "Đơn PAY111" });
     expect(within(card).queryByText("Khách chọn chuyển khoản")).not.toBeInTheDocument();
-    expect(within(card).getAllByRole("button").map((b) => b.textContent)).toEqual(["Thu tiền mặt", "Chuyển khoản", "Không gặp khách"]);
+    const buttons = () => within(card).getAllByRole("button").map((b) => b.textContent?.trim());
+    expect(buttons()).toEqual(["Đã giao", "Không gặp khách", "Xem mã QR"]);
     await waitFor(() => expect(SilentSocket.instances.length).toBeGreaterThan(0));
     const ws = SilentSocket.instances[SilentSocket.instances.length - 1];
 
     act(() => ws.emit("order.updated", { ...o, payment_preference: "transfer", updated_at: new Date(Date.now() + 1000).toISOString() }));
     expect(await within(card).findByText("Khách chọn chuyển khoản")).toBeInTheDocument();
     expect(within(card).getByText(/Đối chiếu 50\.000đ nội dung/)).toHaveTextContent("PAY111");
-    expect(within(card).getAllByRole("button").map((b) => b.textContent)).toEqual(["Chuyển khoản", "Thu tiền mặt", "Không gặp khách"]);
-    expect(within(card).getByRole("button", { name: "Chuyển khoản" })).toHaveAttribute("data-variant", "default");
+    expect(buttons()).toEqual(["Đã giao", "Không gặp khách", "Xem mã QR"]);
+    expect(within(card).getByRole("button", { name: "Đã giao" })).toHaveAttribute("data-variant", "default");
+  });
+
+  it("Đã giao: đóng đơn, cách thu ghi theo lựa chọn của khách", async () => {
+    const user = userEvent.setup();
+    seed("g1", "delivering", "GIA111").payment_preference = "transfer";
+    seed("g2", "delivering", "GIA222");
+    renderBoard();
+    await user.click(within(await screen.findByRole("article", { name: "Đơn GIA111" })).getByRole("button", { name: "Đã giao" }));
+    await waitFor(() => expect(db.orders.find((x) => x.id === "g1")).toMatchObject({ status: "paid", payment_method: "transfer" }));
+    await user.click(within(screen.getByRole("article", { name: "Đơn GIA222" })).getByRole("button", { name: "Đã giao" }));
+    await waitFor(() => expect(db.orders.find((x) => x.id === "g2")).toMatchObject({ status: "paid", payment_method: "cash" }));
+  });
+
+  it("Xem mã QR chỉ mở mã chuyển khoản, không đổi trạng thái đơn", async () => {
+    const user = userEvent.setup();
+    seed("q", "delivering", "QRR111");
+    renderBoard();
+    const card = await screen.findByRole("article", { name: "Đơn QRR111" });
+    await user.click(within(card).getByRole("button", { name: "Xem mã QR" }));
+    const dialog = await screen.findByRole("dialog", { name: /Mã chuyển khoản · #QRR111/ });
+    expect(within(dialog).queryByRole("button", { name: /Đã nhận tiền/ })).not.toBeInTheDocument();
+    // Nút "Đóng" ở chân hộp thoại, đứng trước dấu X ở góc.
+    await user.click(within(dialog).getAllByRole("button", { name: "Đóng" })[0]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(db.orders.find((x) => x.id === "q")!.status).toBe("delivering");
+  });
+
+  it("nhận đơn hỏi số phút: điền sẵn theo cài đặt, gửi số phút người bán chọn", async () => {
+    const user = userEvent.setup();
+    seed("t", "sent", "ETA111");
+    renderBoard();
+    const card = await screen.findByRole("article", { name: "Đơn ETA111" });
+    await user.click(within(card).getByRole("button", { name: "Nhận đơn" }));
+    const dialog = await screen.findByRole("dialog", { name: /Nhận đơn · #ETA111/ });
+    const input = within(dialog).getByRole("spinbutton", { name: "Số phút" });
+    await waitFor(() => expect(input).toHaveValue(db.settings.eta_minutes));
+    expect(db.orders.find((x) => x.id === "t")!.status).toBe("sent");
+
+    await user.clear(input);
+    await user.type(input, "0");
+    expect(within(dialog).getByText("Nhập số phút từ 1 tới 60")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Nhận đơn" })).toBeDisabled();
+    await user.clear(input);
+    await user.type(input, "61");
+    expect(within(dialog).getByRole("button", { name: "Nhận đơn" })).toBeDisabled();
+
+    await user.click(within(dialog).getByRole("button", { name: "15 phút" }));
+    expect(input).toHaveValue(15);
+    await user.click(within(dialog).getByRole("button", { name: "Nhận đơn" }));
+    await waitFor(() => expect(db.orders.find((x) => x.id === "t")).toMatchObject({ status: "accepted", eta_minutes: 15 }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("nhận đơn rồi Quay lại: đơn vẫn chờ nhận", async () => {
+    const user = userEvent.setup();
+    seed("u", "sent", "ETA222");
+    renderBoard();
+    const card = await screen.findByRole("article", { name: "Đơn ETA222" });
+    await user.click(within(card).getByRole("button", { name: "Nhận đơn" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Quay lại" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(db.orders.find((x) => x.id === "u")!.status).toBe("sent");
   });
 
   it("nhận đơn thành công chuyển thẻ sang cột Đang pha", async () => {
@@ -158,6 +236,7 @@ describe("bảng đơn người bán", () => {
     renderBoard();
     const card = await screen.findByRole("article", { name: "Đơn DDD444" });
     await user.click(within(card).getByRole("button", { name: "Nhận đơn" }));
+    await user.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: "Nhận đơn" }));
     await waitFor(() =>
       expect(within(screen.getByRole("region", { name: "Đang pha" })).getByText("#DDD444")).toBeInTheDocument(),
     );
@@ -171,6 +250,9 @@ describe("bảng đơn người bán", () => {
     o.status = "accepted";
     o.updated_at = new Date(Date.now() + 1000).toISOString();
     await user.click(within(card).getByRole("button", { name: "Nhận đơn" }));
+    const accept = within(await screen.findByRole("dialog")).getByRole("button", { name: "Nhận đơn" });
+    await waitFor(() => expect(accept).toBeEnabled());
+    await user.click(accept);
     expect(await screen.findByText("Đơn đã đổi trạng thái")).toBeInTheDocument();
     await waitFor(() =>
       expect(within(screen.getByRole("region", { name: "Đang pha" })).getByText("#EEE555")).toBeInTheDocument(),

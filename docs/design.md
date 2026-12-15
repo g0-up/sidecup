@@ -72,7 +72,8 @@ Tiếng Việt ngắn, thân thiện, nói kết quả trước, xưng "bạn" v
 
 | Thay vì | Viết |
 |---------|------|
-| "Đã nhận" | "Quán đang pha, nước tới khoảng 10:17" |
+| "Đã nhận" | "Quán đang pha, còn khoảng 15 phút" |
+| "Quán từ chối đơn" | "Xin lỗi quý khách, món đang tạm hết" + "Tiện xin phép liên hệ trực tiếp với quý khách trong 5 phút để đổi món" |
 | "Số điện thoại (bắt buộc) để nhận thông báo…" | Nhãn "Số điện thoại", dưới ô: "Để quán gọi khi mang nước tới và nhắn Zalo báo trạng thái đơn." |
 | "Không tìm thấy" | "Quét lại mã QR trên bàn" |
 

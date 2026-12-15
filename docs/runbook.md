@@ -175,6 +175,8 @@ Lùi: dừng `api`, khôi phục bản sao lưu ở bước 1, gắn lại nhãn
 
 `000015_product_archive` chỉ thêm cột NULL `products.archived_at`, không chép hay sửa dữ liệu cũ: mọi món đang có vẫn hiện như trước. Vẫn sao lưu DB **từng khách** trước khi lên bản như mọi migration. Kiểm tra: `schema_migrations` ra `15|f`; `SELECT count(*) FROM products WHERE archived_at IS NOT NULL` ra `0` ngay sau khi lên. Lùi: khôi phục bản sao lưu là cách mặc định; file down chỉ bỏ cột này, nên món người bán đã xoá sẽ hiện lại ở Bảng giá (không nằm trong menu nào).
 
+`000016_order_customer_fields` chỉ thêm ba cột NULL `orders.customer_name`, `orders.customer_address`, `orders.eta_minutes` (CHECK 1..60), không chép hay sửa dữ liệu cũ. Lên bản **API trước hoặc cùng lúc với web**: web mới gửi `name`, `address`, `eta_minutes` mà API cũ từ chối field lạ; API mới vẫn nhận `payment_method` của tab người bán còn mở bản cũ. Đơn đang `sent` lúc lên bản mà khách đã chọn cách trả trước đó giữ nguyên lựa chọn, mã chuyển khoản hiện khi quán nhận đơn; đơn đã nhận từ trước hiện số phút theo cài đặt thời gian pha. Vẫn sao lưu DB **từng khách** trước khi lên bản như mọi migration. Kiểm tra: `schema_migrations` ra `16|f`; `SELECT count(*) FROM orders WHERE customer_name IS NOT NULL OR customer_address IS NOT NULL OR eta_minutes IS NOT NULL` ra `0` ngay sau khi lên. Lùi: khôi phục bản sao lưu là cách mặc định; file down chỉ bỏ ba cột này, nên mất tên, địa chỉ và số phút đã hẹn của các đơn.
+
 Người bán xoá nhầm một món: chưa có nút khôi phục. Sao lưu DB rồi chạy `UPDATE products SET archived_at = NULL WHERE id = '<id>';` (tìm `id` bằng `SELECT id, name, archived_at FROM products WHERE archived_at IS NOT NULL;`). Món hiện lại ở Bảng giá với đủ loại và danh mục, nhưng lúc xoá món đã rời mọi menu: người bán thêm lại vào từng menu và đặt lại giá riêng trong Chi tiết món. Ưu đãi chọn theo món vẫn giữ id món đã xoá; món không đặt được nên ưu đãi đó không còn áp dụng cho nó.
 
 ## Sao lưu
@@ -221,12 +223,12 @@ Database **không có trigger** (architecture A14). Bất biến "đơn `paid` k
 
 ## Dữ liệu cá nhân
 
-- SĐT khách chỉ lưu ở `orders.customer_phone` và `notification_outbox.recipient`. Mỗi ngày lúc 03:00 (giờ Việt Nam) scheduler xoá SĐT của đơn quá 90 ngày và của tin đã xử lý quá 90 ngày.
-- SĐT không có trong view công khai, báo cáo, bản export cho chủ quán, log HTTP (logger không ghi body, cookie, header `Authorization`, và GORM không in giá trị tham số).
+- SĐT khách chỉ lưu ở `orders.customer_phone` và `notification_outbox.recipient`; tên và địa chỉ khách (không bắt buộc) chỉ lưu ở `orders.customer_name`, `orders.customer_address`. Mỗi ngày lúc 03:00 (giờ Việt Nam) scheduler xoá SĐT, tên, địa chỉ của đơn quá 90 ngày và SĐT của tin đã xử lý quá 90 ngày.
+- SĐT, tên và địa chỉ không có trong view công khai, tin Zalo, báo cáo, bản export cho chủ quán, log HTTP (logger không ghi body, cookie, header `Authorization`, và GORM không in giá trị tham số).
 
 ## Zalo gửi tin cho khách
 
-Khi người bán đổi trạng thái đơn (Đang pha, Đang mang ra, Đã thu tiền, Quán từ chối, Huỷ do quá hạn), worker trong process `api` gửi tin Zalo tới khách có nhập SĐT, từ tài khoản Zalo cá nhân mà người bán kết nối trong **Cài đặt → Gửi trạng thái đơn qua Zalo**. Đây là cách không chính thức (PRD P0-5, rủi ro đã chấp nhận).
+Khi người bán đổi trạng thái đơn (Đang pha, Đang mang ra, Đã thu tiền, Món đang tạm hết khi quán từ chối, Huỷ do quá hạn), worker trong process `api` gửi tin Zalo tới khách có nhập SĐT, từ tài khoản Zalo cá nhân mà người bán kết nối trong **Cài đặt → Gửi trạng thái đơn qua Zalo**. Đây là cách không chính thức (PRD P0-5, rủi ro đã chấp nhận).
 
 - **Khoá `ZALO_CREDENTIAL_KEY`**: mã hoá (AES-GCM) cookie/phiên Zalo lưu trong bảng `zalo_account`; credentials không bao giờ nằm trong log hay response. Tạo bằng `openssl rand -base64 48`, đặt trong `infra/.env`, `make prod-up`. Thiếu key thì API vẫn chạy, worker không gửi tin, thẻ Zalo hiện "Chưa cấu hình Zalo trên máy chủ".
 - **Đổi key**: phiên đã lưu không giải mã được nữa → tài khoản chuyển `expired`, banner đỏ bật; người bán vào Cài đặt quét lại mã QR. Làm khi nghi lộ `infra/.env` hoặc bản sao lưu DB.

@@ -22,14 +22,17 @@ import (
 func websocketStatus(err error) websocket.StatusCode { return websocket.CloseStatus(err) }
 
 type orderView struct {
-	ID            string  `json:"id"`
-	Code          string  `json:"code"`
-	Status        string  `json:"status"`
-	Total         int64   `json:"total"`
-	Note          *string `json:"note"`
-	CancelReason  *string `json:"cancel_reason"`
-	CustomerPhone *string `json:"customer_phone"`
-	Items         []struct {
+	ID              string  `json:"id"`
+	Code            string  `json:"code"`
+	Status          string  `json:"status"`
+	Total           int64   `json:"total"`
+	Note            *string `json:"note"`
+	CancelReason    *string `json:"cancel_reason"`
+	CustomerPhone   *string `json:"customer_phone"`
+	CustomerName    *string `json:"customer_name"`
+	CustomerAddress *string `json:"customer_address"`
+	EtaMinutes      int     `json:"eta_minutes"`
+	Items           []struct {
 		ProductID string  `json:"product_id"`
 		Name      string  `json:"name"`
 		Qty       int     `json:"qty"`
@@ -302,22 +305,17 @@ func TestSellerFlowToPaidStoresCommissionAndIsImmutable(t *testing.T) {
 	require.Equal(t, http.StatusOK, transition(s, id, "sent", "accepted", nil).Code)
 	require.Equal(t, http.StatusOK, transition(s, id, "accepted", "delivering", nil).Code)
 	r = transition(s, id, "delivering", "paid", nil)
-	assert.Equal(t, http.StatusUnprocessableEntity, r.Code, "thiếu payment_method")
-	r = transition(s, id, "delivering", "paid", map[string]any{"payment_method": "cash"})
 	require.Equal(t, http.StatusOK, r.Code, string(r.Body))
 	var paid orderView
 	r.JSON(t, &paid)
 	assert.Equal(t, "paid", paid.Status)
 	assert.Equal(t, int64(45000), paid.Total)
 	assert.Equal(t, int64(6750), *paid.CommissionAmount)
-	assert.Equal(t, "cash", *paid.PaymentMethod)
+	assert.Equal(t, "cash", *paid.PaymentMethod, "khách chưa chọn cách trả thì ghi tiền mặt")
 
 	for _, to := range []string{"accepted", "rejected", "delivering", "paid", "failed"} {
 		for _, from := range []string{"sent", "accepted", "delivering"} {
-			r := transition(s, id, from, to, map[string]any{"payment_method": "cash"})
-			if to != "paid" {
-				r = transition(s, id, from, to, nil)
-			}
+			r := transition(s, id, from, to, nil)
 			assert.Equal(t, http.StatusConflict, r.Code, "%s→%s", from, to)
 			assert.Equal(t, "paid", r.Map(t)["error"].(map[string]any)["details"].(map[string]any)["current_status"])
 		}
@@ -585,6 +583,7 @@ func TestPurgePhonesAfter90Days(t *testing.T) {
 	_, id := cust.placeOrder(f.Token, orderBody(line(f.Tea, 1)))
 	require.Equal(t, http.StatusOK, transition(s, id, "sent", "accepted", nil).Code)
 	h.DB.Exec("UPDATE notification_outbox SET status = 'sent' WHERE order_id = ? AND kind = 'customer_status'", id)
+	require.NoError(t, h.DB.Exec("UPDATE orders SET customer_name = 'Chị Lan', customer_address = 'Toà 21 Bv 108' WHERE id = ?", id).Error)
 
 	h.Clock.Advance(89 * 24 * time.Hour)
 	orders, outbox, err := h.App.Scheduler.PurgePhones(t.Context())
@@ -598,9 +597,11 @@ func TestPurgePhonesAfter90Days(t *testing.T) {
 	assert.Equal(t, int64(1), orders)
 	assert.Equal(t, int64(1), outbox)
 
-	var row struct{ CustomerPhone *string }
-	h.DB.Raw("SELECT customer_phone FROM orders WHERE id = ?", id).Scan(&row)
+	var row struct{ CustomerPhone, CustomerName, CustomerAddress *string }
+	h.DB.Raw("SELECT customer_phone, customer_name, customer_address FROM orders WHERE id = ?", id).Scan(&row)
 	assert.Nil(t, row.CustomerPhone)
+	assert.Nil(t, row.CustomerName)
+	assert.Nil(t, row.CustomerAddress)
 	var recipients []string
 	h.DB.Table("notification_outbox").Where("order_id = ?", id).Order("id").Pluck("recipient", &recipients)
 	assert.Equal(t, []string{"seller", ""}, recipients)
@@ -629,4 +630,62 @@ func TestRealtimeOrderEvents(t *testing.T) {
 	require.NoError(t, json.Unmarshal(m.Data, &upd))
 	assert.Equal(t, "accepted", upd.Status)
 	assert.NotContains(t, string(m.Data), "0901234567", "khách không nhận SĐT qua WS")
+}
+
+func TestOrderKeepsCustomerNameAndAddressForSellerOnly(t *testing.T) {
+	h := newHarness(t)
+	f := h.fixture()
+	cust, _ := h.customer()
+	s := h.seller()
+
+	body := orderBody(line(f.Tea, 1))
+	body["name"], body["address"] = "  Chị Lan ", "Toà 21 Bv 108, Số 11 Hàn Thuyên"
+	_, named := cust.placeOrder(f.Token, body)
+	var o orderView
+	s.get("/api/seller/orders/"+named).JSON(t, &o)
+	require.NotNil(t, o.CustomerName)
+	require.NotNil(t, o.CustomerAddress)
+	assert.Equal(t, "Chị Lan", *o.CustomerName, "cắt khoảng trắng hai đầu")
+	assert.Equal(t, "Toà 21 Bv 108, Số 11 Hàn Thuyên", *o.CustomerAddress)
+	pub := cust.get("/api/orders/" + named).Map(t)
+	assert.NotContains(t, pub, "customer_name", "trang đơn công khai không lộ tên")
+	assert.NotContains(t, pub, "customer_address", "trang đơn công khai không lộ địa chỉ")
+
+	blank := orderBody(line(f.Tea, 1))
+	blank["name"], blank["address"] = "   ", ""
+	_, anon := cust.placeOrder(f.Token, blank)
+	var bare orderView
+	s.get("/api/seller/orders/"+anon).JSON(t, &bare)
+	assert.Nil(t, bare.CustomerName, "bỏ trống thì lưu NULL")
+	assert.Nil(t, bare.CustomerAddress)
+}
+
+func TestSellerSetsEtaWhenAccepting(t *testing.T) {
+	h := newHarness(t)
+	f := h.fixture()
+	cust, _ := h.customer()
+	s := h.seller()
+	var shop struct {
+		EtaMinutes int `json:"eta_minutes"`
+	}
+	cust.get("/api/t/"+f.Token).JSON(t, &shop)
+	require.NotEqual(t, 17, shop.EtaMinutes)
+
+	_, id := cust.placeOrder(f.Token, orderBody(line(f.Tea, 1)))
+	for _, bad := range []int{0, 61} {
+		r := transition(s, id, "sent", "accepted", map[string]any{"eta_minutes": bad})
+		assert.Equal(t, http.StatusUnprocessableEntity, r.Code, "eta_minutes=%d", bad)
+	}
+	require.Equal(t, http.StatusOK, transition(s, id, "sent", "accepted", map[string]any{"eta_minutes": 17}).Code)
+	var o orderView
+	cust.get("/api/orders/"+id).JSON(t, &o)
+	assert.Equal(t, 17, o.EtaMinutes, "khách thấy số phút người bán hẹn")
+	r := transition(s, id, "accepted", "delivering", map[string]any{"eta_minutes": 5})
+	assert.Equal(t, http.StatusUnprocessableEntity, r.Code, "chỉ hẹn số phút khi nhận đơn")
+
+	_, plain := cust.placeOrder(f.Token, orderBody(line(f.Tea, 1)))
+	require.Equal(t, http.StatusOK, transition(s, plain, "sent", "accepted", nil).Code)
+	var p orderView
+	cust.get("/api/orders/"+plain).JSON(t, &p)
+	assert.Equal(t, shop.EtaMinutes, p.EtaMinutes, "không hẹn thì dùng số phút của cài đặt chung")
 }

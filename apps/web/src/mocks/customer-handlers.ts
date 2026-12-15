@@ -8,11 +8,11 @@ const err = (status: number, code: string, message: string, details?: Record<str
 
 // Mock coi Zalo luôn gửi được: có SĐT là khách nhận tin.
 function publicView(o: SellerOrder): PublicOrder {
-  const { customer_phone, commission_rate: _r, commission_amount: _a, partner_id: _pi, qr_token: _q, ...pub } = o;
+  const { customer_phone, customer_name: _n, customer_address: _ad, commission_rate: _r, commission_amount: _a, partner_id: _pi, qr_token: _q, ...pub } = o;
   delete (pub as { client_id?: string }).client_id;
   return {
     ...pub,
-    eta_minutes: db.settings.eta_minutes,
+    eta_minutes: (o as SellerOrder & { eta_minutes?: number }).eta_minutes ?? db.settings.eta_minutes,
     notify_zalo: customer_phone !== null,
     transfer_available: bankConfigured(),
   };
@@ -49,6 +49,12 @@ export const customerHandlers = [
     if (db.revokedTokens.has(String(params.token))) return err(409, "QR_REVOKED", "Mã này không còn dùng");
     if (!db.settings.accepting_orders) return err(409, "PAUSED", "Quán tạm ngưng nhận đơn");
     const body = (await request.json()) as CreateOrderBody;
+    if ([...(body.name?.trim() ?? "")].length > 60) {
+      return err(422, "VALIDATION", "Dữ liệu chưa hợp lệ", { fields: { name: "Tên tối đa 60 ký tự" } });
+    }
+    if ([...(body.address?.trim() ?? "")].length > 200) {
+      return err(422, "VALIDATION", "Dữ liệu chưa hợp lệ", { fields: { address: "Địa chỉ tối đa 200 ký tự" } });
+    }
     if (!body.phone?.trim()) {
       return err(422, "VALIDATION", "Dữ liệu chưa hợp lệ", { fields: { phone: "Nhập số điện thoại để quán gọi khi mang nước tới" } });
     }
@@ -114,6 +120,8 @@ export const customerHandlers = [
       qr_token: String(params.token),
       menu_path: `/t/${encodeURIComponent(String(params.token))}`,
       customer_phone: body.phone || null,
+      customer_name: body.name?.trim() || null,
+      customer_address: body.address?.trim() || null,
       commission_rate: null,
       commission_amount: null,
       client_id: clientId,
@@ -157,6 +165,7 @@ export const customerHandlers = [
     if (!isOpenStatus(o.status)) {
       return err(409, "INVALID_TRANSITION", "Đơn đã đổi trạng thái", { current_status: o.status });
     }
+    if (o.status === "sent") return err(409, "ORDER_NOT_ACCEPTED", "Chờ quán nhận đơn rồi chọn cách trả");
     if (preference === "transfer" && !bankConfigured()) {
       return err(409, "BANK_NOT_CONFIGURED", "Chưa cài đặt tài khoản ngân hàng để nhận chuyển khoản");
     }

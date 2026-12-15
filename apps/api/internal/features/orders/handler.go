@@ -223,8 +223,11 @@ func (h *Handler) transition(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	v, err := h.svc.Transition(c.Request.Context(), id, ActorSeller, req.ExpectedFrom, req.To,
-		TransitionOpts{PaymentMethod: req.PaymentMethod, Reason: req.Reason})
+	opts := TransitionOpts{Reason: req.Reason}
+	if req.EtaMinutes != nil {
+		opts.EtaMinutes = *req.EtaMinutes
+	}
+	v, err := h.svc.Transition(c.Request.Context(), id, ActorSeller, req.ExpectedFrom, req.To, opts)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

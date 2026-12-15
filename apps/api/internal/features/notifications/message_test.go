@@ -11,7 +11,7 @@ func TestRenderCustomerStatusUsesTheCustomerLabels(t *testing.T) {
 		"accepted":   "Trạng thái: Quán đã nhận, đang pha",
 		"delivering": "Trạng thái: Đang mang ra",
 		"paid":       "Trạng thái: Đã nhận nước",
-		"rejected":   "Trạng thái: Quán từ chối",
+		"rejected":   "Trạng thái: Xin lỗi quý khách, món đang tạm hết. Tiện xin phép liên hệ trực tiếp với quý khách trong 5 phút để đổi món",
 		"cancelled":  "Trạng thái: Đã huỷ do quán không nhận kịp",
 	}
 	for status, want := range cases {
