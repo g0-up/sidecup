@@ -34,7 +34,8 @@ func CanTransition(from, to Status, actor Actor) bool {
 
 // TransitionOpts mang dữ liệu phụ của từng chuyển trạng thái.
 type TransitionOpts struct {
-	PaymentMethod  string
+	PaymentMethod  string // chỉ dùng khi tới `paid`; service suy ra từ cách trả khách chọn
+	EtaMinutes     int    // chỉ dùng khi tới `accepted`
 	Reason         string
 	CommissionRate decimal.Decimal // chỉ dùng khi tới `paid`, đọc từ quán trong cùng transaction
 	Total          int64
@@ -48,7 +49,7 @@ func applyTransition(to Status, now time.Time, opts TransitionOpts) SetClause {
 	set := Set("status", to)
 	switch to {
 	case StatusAccepted:
-		set = set.Set("accepted_at", now)
+		set = set.Set("accepted_at", now).Set("eta_minutes", opts.EtaMinutes)
 	case StatusDelivering:
 		set = set.Set("delivering_at", now)
 	case StatusPaid:

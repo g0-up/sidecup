@@ -41,8 +41,9 @@ type OrderView struct {
 	MenuPath string `json:"menu_path"`
 }
 
-// PublicView là thứ khách (và ai có UUID đơn) thấy: đơn kèm thời gian pha dự kiến, việc khách
-// có nhận tin Zalo hay không và quán đã cài tài khoản nhận chuyển khoản chưa. Không bao giờ có SĐT.
+// PublicView là thứ khách (và ai có UUID đơn) thấy: đơn kèm số phút người bán hẹn, việc khách
+// có nhận tin Zalo hay không và quán đã cài tài khoản nhận chuyển khoản chưa. Không bao giờ có SĐT,
+// tên hay địa chỉ khách.
 type PublicView struct {
 	OrderView
 	EtaMinutes        int  `json:"eta_minutes"`
@@ -50,12 +51,14 @@ type PublicView struct {
 	TransferAvailable bool `json:"transfer_available"`
 }
 
-// SellerView thêm SĐT và dữ liệu hoa hồng; chỉ trả sau khi người bán đăng nhập.
+// SellerView thêm SĐT, tên, địa chỉ khách và dữ liệu hoa hồng; chỉ trả sau khi người bán đăng nhập.
 type SellerView struct {
 	OrderView
 	PartnerID        uuid.UUID `json:"partner_id"`
 	QRToken          string    `json:"qr_token"`
 	CustomerPhone    *string   `json:"customer_phone"`
+	CustomerName     *string   `json:"customer_name"`
+	CustomerAddress  *string   `json:"customer_address"`
 	CommissionRate   *float64  `json:"commission_rate"`
 	CommissionAmount *int64    `json:"commission_amount"`
 }
@@ -80,13 +83,19 @@ func toView(o Order) OrderView {
 }
 
 // ToPublic ghép view của khách; st là cài đặt chung, notifyZalo do service đọc từ liên kết Zalo.
+// Đơn chưa có số phút riêng (chưa nhận, hoặc nhận trước khi có cột này) dùng số phút của cài đặt chung.
 func ToPublic(o Order, st settings.Settings, notifyZalo bool) PublicView {
-	return PublicView{OrderView: toView(o), EtaMinutes: st.EtaMinutes, NotifyZalo: notifyZalo,
+	eta := st.EtaMinutes
+	if o.EtaMinutes != nil {
+		eta = *o.EtaMinutes
+	}
+	return PublicView{OrderView: toView(o), EtaMinutes: eta, NotifyZalo: notifyZalo,
 		TransferAvailable: st.BankConfigured()}
 }
 
 func ToSeller(o Order) SellerView {
-	v := SellerView{OrderView: toView(o), PartnerID: o.PartnerID, QRToken: o.QRToken, CustomerPhone: o.CustomerPhone, CommissionAmount: o.CommissionAmount}
+	v := SellerView{OrderView: toView(o), PartnerID: o.PartnerID, QRToken: o.QRToken, CustomerPhone: o.CustomerPhone,
+		CustomerName: o.CustomerName, CustomerAddress: o.CustomerAddress, CommissionAmount: o.CommissionAmount}
 	if o.CommissionRate.Valid {
 		r, _ := o.CommissionRate.Decimal.Float64()
 		v.CommissionRate = &r
@@ -141,6 +150,9 @@ type CreateReq struct {
 	Note  *string   `json:"note" validate:"omitempty,max=200"`
 	// Phone bắt buộc: quán gọi khách khi giao và gửi tin trạng thái đơn qua Zalo. Rỗng do service báo lỗi riêng.
 	Phone string `json:"phone" validate:"omitempty,max=20"`
+	// Name và Address không bắt buộc; rỗng thì đơn lưu NULL.
+	Name    *string `json:"name" validate:"omitempty,max=60"`
+	Address *string `json:"address" validate:"omitempty,max=200"`
 	// CampaignID là ưu đãi khách chọn; có thì bắt buộc ExpectedTotal là tổng khách đã thấy trên giỏ.
 	CampaignID    *uuid.UUID `json:"campaign_id"`
 	ExpectedTotal *int64     `json:"expected_total"`
@@ -175,13 +187,17 @@ type QuoteView struct {
 }
 
 type TransitionReq struct {
-	To            Status `json:"to" validate:"required,oneof=accepted rejected delivering paid failed"`
-	ExpectedFrom  Status `json:"expected_from" validate:"required,oneof=sent accepted delivering"`
+	To           Status `json:"to" validate:"required,oneof=accepted rejected delivering paid failed"`
+	ExpectedFrom Status `json:"expected_from" validate:"required,oneof=sent accepted delivering"`
+	// PaymentMethod không còn được dùng: cách thu suy ra từ lựa chọn của khách. Vẫn nhận để bản web cũ
+	// đang mở trên máy người bán không bị từ chối vì field lạ.
 	PaymentMethod string `json:"payment_method" validate:"omitempty,oneof=cash transfer"`
 	Reason        string `json:"reason" validate:"omitempty,max=200"`
+	// EtaMinutes là số phút người bán hẹn, chỉ gửi khi nhận đơn; bỏ trống thì dùng cài đặt chung.
+	EtaMinutes *int `json:"eta_minutes" validate:"omitempty,min=1,max=60"`
 }
 
-// ChoosePaymentReq là cách trả khách chọn trên trang đơn; chỉ gửi được một lần.
+// ChoosePaymentReq là cách trả khách chọn trên trang đơn sau khi quán nhận; chỉ gửi được một lần.
 type ChoosePaymentReq struct {
 	Preference string `json:"preference" validate:"required,oneof=cod transfer"`
 }

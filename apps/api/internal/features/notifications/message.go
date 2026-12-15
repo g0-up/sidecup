@@ -8,11 +8,12 @@ import (
 )
 
 // customerStatusLabels khớp nhãn khách thấy trên trang theo dõi đơn (web: CUSTOMER_STATUS_LABEL).
+// Riêng `rejected` ghi đủ cả lời xin lỗi và lời hẹn liên hệ như trang đơn, vì tin Zalo không có dòng phụ.
 var customerStatusLabels = map[string]string{
 	"accepted":   "Quán đã nhận, đang pha",
 	"delivering": "Đang mang ra",
 	"paid":       "Đã nhận nước",
-	"rejected":   "Quán từ chối",
+	"rejected":   "Xin lỗi quý khách, món đang tạm hết. Tiện xin phép liên hệ trực tiếp với quý khách trong 5 phút để đổi món",
 }
 
 // Đơn tự huỷ là trạng thái huỷ duy nhất báo khách (khách tự huỷ thì đã biết).

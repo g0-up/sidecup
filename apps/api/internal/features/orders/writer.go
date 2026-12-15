@@ -18,8 +18,8 @@ import (
 //
 // Bất biến đơn `paid` nằm ở đây: không có DELETE, mọi UPDATE kèm `WHERE status = $from`
 // và `$from` không bao giờ là `paid`, nên không câu lệnh nào của ứng dụng chạm được đơn đã thu tiền.
-// Ngoại lệ là ClearCustomerPhone (xoá SĐT sau 90 ngày), chỉ set đúng cột đó. ChoosePayment ghi
-// payment_preference nhưng chỉ trên đơn còn mở, nên cũng không chạm đơn `paid`.
+// Ngoại lệ là ClearCustomerPhone (xoá SĐT, tên, địa chỉ khách sau 90 ngày), chỉ set đúng ba cột đó. ChoosePayment ghi
+// payment_preference nhưng chỉ trên đơn đã nhận và còn mở, nên cũng không chạm đơn `paid`.
 // Quy ước review: chỉ file này được chứa `INSERT INTO orders` / `UPDATE orders`.
 type Writer struct{}
 
@@ -30,7 +30,7 @@ const maxCodeAttempts = 3
 var updatableColumns = []string{
 	"status", "cancel_reason", "payment_method", "commission_rate", "commission_amount",
 	"sale_id", "sale_commission_rate", "sale_commission_amount",
-	"accepted_at", "delivering_at", "paid_at", "closed_at",
+	"accepted_at", "delivering_at", "paid_at", "closed_at", "eta_minutes",
 }
 
 type setEntry struct {
@@ -82,8 +82,8 @@ func (Writer) Insert(ctx context.Context, tx *gorm.DB, o *Order) (*Order, bool, 
 	const sql = `INSERT INTO orders (
 		code, qr_token, partner_id, partner_name, table_label, items, note, total,
 		subtotal, campaign_id, campaign_snapshot, discount_total,
-		status, customer_phone, client_id, idempotency_key, created_at, updated_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sent', ?, ?, ?, ?, ?)
+		status, customer_phone, customer_name, customer_address, client_id, idempotency_key, created_at, updated_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sent', ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT (idempotency_key) DO NOTHING
 	RETURNING *`
 
@@ -94,7 +94,7 @@ func (Writer) Insert(ctx context.Context, tx *gorm.DB, o *Order) (*Order, bool, 
 		}
 		var out Order
 		res := tx.Raw(sql, code, o.QRToken, o.PartnerID, o.PartnerName, o.TableLabel, o.Items, o.Note, o.Total,
-			o.Subtotal, o.CampaignID, o.CampaignSnapshot, o.DiscountTotal, o.CustomerPhone, o.ClientID, o.IdempotencyKey, o.CreatedAt, o.CreatedAt).Scan(&out)
+			o.Subtotal, o.CampaignID, o.CampaignSnapshot, o.DiscountTotal, o.CustomerPhone, o.CustomerName, o.CustomerAddress, o.ClientID, o.IdempotencyKey, o.CreatedAt, o.CreatedAt).Scan(&out)
 		if res.Error != nil {
 			if isUniqueViolation(res.Error, "orders_code_key") && attempt < maxCodeAttempts {
 				if err := tx.RollbackTo("order_insert").Error; err != nil {
@@ -167,12 +167,12 @@ func (Writer) UpdateWhereStatus(ctx context.Context, tx *gorm.DB, id any, from S
 // updated_at lùi lại, nên màn người bán (gộp theo updated_at) sẽ bỏ qua bản mới nhất.
 const bumpUpdatedAt = "updated_at = GREATEST(now(), updated_at + interval '1 microsecond')"
 
-// ChoosePayment ghi cách trả khách chọn, đúng một lần và chỉ khi đơn còn mở.
-// 0 dòng (không có đơn, đã chọn rồi hoặc đơn đã đóng) → ErrNotFound; service đọc lại để báo lỗi đúng.
+// ChoosePayment ghi cách trả khách chọn, đúng một lần và chỉ khi quán đã nhận đơn mà đơn còn mở.
+// 0 dòng (không có đơn, đã chọn rồi, quán chưa nhận hoặc đơn đã đóng) → ErrNotFound; service đọc lại để báo lỗi đúng.
 func (Writer) ChoosePayment(ctx context.Context, tx *gorm.DB, id any, pref string) (*Order, error) {
 	var out Order
 	res := tx.WithContext(ctx).Raw(`UPDATE orders SET payment_preference = ?, `+bumpUpdatedAt+`
-		WHERE id = ? AND status IN ('sent', 'accepted', 'delivering') AND payment_preference IS NULL
+		WHERE id = ? AND status IN ('accepted', 'delivering') AND payment_preference IS NULL
 		RETURNING *`, pref, id).Scan(&out)
 	if res.Error != nil {
 		return nil, res.Error
@@ -183,10 +183,11 @@ func (Writer) ChoosePayment(ctx context.Context, tx *gorm.DB, id any, pref strin
 	return &out, nil
 }
 
-// ClearCustomerPhone xoá SĐT của đơn đã đóng (hoặc tạo) trước mốc closedBefore, kể cả đơn `paid`.
+// ClearCustomerPhone xoá SĐT, tên và địa chỉ khách của đơn đã đóng (hoặc tạo) trước mốc closedBefore, kể cả đơn `paid`.
 func (Writer) ClearCustomerPhone(ctx context.Context, tx *gorm.DB, closedBefore time.Time) (int64, error) {
-	res := tx.WithContext(ctx).Exec(`UPDATE orders SET customer_phone = NULL, updated_at = now()
-		WHERE customer_phone IS NOT NULL AND COALESCE(closed_at, created_at) < ?`, closedBefore)
+	res := tx.WithContext(ctx).Exec(`UPDATE orders SET customer_phone = NULL, customer_name = NULL, customer_address = NULL, updated_at = now()
+		WHERE (customer_phone IS NOT NULL OR customer_name IS NOT NULL OR customer_address IS NOT NULL)
+			AND COALESCE(closed_at, created_at) < ?`, closedBefore)
 	return res.RowsAffected, res.Error
 }
 

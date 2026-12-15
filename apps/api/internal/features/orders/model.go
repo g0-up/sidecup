@@ -49,7 +49,7 @@ const (
 	PaymentCash     = "cash"
 	PaymentTransfer = "transfer"
 
-	// Cách trả khách chọn trên trang đơn; chỉ là ý định, cách thu thật nằm ở PaymentMethod.
+	// Cách trả khách chọn trên trang đơn sau khi quán nhận; PaymentMethod lúc `paid` suy ra từ đây.
 	PreferenceCOD      = "cod"
 	PreferenceTransfer = "transfer"
 
@@ -132,14 +132,19 @@ type Order struct {
 	SaleCommissionRate   decimal.NullDecimal `gorm:"column:sale_commission_rate;type:numeric(5,4)"`
 	SaleCommissionAmount *int64              `gorm:"column:sale_commission_amount"`
 	CustomerPhone        *string             `gorm:"column:customer_phone"`
-	ClientID             string              `gorm:"column:client_id"`
-	IdempotencyKey       string              `gorm:"column:idempotency_key"`
-	CreatedAt            time.Time           `gorm:"column:created_at"`
-	AcceptedAt           *time.Time          `gorm:"column:accepted_at"`
-	DeliveringAt         *time.Time          `gorm:"column:delivering_at"`
-	PaidAt               *time.Time          `gorm:"column:paid_at"`
-	ClosedAt             *time.Time          `gorm:"column:closed_at"`
-	UpdatedAt            time.Time           `gorm:"column:updated_at;autoUpdateTime"`
+	// Tên và địa chỉ khách tự nhập, không bắt buộc; chỉ người bán thấy.
+	CustomerName    *string `gorm:"column:customer_name"`
+	CustomerAddress *string `gorm:"column:customer_address"`
+	// EtaMinutes là số phút người bán hẹn lúc nhận đơn; NULL khi chưa nhận hoặc đơn cũ.
+	EtaMinutes     *int       `gorm:"column:eta_minutes"`
+	ClientID       string     `gorm:"column:client_id"`
+	IdempotencyKey string     `gorm:"column:idempotency_key"`
+	CreatedAt      time.Time  `gorm:"column:created_at"`
+	AcceptedAt     *time.Time `gorm:"column:accepted_at"`
+	DeliveringAt   *time.Time `gorm:"column:delivering_at"`
+	PaidAt         *time.Time `gorm:"column:paid_at"`
+	ClosedAt       *time.Time `gorm:"column:closed_at"`
+	UpdatedAt      time.Time  `gorm:"column:updated_at;autoUpdateTime"`
 }
 
 func (Order) TableName() string { return "orders" }

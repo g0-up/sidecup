@@ -40,9 +40,9 @@ var (
 	errNotOwner            = apperr.Forbidden("NOT_OWNER", "Bạn chỉ huỷ được đơn đặt từ máy này")
 	errNotChooser          = apperr.Forbidden("NOT_OWNER", "Bạn chỉ chọn cách trả cho đơn đặt từ máy này")
 	errPaymentChosen       = apperr.Conflict("PAYMENT_ALREADY_CHOSEN", "Bạn đã chọn cách trả cho đơn này rồi")
+	errPaymentTooEarly     = apperr.Conflict("ORDER_NOT_ACCEPTED", "Chờ quán nhận đơn rồi chọn cách trả")
 	errIdempotencyMismatch = apperr.Conflict("IDEMPOTENCY_MISMATCH", "Yêu cầu đặt đơn không hợp lệ, vui lòng tải lại trang")
-	errPaymentRequired     = apperr.Field("payment_method", "Chọn tiền mặt hoặc chuyển khoản")
-	errPaymentNotAllowed   = apperr.Field("payment_method", "Chỉ chọn cách thanh toán khi thu tiền")
+	errEtaNotAllowed       = apperr.Field("eta_minutes", "Chỉ hẹn số phút khi nhận đơn")
 	phoneRe                = regexp.MustCompile(`^0\d{9}$`)
 )
 
@@ -93,12 +93,7 @@ func (s *Service) Create(ctx context.Context, token, clientID, idemKey string, r
 	if req.CampaignID != nil && req.ExpectedTotal == nil {
 		return PublicView{}, false, apperr.Field("expected_total", "Thiếu tổng tiền dự kiến")
 	}
-	var note *string
-	if req.Note != nil {
-		if n := strings.TrimSpace(*req.Note); n != "" {
-			note = &n
-		}
-	}
+	note, name, address := trimmed(req.Note), trimmed(req.Name), trimmed(req.Address)
 
 	var (
 		order   *Order
@@ -144,6 +139,7 @@ func (s *Service) Create(ctx context.Context, token, clientID, idemKey string, r
 		o := &Order{
 			QRToken: qr.Token, PartnerID: table.Partner.ID, PartnerName: table.Partner.Name, TableLabel: qr.TableLabel,
 			Items: items, Note: note, Subtotal: total, Total: total, CustomerPhone: phone,
+			CustomerName: name, CustomerAddress: address,
 			ClientID: clientID, IdempotencyKey: idemKey, CreatedAt: now,
 		}
 		if req.CampaignID != nil {
@@ -211,6 +207,17 @@ func (s *Service) Create(ctx context.Context, token, clientID, idemKey string, r
 		s.hub.Publish(realtime.TopicOrder(order.ID.String()), realtime.TypeOrderUpdated, pub)
 	}
 	return pub, created, nil
+}
+
+// trimmed cắt khoảng trắng hai đầu của ô không bắt buộc; bỏ trống thì trả nil để đơn lưu NULL.
+func trimmed(s *string) *string {
+	if s == nil {
+		return nil
+	}
+	if v := strings.TrimSpace(*s); v != "" {
+		return &v
+	}
+	return nil
 }
 
 // catalogOf dựng bảng giá từ menu của bàn; đặt đơn và báo giá dùng chung.
@@ -349,11 +356,8 @@ func (s *Service) Transition(ctx context.Context, id uuid.UUID, actor Actor, fro
 }
 
 func (s *Service) transition(ctx context.Context, id uuid.UUID, actor Actor, from, to Status, opts TransitionOpts) (SellerView, PublicView, error) {
-	if to == StatusPaid && opts.PaymentMethod == "" {
-		return SellerView{}, PublicView{}, errPaymentRequired
-	}
-	if to != StatusPaid && opts.PaymentMethod != "" {
-		return SellerView{}, PublicView{}, errPaymentNotAllowed
+	if opts.EtaMinutes != 0 && to != StatusAccepted {
+		return SellerView{}, PublicView{}, errEtaNotAllowed
 	}
 	if !CanTransition(from, to, actor) {
 		return SellerView{}, PublicView{}, s.conflict(ctx, id)
@@ -372,12 +376,16 @@ func (s *Service) transition(ctx context.Context, id uuid.UUID, actor Actor, fro
 		st    settings.Settings
 	)
 	err := db.WithTx(ctx, s.db, func(tx *gorm.DB) error {
+		// Cài đặt đọc trong cùng transaction để tin realtime sau commit không phải truy vấn thêm hay thất bại.
 		var err error
-		if order, err = s.transitionTx(ctx, tx, id, actor, from, to, opts); err != nil {
+		if st, err = settings.Load(ctx, tx); err != nil {
 			return err
 		}
-		// Cài đặt đọc trong cùng transaction để tin realtime sau commit không phải truy vấn thêm hay thất bại.
-		st, err = settings.Load(ctx, tx)
+		// Người bán không hẹn số phút (bản web cũ) thì dùng số phút của cài đặt chung.
+		if to == StatusAccepted && opts.EtaMinutes == 0 {
+			opts.EtaMinutes = st.EtaMinutes
+		}
+		order, err = s.transitionTx(ctx, tx, id, actor, from, to, opts)
 		return err
 	})
 	if errors.Is(err, ErrNotFound) {
@@ -398,7 +406,7 @@ func (s *Service) publishUpdated(ctx context.Context, o *Order, st settings.Sett
 }
 
 // ChoosePayment ghi cách trả khách chọn trên trang đơn. Chỉ máy đã đặt đơn được chọn, chỉ một lần và
-// chỉ khi đơn còn mở; chọn chuyển khoản cần quán đã cài tài khoản ngân hàng. Không ghi order_events
+// chỉ khi quán đã nhận đơn và đơn còn mở; chọn chuyển khoản cần quán đã cài tài khoản ngân hàng. Không ghi order_events
 // (bảng đó chỉ ghi chuyển trạng thái) và không gửi tin Zalo.
 func (s *Service) ChoosePayment(ctx context.Context, id uuid.UUID, clientID, pref string) (PublicView, error) {
 	o, err := s.repo.Get(ctx, s.db, id)
@@ -462,6 +470,8 @@ func choiceRejection(o *Order) error {
 		return errPaymentChosen.With("payment_preference", *o.PaymentPreference)
 	case !o.Status.Open():
 		return invalidTransition(o.Status)
+	case o.Status == StatusSent:
+		return errPaymentTooEarly
 	}
 	return nil
 }
@@ -473,6 +483,11 @@ func (s *Service) transitionTx(ctx context.Context, tx *gorm.DB, id uuid.UUID, a
 			return nil, err
 		}
 		opts.Total, opts.CommissionRate, opts.SaleID, opts.SaleRate = in.Total, in.CommissionRate, in.SaleID, in.SaleRate
+		// Người bán chỉ bấm "Đã giao": cách thu ghi theo lựa chọn của khách, chưa chọn thì coi là tiền mặt.
+		opts.PaymentMethod = PaymentCash
+		if in.PaymentPreference != nil && *in.PaymentPreference == PreferenceTransfer {
+			opts.PaymentMethod = PaymentTransfer
+		}
 	}
 	now := s.clock.Now()
 	order, err := s.writer.UpdateWhereStatus(ctx, tx, id, from, applyTransition(to, now, opts))

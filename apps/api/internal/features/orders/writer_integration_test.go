@@ -199,12 +199,26 @@ func TestChoosePaymentWritesOnceAndOnlyOnOpenOrders(t *testing.T) {
 	w := Writer{}
 	pid := testdb.SeedPartner(t, gdb, testdb.PartnerOpts{})
 
-	o := insertSentOrder(t, gdb, pid, "key-choose")
+	accepted := func(key string) *Order {
+		t.Helper()
+		o := insertSentOrder(t, gdb, pid, key)
+		_, err := w.UpdateWhereStatus(ctx, gdb, o.ID, StatusSent, Set("status", StatusAccepted).Set("accepted_at", time.Now()).Set("eta_minutes", 12))
+		require.NoError(t, err)
+		return o
+	}
+
+	waiting := insertSentOrder(t, gdb, pid, "key-choose-sent")
+	_, err := w.ChoosePayment(ctx, gdb, waiting.ID, PreferenceCOD)
+	assert.ErrorIs(t, err, ErrNotFound, "quán chưa nhận đơn thì chưa ghi lựa chọn")
+
+	o := accepted("key-choose")
 	got, err := w.ChoosePayment(ctx, gdb, o.ID, PreferenceTransfer)
 	require.NoError(t, err)
 	require.NotNil(t, got.PaymentPreference)
 	assert.Equal(t, PreferenceTransfer, *got.PaymentPreference)
-	assert.Equal(t, StatusSent, got.Status)
+	assert.Equal(t, StatusAccepted, got.Status)
+	require.NotNil(t, got.EtaMinutes)
+	assert.Equal(t, 12, *got.EtaMinutes)
 
 	_, err = w.ChoosePayment(ctx, gdb, o.ID, PreferenceCOD)
 	assert.ErrorIs(t, err, ErrNotFound, "chọn lần hai không đổi dòng nào")
@@ -222,7 +236,7 @@ func TestChoosePaymentWritesOnceAndOnlyOnOpenOrders(t *testing.T) {
 	_, err = w.ChoosePayment(ctx, gdb, rejected.ID, PreferenceCOD)
 	assert.ErrorIs(t, err, ErrNotFound, "đơn đã đóng không nhận lựa chọn")
 
-	_, err = w.ChoosePayment(ctx, gdb, insertSentOrder(t, gdb, pid, "key-choose-bad").ID, "card")
+	_, err = w.ChoosePayment(ctx, gdb, accepted("key-choose-bad").ID, "card")
 	assert.Error(t, err, "DB từ chối giá trị ngoài CHECK")
 	assert.NotErrorIs(t, err, ErrNotFound)
 }
