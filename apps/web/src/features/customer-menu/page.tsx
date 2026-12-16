@@ -10,7 +10,10 @@ import {
   canAdd,
   cartCount,
   cartTotal,
+  DEFAULT_ICE,
+  DEFAULT_SWEET,
   dropToppings,
+  ICE_LABEL,
   lineFor,
   lineUnit,
   MAX_TOPPING_QTY,
@@ -19,9 +22,10 @@ import {
   refreshPrices,
   rejectedVariants,
   removedToppingNames,
+  SWEET_LABEL,
   toppingsFor,
   unavailableVariants,
-  type CartTopping,
+  type LineChoice,
 } from "./cart";
 import { AddedToast } from "./components/added-toast";
 import { CartBar } from "./components/cart-bar";
@@ -42,7 +46,7 @@ import { clearIdempotencyKey, ensureIdempotencyKey, orderItems, submitReducer } 
 
 const ANNOUNCE_MS = 3000;
 
-type ToppingSheet = typeof import("./components/topping-sheet").ToppingSheet;
+type OptionsSheet = typeof import("./components/options-sheet").OptionsSheet;
 
 // Lời báo một dòng khi quán vừa tắt, lưu trữ hoặc gỡ topping khách đang chọn.
 const toppingsGone = (names: string[]) => `Quán vừa hết ${names.join(", ")}, đã bỏ khỏi giỏ`;
@@ -63,7 +67,7 @@ function MenuPage({ token }: { token: string }) {
   const { state, reload } = useMenu(token);
   const [cart, dispatch] = useCart(token);
   const [cartOpen, setCartOpen] = useState(false);
-  // Món và loại đang mở bảng chọn topping; null: bảng đóng.
+  // Món và loại đang mở bảng chọn (độ ngọt, đá, topping); null: bảng đóng.
   const [picking, setPicking] = useState<{ productId: string; temperature: VariantKey } | null>(null);
   const [note, setNote] = useState("");
   const [savedPhone, savePhone] = useLocalStorage("sc_phone");
@@ -133,21 +137,21 @@ function MenuPage({ token }: { token: string }) {
     dispatch({ type: "replace", state: next });
   }, [menu, products, toppings, cart, dispatch, notify]);
 
-  // Bảng chọn topping nạp riêng, ngay khi menu có topping: quán không bán topping thì khách không phải tải,
-  // và route khách nằm trong ngân sách JS. Nạp hỏng (rớt mạng) thì đóng bảng và báo; lần bấm + sau nạp lại.
-  const [ToppingSheet, setToppingSheet] = useState<ToppingSheet | null>(null);
-  const sheetMissing = toppings.length > 0 && !ToppingSheet;
+  // Bảng chọn (độ ngọt, đá, topping) nạp riêng ngay khi menu về, để route khách nằm trong ngân sách JS mà bảng
+  // vẫn sẵn trước lần bấm + đầu tiên. Nạp hỏng (rớt mạng) thì đóng bảng và báo; lần bấm + sau nạp lại.
+  const [OptionsSheet, setOptionsSheet] = useState<OptionsSheet | null>(null);
+  const sheetMissing = Boolean(menu) && !OptionsSheet;
   useEffect(() => {
     if (!sheetMissing) return;
     let live = true;
-    import("./components/topping-sheet").then(
+    import("./components/options-sheet").then(
       (m) => {
-        if (live) setToppingSheet(() => m.ToppingSheet);
+        if (live) setOptionsSheet(() => m.OptionsSheet);
       },
       () => {
         if (!live || !picking) return;
         setPicking(null);
-        notify("Chưa tải được bảng chọn topping, bạn bấm lại nhé");
+        notify("Chưa tải được bảng chọn, bạn bấm lại nhé");
       },
     );
     return () => {
@@ -155,7 +159,7 @@ function MenuPage({ token }: { token: string }) {
     };
   }, [sheetMissing, picking, notify]);
 
-  // Bảng chọn topping theo menu hiện tại: món hoặc loại vừa hết, vừa bị gỡ thì bảng đóng.
+  // Bảng chọn theo menu hiện tại: món hoặc loại vừa hết, vừa bị gỡ thì bảng đóng.
   const pickProduct = picking ? products.find((x) => x.id === picking.productId) : undefined;
   const pickVariant = pickProduct?.variants.find((v) => v.temperature === picking?.temperature && v.available);
   if (picking && !pickVariant) setPicking(null);
@@ -245,8 +249,8 @@ function MenuPage({ token }: { token: string }) {
     return badge ? ` (${badge})` : "";
   };
 
-  function addLine(p: MenuProduct, v: MenuVariant, chosen: CartTopping[]) {
-    dispatch({ type: "add", line: lineFor(p, v, chosen) });
+  function addLine(p: MenuProduct, v: MenuVariant, choice?: LineChoice) {
+    dispatch({ type: "add", line: lineFor(p, v, choice) });
     setToast(`Đã thêm 1 ${p.name}${detail(v)}`);
     setAnnouncement(`Đã thêm ${p.name}${detail(v)} vào giỏ, giỏ có ${count + 1} món`);
   }
@@ -257,9 +261,9 @@ function MenuPage({ token }: { token: string }) {
     setAnnouncement("");
   }
 
-  // Món có topping thì mở bảng chọn trước; món không có thì vào giỏ ngay.
+  // Món có gì để chọn (độ ngọt, đá hoặc topping) thì mở bảng chọn trước; món không có gì thì vào giỏ ngay.
   function addOne(p: MenuProduct, v: MenuVariant) {
-    if (toppingsFor(p, m.toppings).length === 0) return addLine(p, v, []);
+    if (!p.has_sweet && !v.has_ice && toppingsFor(p, m.toppings).length === 0) return addLine(p, v);
     clearToast();
     setPicking({ productId: p.id, temperature: v.temperature });
   }
@@ -288,20 +292,22 @@ function MenuPage({ token }: { token: string }) {
       </p>
       {/* Sheet đang mở thì lời báo hiện trong sheet: toast của trang nằm dưới nền mờ của dialog. */}
       <AddedToast text={sheetOpen ? "" : toast} />
-      {ToppingSheet && pickProduct && pickVariant && (
-        <ToppingSheet
+      {OptionsSheet && pickProduct && pickVariant && (
+        <OptionsSheet
           key={`${pickProduct.id}:${pickVariant.temperature}`}
           product={pickProduct}
           variant={pickVariant}
           toppings={toppingsFor(pickProduct, m.toppings)}
           notice={toast}
           Steps={StepButtons}
+          sweet={{ labels: SWEET_LABEL, initial: DEFAULT_SWEET }}
+          ice={{ labels: ICE_LABEL, initial: DEFAULT_ICE }}
           maxQty={MAX_TOPPING_QTY}
           unitOf={(chosen) => lineUnit({ unitPrice: pickVariant.price, toppings: chosen })}
           onClose={() => setPicking(null)}
-          onConfirm={(chosen) => {
+          onConfirm={(choice) => {
             setPicking(null);
-            addLine(pickProduct, pickVariant, chosen);
+            addLine(pickProduct, pickVariant, choice);
           }}
           onRemoved={onToppingsRemoved}
         />

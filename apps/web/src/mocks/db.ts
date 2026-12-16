@@ -70,7 +70,7 @@ function fresh(): MockDb {
       { ...drink, id: "p-cfsd", name: "Cà phê sữa", variants: [cold(25000), hot(22000)], category_ids: [CAT_HOT_PICK, CAT_COFFEE] },
       { ...drink, id: "p-bacxiu", name: "Bạc xỉu", variants: [cold(29000)], category_ids: [CAT_COFFEE] },
       // Không danh mục: khách thấy trong nhóm "Khác".
-      // Món duy nhất gắn topping: bấm + ở món này mở bảng chọn topping, các món khác vào giỏ ngay.
+      // Món duy nhất gắn topping: bảng chọn của món này có thêm phần topping.
       {
         ...drink,
         id: "p-cacao",

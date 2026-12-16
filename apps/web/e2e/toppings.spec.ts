@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { addToCart, addWithToppings, cartCount, expect, openCartAndFillPhone, test, toppingSheet, uniq } from "./fixtures";
+import { addToCart, addWithToppings, expect, openCartAndFillPhone, optionsSheet, test, tick, uniq } from "./fixtures";
 
 // Trà đá của fixture giá 15.000đ; topping A 7.000đ, topping B 5.000đ.
 // A có `sort` nhỏ hơn B nên bảng chọn và dòng đơn luôn ghi A trước B.
@@ -83,25 +83,22 @@ test("topping: người bán tạo và gắn qua giao diện, khách chọn, đ�
   await form.getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(form).toBeHidden();
 
-  // 2. Trang khách đang mở nhận topping mà không tải lại. Trước khi menu mới tới, bấm + vẫn đưa trà thẳng vào giỏ:
-  // lần bấm đó thì bớt ra rồi thử lại, tới khi bảng chọn mở.
-  const picker = toppingSheet(customerPage, tea);
-  await expect(async () => {
-    const before = await cartCount(customerPage);
-    await plusOf(customerPage, tea).click();
-    try {
-      await expect(picker).toBeVisible({ timeout: 1000 });
-    } catch (err) {
-      if ((await cartCount(customerPage)) > before) {
-        await customerPage.getByRole("button", { name: `Bớt 1 ${tea} lạnh`, exact: true }).first().click();
-      }
-      throw err;
-    }
-  }).toPass(LIVE);
-
-  // 3. Chọn A ×2 và B ×1: nút thêm ghi giá một món 15.000 + 14.000 + 5.000.
-  await expect(picker.getByText("Topping cho 1 món, mỗi loại tối đa 10.")).toBeVisible();
+  // 2. Trang khách đang mở nhận topping mà không tải lại: bảng chọn của trà mở ra với độ ngọt và đá, và topping
+  // hiện ngay trong bảng đang mở khi menu mới tới.
+  const picker = optionsSheet(customerPage, tea);
+  await plusOf(customerPage, tea).click();
+  await expect(picker).toBeVisible();
   const plusA = picker.getByRole("button", { name: `Thêm 1 ${a}`, exact: true });
+  await expect(plusA).toBeVisible(LIVE);
+
+  // 3. Độ ngọt và đá tích sẵn mức mặc định; tích Ít ngọt và Không đá. Chọn A ×2 và B ×1: nút thêm ghi giá một
+  // món 15.000 + 14.000 + 5.000 (độ ngọt và đá không đổi giá).
+  await expect(picker.getByText("Chọn độ ngọt, đá, topping cho 1 món.")).toBeVisible();
+  await expect(picker.getByRole("radio", { name: "Vừa", exact: true })).toBeChecked();
+  await expect(picker.getByRole("radio", { name: "Đá bình thường", exact: true })).toBeChecked();
+  await tick(picker, "Ít ngọt");
+  await tick(picker, "Không đá");
+  await expect(picker.getByRole("radio", { name: "Vừa", exact: true })).not.toBeChecked();
   await plusA.click();
   await plusA.click();
   await picker.getByRole("button", { name: `Thêm 1 ${b}`, exact: true }).click();
@@ -128,7 +125,7 @@ test("topping: người bán tạo và gắn qua giao diện, khách chọn, đ�
   const [order] = await seller.ordersOf(table.partnerId);
   expect(order.total).toBe(68000);
   expect(order.items).toHaveLength(1);
-  expect(order.items[0]).toMatchObject({ qty: 2, unit_price: 15000, line_total: 68000 });
+  expect(order.items[0]).toMatchObject({ qty: 2, unit_price: 15000, line_total: 68000, sweet: "less", ice: "none" });
   expect(order.items[0].toppings?.map((t) => [t.name, t.price, t.qty])).toEqual([
     [a, PRICE_A, 2],
     [b, PRICE_B, 1],
@@ -166,7 +163,7 @@ test("topping: người bán tạo và gắn qua giao diện, khách chọn, đ�
   await expect(orderLine).toContainText("68.000đ");
 });
 
-test("topping: cùng món cùng topping thì gộp dòng, khác số lượng topping thì tách dòng, món không topping vào giỏ ngay", async ({
+test("topping: cùng món cùng topping thì gộp dòng, khác số lượng topping thì tách dòng, món không có gì để chọn vào giỏ ngay", async ({
   customerPage,
   seller,
   table,
@@ -193,9 +190,10 @@ test("topping: cùng món cùng topping thì gộp dòng, khác số lượng to
     [a, 2],
     [b, 2],
   ]);
-  // Nước suối không gắn topping: addToCart chờ giỏ tăng ngay sau lần bấm, và không có bảng chọn nào mở.
-  await addToCart(customerPage, table.water.name);
-  await expect(toppingSheet(customerPage, table.water.name)).toHaveCount(0);
+  // Nước suối không có độ ngọt, đá hay topping: bấm + là vào giỏ, không có bảng chọn nào mở.
+  await customerPage.getByRole("button", { name: `Thêm 1 ${table.water.name} lạnh`, exact: true }).first().click();
+  await expect(customerPage.getByRole("button", { name: /^Xem giỏ · 4 món/ })).toBeVisible();
+  await expect(optionsSheet(customerPage, table.water.name)).toHaveCount(0);
 
   const sheet = await openCartAndFillPhone(customerPage);
   const merged = cartLine(customerPage, `mỗi món: ${a} ×2 + ${b}`);
@@ -253,7 +251,7 @@ test("topping: người bán tắt thì giỏ đang mở bỏ topping đó, báo
   await sheet.getByRole("button", { name: "Đóng" }).click();
   await expect(sheet).toBeHidden();
   await plusOf(customerPage, tea).click();
-  const picker = toppingSheet(customerPage, tea);
+  const picker = optionsSheet(customerPage, tea);
   await expect(picker.getByRole("button", { name: `Thêm 1 ${a}`, exact: true })).toBeVisible();
   await expect(picker.getByText(b)).toHaveCount(0);
 
