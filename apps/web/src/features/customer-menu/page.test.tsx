@@ -21,15 +21,22 @@ function renderMenu() {
 
 type User = ReturnType<typeof userEvent.setup>;
 
-// addOne: bấm + trên dòng loại của món; món nằm ở nhiều mục thì có nhiều nút, bấm nút đầu.
-async function addOne(user: User, name: string, kind: "lạnh" | "nóng" = "lạnh") {
+// tapAdd: bấm + trên dòng loại của món; món nằm ở nhiều mục thì có nhiều nút, bấm nút đầu. Món có độ ngọt, đá
+// hoặc topping thì bảng chọn mở ra, món chưa vào giỏ.
+async function tapAdd(user: User, name: string, kind: "lạnh" | "nóng" = "lạnh") {
   await user.click((await screen.findAllByRole("button", { name: `Thêm 1 ${name} ${kind}` }))[0]);
 }
 
-// confirmToppings: bấm "Thêm vào giỏ" trong bảng chọn topping đang mở, không chọn topping nào, rồi chờ bảng đóng.
-async function confirmToppings(user: User) {
+// confirmOptions: bấm "Thêm vào giỏ" trong bảng chọn đang mở, giữ nguyên những gì đang chọn, rồi chờ bảng đóng.
+async function confirmOptions(user: User) {
   await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /^Thêm vào giỏ/ }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+}
+
+// addOne: thêm một đồ uống với lựa chọn mặc định: bấm + rồi bấm "Thêm vào giỏ" trong bảng chọn.
+async function addOne(user: User, name: string, kind: "lạnh" | "nóng" = "lạnh") {
+  await tapAdd(user, name, kind);
+  await confirmOptions(user);
 }
 
 const variantOf = (id: string, t: "cold" | "hot") => db.products.find((p) => p.id === id)!.variants.find((v) => v.temperature === t)!;
@@ -349,11 +356,15 @@ describe("trang menu khách", () => {
       expect(within(other).getByRole("heading", { name: "Nước suối" }).closest("li")).toHaveTextContent("Lạnh10.000đ");
     });
 
-    it("bấm + hiện toast và lời báo kèm loại, số món trên nút; − bớt và báo lại", async () => {
+    it("bấm + mở bảng chọn, món chưa vào giỏ; thêm xong hiện toast và lời báo kèm loại, số món trên nút; − bớt và báo lại", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       renderMenu();
-      await addOne(user, "Cà phê sữa");
+      await tapAdd(user, "Cà phê sữa");
+      expect(await screen.findByRole("dialog", { name: "Cà phê sữa · Lạnh 500ml" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Xem giỏ/ })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Đã thêm/)).not.toBeInTheDocument();
+      await confirmOptions(user);
       const toast = screen.getByText("Đã thêm 1 Cà phê sữa (lạnh · 500ml)");
       expect(toast).toHaveAttribute("aria-hidden", "true");
       expect(screen.getByText("Đã thêm Cà phê sữa (lạnh · 500ml) vào giỏ, giỏ có 1 món")).toHaveAttribute("role", "status");
@@ -469,15 +480,72 @@ describe("trang menu khách", () => {
     });
   });
 
+  describe("bảng chọn độ ngọt, đá khi bấm +", () => {
+    it("ô tích sẵn Vừa và Đá bình thường; tích Ít ngọt, Không đá rồi thêm: dòng giỏ và đơn gửi đúng lựa chọn", async () => {
+      const user = userEvent.setup();
+      const bodies = recordOrders();
+      const { router } = renderMenu();
+      await tapAdd(user, "Bạc xỉu");
+      const picker = await screen.findByRole("dialog", { name: "Bạc xỉu · Lạnh 500ml" });
+      expect(picker).toHaveAccessibleDescription("Chọn độ ngọt, đá cho 1 món.");
+      expect(within(within(picker).getByRole("group", { name: "Độ ngọt" })).getByRole("radio", { name: "Vừa" })).toBeChecked();
+      expect(within(within(picker).getByRole("group", { name: "Đá" })).getByRole("radio", { name: "Đá bình thường" })).toBeChecked();
+      await user.click(within(picker).getByRole("radio", { name: "Ít ngọt" }));
+      await user.click(within(picker).getByRole("radio", { name: "Không đá" }));
+      await confirmOptions(user);
+      expect(screen.getByText("Đã thêm 1 Bạc xỉu (lạnh · 500ml)")).toBeInTheDocument();
+
+      // Bấm + lần nữa: bảng mở lại với mức mặc định, không nhớ lựa chọn của món trước; thành một dòng giỏ riêng.
+      await tapAdd(user, "Bạc xỉu");
+      expect(within(await screen.findByRole("dialog")).getByRole("radio", { name: "Vừa" })).toBeChecked();
+      await confirmOptions(user);
+
+      await user.click(screen.getByRole("button", { name: /Xem giỏ · 2 món/ }));
+      const sheet = await screen.findByRole("dialog");
+      const lines = within(sheet)
+        .getAllByRole("group", { name: /^Số món Bạc xỉu/ })
+        .map((g) => g.closest("li")!);
+      expect(lines).toHaveLength(2);
+      for (const name of ["Ít ngọt", "Không đá"]) expect(within(lines[0]).getByRole("button", { name, pressed: true })).toBeInTheDocument();
+      for (const name of ["Vừa", "Đá bình thường"]) expect(within(lines[1]).getByRole("button", { name, pressed: true })).toBeInTheDocument();
+
+      await user.click(within(sheet).getByRole("button", { name: "Đặt nước" }));
+      await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/o\//));
+      expect(bodies[0].items).toEqual([
+        { product_id: "p-bacxiu", temperature: "cold", qty: 1, sweet: "less", ice: "none" },
+        { product_id: "p-bacxiu", temperature: "cold", qty: 1, sweet: "medium", ice: "normal" },
+      ]);
+    });
+
+    it("loại nóng chỉ có ô độ ngọt; đóng bảng thì không thêm món", async () => {
+      const user = userEvent.setup();
+      renderMenu();
+      await tapAdd(user, "Cà phê sữa", "nóng");
+      const picker = await screen.findByRole("dialog", { name: "Cà phê sữa · Nóng 360ml" });
+      expect(picker).toHaveAccessibleDescription("Chọn độ ngọt cho 1 món.");
+      expect(within(picker).getAllByRole("radio")).toHaveLength(3);
+      expect(within(picker).queryByRole("group", { name: "Đá" })).not.toBeInTheDocument();
+      await user.click(within(picker).getByRole("button", { name: "Đóng" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(screen.queryByRole("button", { name: /Xem giỏ/ })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Đã thêm/)).not.toBeInTheDocument();
+    });
+
+    it("món không có gì để chọn (Nước suối) vào giỏ ngay, không mở bảng", async () => {
+      const user = userEvent.setup();
+      renderMenu();
+      await tapAdd(user, "Nước suối");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Xem giỏ · 1 món/ })).toHaveTextContent("10.000đ");
+    });
+  });
+
   describe("giỏ", () => {
     it("dòng giỏ ghi loại màu theo loại; ly nóng không có Đá", async () => {
       const user = userEvent.setup();
       renderMenu();
-      // Cacao bạc hà có topping: mỗi lần bấm + phải qua bảng chọn topping.
       await addOne(user, "Cacao bạc hà", "nóng");
-      await confirmToppings(user);
       await addOne(user, "Cacao bạc hà", "lạnh");
-      await confirmToppings(user);
       await user.click(screen.getByRole("button", { name: /Xem giỏ · 2 món/ }));
       const sheet = await screen.findByRole("dialog");
       expect(within(sheet).getByText('Chỉnh độ ngọt, đá cho từng dòng. Mặc định là "Vừa".')).toBeInTheDocument();
@@ -853,7 +921,7 @@ describe("topping", () => {
     const bodies = orderBodies();
     const user = userEvent.setup();
     const { router } = renderMenu();
-    await addOne(user, "Cacao bạc hà");
+    await tapAdd(user, "Cacao bạc hà");
     const picker = await screen.findByRole("dialog", { name: "Cacao bạc hà · Lạnh 500ml" });
     // Chưa bấm "Thêm vào giỏ" thì món chưa vào giỏ.
     expect(screen.queryByRole("button", { name: /Xem giỏ/ })).not.toBeInTheDocument();
@@ -861,17 +929,17 @@ describe("topping", () => {
     await pick(user, "Trân châu đen", 2);
     await pick(user, "Nha đam");
     expect(within(picker).getByRole("button", { name: /^Thêm vào giỏ/ })).toHaveTextContent("Thêm vào giỏ · 44.000đ");
-    await confirmToppings(user);
+    await confirmOptions(user);
     expect(screen.getByText("Đã thêm 1 Cacao bạc hà (lạnh · 500ml)")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Xem giỏ · 1 món/ })).toHaveTextContent("44.000đ");
 
     // Ly thứ hai cùng topping, chọn theo thứ tự khác: gộp vào dòng cũ. Ly thứ ba không topping: dòng riêng.
-    await addOne(user, "Cacao bạc hà");
+    await tapAdd(user, "Cacao bạc hà");
     await pick(user, "Nha đam");
     await pick(user, "Trân châu đen", 2);
-    await confirmToppings(user);
-    await addOne(user, "Cacao bạc hà");
-    await confirmToppings(user);
+    await confirmOptions(user);
+    await tapAdd(user, "Cacao bạc hà");
+    await confirmOptions(user);
     expect(screen.getByRole("button", { name: /Xem giỏ · 3 món/ })).toHaveTextContent("113.000đ");
 
     await user.click(screen.getByRole("button", { name: /Xem giỏ · 3 món/ }));
@@ -912,35 +980,40 @@ describe("topping", () => {
     expect(db.orders[0].items[1]).not.toHaveProperty("toppings");
   });
 
-  it("bảng chọn topping nạp hỏng (rớt mạng): báo một dòng, món chưa vào giỏ; bấm + lại thì mở được", async () => {
-    vi.doMock("./components/topping-sheet", () => {
+  it("bảng chọn nạp hỏng (rớt mạng): báo một dòng, món chưa vào giỏ; bấm + lại thì mở được", async () => {
+    vi.doMock("./components/options-sheet", () => {
       throw new Error("rớt mạng");
     });
     const user = userEvent.setup();
     renderMenu();
     try {
-      await addOne(user, "Cacao bạc hà");
-      expect((await screen.findAllByText("Chưa tải được bảng chọn topping, bạn bấm lại nhé")).length).toBeGreaterThan(0);
+      await tapAdd(user, "Cacao bạc hà");
+      expect((await screen.findAllByText("Chưa tải được bảng chọn, bạn bấm lại nhé")).length).toBeGreaterThan(0);
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Xem giỏ/ })).not.toBeInTheDocument();
     } finally {
-      vi.doUnmock("./components/topping-sheet");
+      vi.doUnmock("./components/options-sheet");
     }
-    await addOne(user, "Cacao bạc hà");
+    await tapAdd(user, "Cacao bạc hà");
     expect(await screen.findByRole("dialog", { name: /Cacao bạc hà/ })).toBeInTheDocument();
   });
 
-  it("món không gắn topping, hoặc topping của món đang tắt hết, thì bấm + vào giỏ ngay", async () => {
+  it("món không gắn topping, hoặc topping của món đang tắt hết: bảng chọn chỉ có độ ngọt và đá", async () => {
     db.toppings = [];
     const user = userEvent.setup();
     renderMenu();
-    await addOne(user, "Cà phê sữa");
-    await addOne(user, "Cacao bạc hà");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    for (const name of ["Cà phê sữa", "Cacao bạc hà"]) {
+      await tapAdd(user, name);
+      const picker = await screen.findByRole("dialog", { name: new RegExp(name) });
+      expect(picker).toHaveAccessibleDescription("Chọn độ ngọt, đá cho 1 món.");
+      expect(within(picker).queryByRole("list", { name: "Topping" })).not.toBeInTheDocument();
+      expect(within(picker).queryByText(/Quán vừa hết topping/)).not.toBeInTheDocument();
+      await confirmOptions(user);
+    }
     expect(screen.getByRole("button", { name: /Xem giỏ · 2 món/ })).toHaveTextContent("60.000đ");
   });
 
-  it("menu của bản API chưa có topping (thiếu toppings và topping_ids) vẫn hiện và thêm món ngay", async () => {
+  it("menu của bản API chưa có topping (thiếu toppings và topping_ids) vẫn hiện và thêm được món", async () => {
     server.use(
       http.get("/api/t/:token", ({ request }) => {
         const { toppings: _t, ...menu } = mockMenu(request.headers.get("X-Client-Id") ?? "");
@@ -949,8 +1022,9 @@ describe("topping", () => {
     );
     const user = userEvent.setup();
     renderMenu();
-    await addOne(user, "Cacao bạc hà");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await tapAdd(user, "Cacao bạc hà");
+    expect(within(await screen.findByRole("dialog")).queryByRole("list", { name: "Topping" })).not.toBeInTheDocument();
+    await confirmOptions(user);
     expect(screen.getByRole("button", { name: /Xem giỏ · 1 món/ })).toHaveTextContent("35.000đ");
     // menu.updated của bản cũ cũng không có hai khoá này.
     const ws = await lastSocket();
@@ -962,10 +1036,10 @@ describe("topping", () => {
   it("quán tắt topping đang có trong giỏ: bỏ khỏi dòng, tổng giảm và báo một dòng; món vẫn ở giỏ", async () => {
     const user = userEvent.setup();
     renderMenu();
-    await addOne(user, "Cacao bạc hà");
+    await tapAdd(user, "Cacao bạc hà");
     await pick(user, "Trân châu đen");
     await pick(user, "Nha đam");
-    await confirmToppings(user);
+    await confirmOptions(user);
     expect(screen.getByRole("button", { name: /Xem giỏ · 1 món/ })).toHaveTextContent("47.000đ");
 
     const ws = await lastSocket();
@@ -983,7 +1057,7 @@ describe("topping", () => {
     // Bảng chọn mở lại không còn topping vừa tắt.
     await user.click(within(sheet).getByRole("button", { name: "Đóng" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await addOne(user, "Cacao bạc hà");
+    await tapAdd(user, "Cacao bạc hà");
     const picker = await screen.findByRole("dialog", { name: /Cacao bạc hà/ });
     expect(within(picker).queryByRole("button", { name: "Thêm 1 Nha đam" })).not.toBeInTheDocument();
     expect(within(picker).getByRole("button", { name: "Thêm 1 Trân châu đen" })).toBeInTheDocument();
@@ -992,9 +1066,9 @@ describe("topping", () => {
   it("quán tắt topping khi giỏ đang mở: lời báo hiện ngay trong giỏ", async () => {
     const user = userEvent.setup();
     renderMenu();
-    await addOne(user, "Cacao bạc hà");
+    await tapAdd(user, "Cacao bạc hà");
     await pick(user, "Nha đam", 2);
-    await confirmToppings(user);
+    await confirmOptions(user);
     await user.click(screen.getByRole("button", { name: /Xem giỏ · 1 món/ }));
     const sheet = await screen.findByRole("dialog");
     expect(cartLines(sheet)[0]).toHaveTextContent("Nha đam ×2");
@@ -1011,7 +1085,7 @@ describe("topping", () => {
   it("quán tắt topping khi bảng chọn đang mở: lựa chọn bị bỏ, giá tính lại và báo trong bảng", async () => {
     const user = userEvent.setup();
     renderMenu();
-    await addOne(user, "Cacao bạc hà");
+    await tapAdd(user, "Cacao bạc hà");
     await pick(user, "Nha đam");
     await pick(user, "Trân châu đen");
     const picker = await screen.findByRole("dialog");
@@ -1022,14 +1096,14 @@ describe("topping", () => {
     expect(await within(picker).findByRole("status")).toHaveTextContent(GONE);
     expect(within(picker).queryByText("Nha đam")).not.toBeInTheDocument();
     expect(within(picker).getByRole("button", { name: /^Thêm vào giỏ/ })).toHaveTextContent("Thêm vào giỏ · 42.000đ");
-    await confirmToppings(user);
+    await confirmOptions(user);
     expect(screen.getByRole("button", { name: /Xem giỏ · 1 món/ })).toHaveTextContent("42.000đ");
   });
 
   it("loại của món hết khi bảng chọn đang mở thì bảng đóng, không thêm gì vào giỏ", async () => {
     const user = userEvent.setup();
     renderMenu();
-    await addOne(user, "Cacao bạc hà");
+    await tapAdd(user, "Cacao bạc hà");
     await pick(user, "Nha đam");
     const ws = await lastSocket();
     variantOf("p-cacao", "cold").available = false;
@@ -1041,10 +1115,10 @@ describe("topping", () => {
   it("409 TOPPING_UNAVAILABLE khi realtime chưa kịp báo: bỏ topping khỏi giỏ, giữ key, không tạo đơn; đặt lại thì được", async () => {
     const user = userEvent.setup();
     const { router } = renderMenu();
-    await addOne(user, "Cacao bạc hà");
+    await tapAdd(user, "Cacao bạc hà");
     await pick(user, "Nha đam");
     await pick(user, "Trân châu đen");
-    await confirmToppings(user);
+    await confirmOptions(user);
     // Người bán tắt Nha đam nhưng trang chưa nhận menu.updated.
     db.toppings = db.toppings.filter((t) => t.id !== MOCK_TOPPING_ALOE);
     await user.click(screen.getByRole("button", { name: /Xem giỏ · 1 món/ }));
@@ -1072,11 +1146,11 @@ describe("topping", () => {
     const user = userEvent.setup();
     const { router } = renderMenu();
     // Hai dòng cùng món, khác topping.
-    await addOne(user, "Cacao bạc hà");
+    await tapAdd(user, "Cacao bạc hà");
     await pick(user, "Trân châu đen", 2);
-    await confirmToppings(user);
-    await addOne(user, "Cacao bạc hà");
-    await confirmToppings(user);
+    await confirmOptions(user);
+    await tapAdd(user, "Cacao bạc hà");
+    await confirmOptions(user);
     // Chờ báo giá về rồi mới chọn được ưu đãi.
     expect(await screen.findByText("Có ưu đãi \u221270.000đ · mở giỏ để áp dụng")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Xem giỏ · 2 món/ }));
@@ -1115,11 +1189,11 @@ describe("topping", () => {
     );
     const user = userEvent.setup();
     renderMenu();
-    await addOne(user, "Cacao bạc hà");
+    await tapAdd(user, "Cacao bạc hà");
     await pick(user, "Trân châu đen");
-    await confirmToppings(user);
-    await addOne(user, "Cacao bạc hà");
-    await confirmToppings(user);
+    await confirmOptions(user);
+    await tapAdd(user, "Cacao bạc hà");
+    await confirmOptions(user);
     expect(await screen.findByText("Có ưu đãi \u221210.000đ · mở giỏ để áp dụng")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Xem giỏ · 2 món/ }));
     const sheet = await screen.findByRole("dialog");

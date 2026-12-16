@@ -351,24 +351,37 @@ export function ageOrder(id: string, seconds: number) {
   sql(`UPDATE orders SET created_at = now() - interval '${seconds} seconds' WHERE id = '${id}' AND status = 'sent'`);
 }
 
-// addToCart bấm + trên dòng loại của món (mặc định Lạnh; đồ ăn là "none", nút không ghi loại).
-// Món nằm ở nhiều mục danh mục thì có nhiều nút: bấm nút đầu.
+// addToCart thêm một món với lựa chọn mặc định: bấm + trên dòng loại của món (mặc định Lạnh; đồ ăn là "none",
+// nút không ghi loại). Món nằm ở nhiều mục danh mục thì có nhiều nút: bấm nút đầu. Món có độ ngọt, đá hoặc
+// topping thì bảng chọn mở ra: bấm "Thêm vào giỏ" để giữ mức tích sẵn; món không có gì để chọn vào giỏ ngay.
 export async function addToCart(page: Page, productName: string, temperature: Temperature | "none" = "cold") {
   const word = { cold: " lạnh", hot: " nóng", none: "" }[temperature];
   const plus = page.getByRole("button", { name: `Thêm 1 ${productName}${word}`, exact: true }).first();
   await expect(plus).toBeVisible();
-  const before = await cartCount(page);
+  const added = page.getByRole("button", { name: new RegExp(`^Xem giỏ · ${(await cartCount(page)) + 1} món`) });
+  const sheet = optionsSheet(page, productName);
   await plus.click();
-  await expect(page.getByRole("button", { name: new RegExp(`^Xem giỏ · ${before + 1} món`) })).toBeVisible();
+  await expect(added.or(sheet)).toBeVisible();
+  if (await sheet.isVisible()) {
+    await sheet.getByRole("button", { name: /^Thêm vào giỏ/ }).click();
+    await expect(sheet).toBeHidden();
+  }
+  await expect(added).toBeVisible();
 }
 
-// toppingSheet: bảng chọn topping mở ra khi bấm + ở món có topping; tên bảng bắt đầu bằng tên món.
-export function toppingSheet(page: Page, productName: string) {
+// optionsSheet: bảng chọn độ ngọt, đá, topping mở ra khi bấm + ở món có gì để chọn; tên bảng bắt đầu bằng tên món.
+export function optionsSheet(page: Page, productName: string) {
   return page.getByRole("dialog", { name: productName });
 }
 
-// addWithToppings: bấm + ở món có topping → bấm + từng topping đủ số phần → "Thêm vào giỏ".
-// addToCart không dùng được cho món này vì nó chờ giỏ tăng ngay sau lần bấm đầu.
+// tick: tích một ô độ ngọt hoặc đá trong bảng chọn. Ô radio gốc bị ẩn khỏi mắt, khách bấm vào nhãn của nó.
+export async function tick(sheet: Locator, label: string) {
+  await sheet.getByText(label, { exact: true }).click();
+  await expect(sheet.getByRole("radio", { name: label, exact: true })).toBeChecked();
+}
+
+// addWithToppings: bấm + ở món có topping → bấm + từng topping đủ số phần → "Thêm vào giỏ", giữ độ ngọt và đá
+// tích sẵn.
 export async function addWithToppings(
   page: Page,
   productName: string,
@@ -378,7 +391,7 @@ export async function addWithToppings(
   const word = { cold: " lạnh", hot: " nóng", none: "" }[temperature];
   const before = await cartCount(page);
   await page.getByRole("button", { name: `Thêm 1 ${productName}${word}`, exact: true }).first().click();
-  const sheet = toppingSheet(page, productName);
+  const sheet = optionsSheet(page, productName);
   await expect(sheet).toBeVisible();
   for (const [topping, qty] of picks) {
     const plus = sheet.getByRole("button", { name: `Thêm 1 ${topping}`, exact: true });

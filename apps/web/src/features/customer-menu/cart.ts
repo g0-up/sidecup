@@ -77,8 +77,16 @@ export function maxQtyAt(state: CartState, index: number): number {
   return Math.max(1, MAX_ITEMS_PER_ORDER - cartCount(state) + (line?.qty ?? 0));
 }
 
-// lineFor: dòng giỏ một món cho một lần bấm + trên dòng loại, với độ ngọt và đá mặc định và topping vừa chọn.
-export function lineFor(product: MenuProduct, variant: MenuVariant, toppings: CartTopping[] = []): CartLine {
+// Lựa chọn của khách cho một món ở bảng chọn; null: món hoặc loại không có tuỳ chọn đó.
+export interface LineChoice {
+  sweet: Sweet | null;
+  ice: Ice | null;
+  toppings: CartTopping[];
+}
+
+// lineFor: dòng giỏ một món cho một lần thêm, theo lựa chọn ở bảng chọn. Thiếu lựa chọn nào (món vào giỏ thẳng,
+// không qua bảng) thì lấy độ ngọt, đá mặc định và không topping.
+export function lineFor(product: MenuProduct, variant: MenuVariant, choice: Partial<LineChoice> = {}): CartLine {
   return {
     productId: product.id,
     temperature: variant.temperature,
@@ -86,9 +94,9 @@ export function lineFor(product: MenuProduct, variant: MenuVariant, toppings: Ca
     volumeMl: variant.volume_ml,
     unitPrice: variant.price,
     qty: 1,
-    sweet: product.has_sweet ? DEFAULT_SWEET : null,
-    ice: variant.has_ice ? DEFAULT_ICE : null,
-    toppings,
+    sweet: product.has_sweet ? (choice.sweet ?? DEFAULT_SWEET) : null,
+    ice: variant.has_ice ? (choice.ice ?? DEFAULT_ICE) : null,
+    toppings: choice.toppings ?? [],
   };
 }
 

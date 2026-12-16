@@ -73,6 +73,18 @@ describe("lineFor", () => {
     expect(hot).toMatchObject({ temperature: "hot", volumeMl: 360, unitPrice: 22000, sweet: "medium", ice: null });
     expect(lineFor(water, water.variants[0])).toMatchObject({ sweet: null, ice: null, volumeMl: null });
   });
+
+  it("lấy độ ngọt và đá khách chọn ở bảng chọn; món hoặc loại không có tuỳ chọn đó thì vẫn null", () => {
+    const choice = { sweet: "less", ice: "none", toppings: [] } as const;
+    expect(lineFor(cfs, cfs.variants[0], { ...choice, toppings: [] })).toMatchObject({ sweet: "less", ice: "none" });
+    expect(lineFor(cfs, cfs.variants[1], { ...choice, toppings: [] })).toMatchObject({ sweet: "less", ice: null });
+    expect(lineFor(water, water.variants[0], { ...choice, toppings: [] })).toMatchObject({ sweet: null, ice: null });
+    // Bảng chọn trả null cho nhóm nó không hiện: dòng giỏ vẫn theo menu, không mất mức mặc định.
+    expect(lineFor(cfs, cfs.variants[0], { sweet: null, ice: null, toppings: [] })).toMatchObject({
+      sweet: "medium",
+      ice: "normal",
+    });
+  });
 });
 
 describe("lineFor đồ ăn", () => {
@@ -273,7 +285,7 @@ describe("giỏ có topping", () => {
   const milkTea = product("milktea", [variant("cold")], { name: "Trà sữa", topping_ids: [pearl.id, aloe.id] });
   const cup = milkTea.variants[0];
   const top = (t: MenuTopping, qty: number): CartTopping => ({ id: t.id, name: t.name, price: t.price, qty });
-  const line = (qty: number, ...tops: CartTopping[]): CartLine => ({ ...lineFor(milkTea, cup, tops), qty });
+  const line = (qty: number, ...tops: CartTopping[]): CartLine => ({ ...lineFor(milkTea, cup, { toppings: tops }), qty });
   const add = (state: CartLine[], l: CartLine) => cartReducer(state, { type: "add", line: l });
 
   it("ví dụ nghiệm thu: Trà sữa 25.000đ + Trân châu đen ×2 + Nha đam, 2 ly là 88.000đ", () => {
@@ -325,8 +337,8 @@ describe("giỏ có topping", () => {
       expect(orderItems(saved)[0].toppings).toEqual([{ id: pearl.id, qty: 1 }]);
     });
     it("toppings rỗng như không gửi", () => {
-      expect(qtys([lineFor(milkTea, cup, []), lineFor(milkTea, cup)])).toEqual([2]);
-      expect(orderItems([lineFor(milkTea, cup, [])])[0]).not.toHaveProperty("toppings");
+      expect(qtys([lineFor(milkTea, cup, { toppings: [] }), lineFor(milkTea, cup)])).toEqual([2]);
+      expect(orderItems([lineFor(milkTea, cup, { toppings: [] })])[0]).not.toHaveProperty("toppings");
     });
     it("khác ngọt đá thì tách dù cùng topping", () => {
       expect(qtys([{ ...line(1, top(pearl, 1)), sweet: "less" }, line(1, top(pearl, 1))])).toEqual([1, 1]);
@@ -361,7 +373,7 @@ describe("giỏ có topping", () => {
 
     it("topping bị gỡ khỏi món nhưng còn ở món khác: chỉ dòng của món đó mất topping", () => {
       const other = product("other", [variant("cold")], { topping_ids: [pearl.id] });
-      const otherLine = lineFor(other, other.variants[0], [top(pearl, 1)]);
+      const otherLine = lineFor(other, other.variants[0], { toppings: [top(pearl, 1)] });
       const next = refreshPrices([line(1, top(pearl, 1)), otherLine], [{ ...milkTea, topping_ids: [aloe.id] }, other], menuToppings);
       expect(next).toEqual([line(1), otherLine]);
     });
@@ -374,7 +386,7 @@ describe("giỏ có topping", () => {
 
     it("dòng bỏ topping đứng trước dòng trùng vẫn gộp; hai dòng vừa tách không đổi khoá thì giữ nguyên", () => {
       const other = product("other", [variant("cold")], { topping_ids: [pearl.id] });
-      const otherLine = lineFor(other, other.variants[0], [top(pearl, 1)]);
+      const otherLine = lineFor(other, other.variants[0], { toppings: [top(pearl, 1)] });
       const s = [line(2, top(aloe, 1)), otherLine, line(1)];
       const next = refreshPrices(s, [{ ...milkTea, topping_ids: [pearl.id] }, other], [pearl]);
       expect(next).toEqual([line(3), otherLine]);
@@ -412,8 +424,8 @@ describe("giỏ có topping", () => {
 
   describe("dropToppings", () => {
     const other = product("other", [variant("cold"), variant("hot")], { topping_ids: [pearl.id] });
-    const otherCold = lineFor(other, other.variants[0], [top(pearl, 1)]);
-    const otherHot = lineFor(other, other.variants[1], [top(pearl, 1)]);
+    const otherCold = lineFor(other, other.variants[0], { toppings: [top(pearl, 1)] });
+    const otherHot = lineFor(other, other.variants[1], { toppings: [top(pearl, 1)] });
 
     it("chỉ bỏ topping ở đúng món và loại bị từ chối; topping đó ở món khác giữ nguyên", () => {
       const s = [line(1, top(pearl, 2), top(aloe, 1)), otherCold, otherHot];
