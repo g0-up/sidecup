@@ -12,6 +12,8 @@ import {
   cartTotal,
   dropToppings,
   lineFor,
+  lineUnit,
+  MAX_TOPPING_QTY,
   orderVerb,
   qtyOf,
   refreshPrices,
@@ -31,7 +33,7 @@ import { MyOrders } from "./components/my-orders";
 import { OrderingBanner } from "./components/ordering-banner";
 import { orderingMessage } from "./ordering-message";
 import { MenuBrowser } from "./components/menu-browser";
-import { ToppingSheet } from "./components/topping-sheet";
+import { StepButtons } from "./components/step-buttons";
 import { useCart } from "./hooks/use-cart";
 import { useMenu, type MenuState } from "./hooks/use-menu";
 import { useQuote } from "./hooks/use-quote";
@@ -39,6 +41,8 @@ import { checkout, lineDiscounts, nudgeDiscount, offerRows, reconcileSelection }
 import { clearIdempotencyKey, ensureIdempotencyKey, orderItems, submitReducer } from "./submit";
 
 const ANNOUNCE_MS = 3000;
+
+type ToppingSheet = typeof import("./components/topping-sheet").ToppingSheet;
 
 // Lời báo một dòng khi quán vừa tắt, lưu trữ hoặc gỡ topping khách đang chọn.
 const toppingsGone = (names: string[]) => `Quán vừa hết ${names.join(", ")}, đã bỏ khỏi giỏ`;
@@ -128,6 +132,28 @@ function MenuPage({ token }: { token: string }) {
     if (gone.length > 0) notify(toppingsGone(gone));
     dispatch({ type: "replace", state: next });
   }, [menu, products, toppings, cart, dispatch, notify]);
+
+  // Bảng chọn topping nạp riêng, ngay khi menu có topping: quán không bán topping thì khách không phải tải,
+  // và route khách nằm trong ngân sách JS. Nạp hỏng (rớt mạng) thì đóng bảng và báo; lần bấm + sau nạp lại.
+  const [ToppingSheet, setToppingSheet] = useState<ToppingSheet | null>(null);
+  const sheetMissing = toppings.length > 0 && !ToppingSheet;
+  useEffect(() => {
+    if (!sheetMissing) return;
+    let live = true;
+    import("./components/topping-sheet").then(
+      (m) => {
+        if (live) setToppingSheet(() => m.ToppingSheet);
+      },
+      () => {
+        if (!live || !picking) return;
+        setPicking(null);
+        notify("Chưa tải được bảng chọn topping, bạn bấm lại nhé");
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [sheetMissing, picking, notify]);
 
   // Bảng chọn topping theo menu hiện tại: món hoặc loại vừa hết, vừa bị gỡ thì bảng đóng.
   const pickProduct = picking ? products.find((x) => x.id === picking.productId) : undefined;
@@ -262,13 +288,16 @@ function MenuPage({ token }: { token: string }) {
       </p>
       {/* Sheet đang mở thì lời báo hiện trong sheet: toast của trang nằm dưới nền mờ của dialog. */}
       <AddedToast text={sheetOpen ? "" : toast} />
-      {pickProduct && pickVariant && (
+      {ToppingSheet && pickProduct && pickVariant && (
         <ToppingSheet
           key={`${pickProduct.id}:${pickVariant.temperature}`}
           product={pickProduct}
           variant={pickVariant}
           toppings={toppingsFor(pickProduct, m.toppings)}
           notice={toast}
+          Steps={StepButtons}
+          maxQty={MAX_TOPPING_QTY}
+          unitOf={(chosen) => lineUnit({ unitPrice: pickVariant.price, toppings: chosen })}
           onClose={() => setPicking(null)}
           onConfirm={(chosen) => {
             setPicking(null);

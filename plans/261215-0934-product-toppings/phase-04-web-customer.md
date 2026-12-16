@@ -53,7 +53,7 @@ Dùng lại từ phase 3: kiểu `OrderTopping` và hàm `toppingsText` trong `s
 - [x] Nút +/− 44px, có `aria-label` ("Thêm 1 Trân châu đen", "Bớt 1 Trân châu đen"); số lượng nằm trong vùng `aria-live="polite"`; đóng bảng trả focus về nút `+` đã bấm.
 - [x] Bảng đang mở mà menu đổi: topping vừa tắt biến mất khỏi danh sách và khỏi lựa chọn (nếu khách đã chọn nó thì báo bằng toast như ở giỏ); món hoặc loại vừa hết thì đóng bảng.
 - [x] `page.tsx`: `addOne` kiểm `p.topping_ids.length > 0`: có thì mở bảng cho (món, loại), không thì thêm ngay như hiện tại. Xác nhận bảng thì `dispatch add` với `lineFor(p, v, toppings)` và hiện toast/lời báo như `addOne` đang làm. `removeOne` giữ nguyên (bớt ở dòng cuối của loại đó).
-- [ ] Nạp `topping-sheet.tsx` bằng `lazy` nếu `make size` cho thấy chunk khách sát ngân sách; ngược lại import thẳng. `scripts/check-size.mjs` chỉ đếm import tĩnh, nên chọn `lazy` thì phải xem thêm kích thước chunk mới trong kết quả `make build`.
+- [x] Nạp `topping-sheet.tsx` bằng `lazy` nếu `make size` cho thấy chunk khách sát ngân sách; ngược lại import thẳng. `scripts/check-size.mjs` chỉ đếm import tĩnh, nên chọn `lazy` thì phải xem thêm kích thước chunk mới trong kết quả `make build`.
 
 ### Giỏ, báo giá, đặt đơn
 

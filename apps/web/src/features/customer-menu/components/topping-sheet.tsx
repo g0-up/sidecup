@@ -5,8 +5,8 @@ import { cn } from "@/shared/lib/utils";
 import { BottomSheet } from "@/shared/ui/bottom-sheet";
 import { Button } from "@/shared/ui/button";
 import type { MenuProduct, MenuTopping, MenuVariant } from "../api";
-import { lineUnit, MAX_TOPPING_QTY, type CartTopping } from "../cart";
-import { StepButtons } from "./step-buttons";
+import type { CartTopping } from "../cart";
+import type { StepButtons } from "./step-buttons";
 
 interface Props {
   product: MenuProduct;
@@ -20,6 +20,14 @@ interface Props {
   onConfirm: (toppings: CartTopping[]) => void;
   // Topping khách đã chọn vừa bị quán tắt, lưu trữ hoặc gỡ khỏi món.
   onRemoved: (names: string[]) => void;
+  // Ba phần của trang menu, nhận qua props thay vì import. Bảng này là chunk nạp riêng (xem page.tsx): import
+  // thẳng module riêng của trang thì chunk trang phải export cho chunk này và mất khoá `src/…/page.tsx` trong
+  // manifest, làm scripts/check-size.mjs không đo được route khách. Chỉ import kiểu từ các module đó.
+  Steps: typeof StepButtons;
+  // Số phần tối đa của một topping trên một món.
+  maxQty: number;
+  // Giá một món kèm các topping đang chọn.
+  unitOf: (toppings: CartTopping[]) => number;
 }
 
 // Số lượng đã chọn theo mã topping; giữ kèm tên để còn báo được khi topping biến mất khỏi menu.
@@ -27,7 +35,7 @@ type Selection = Record<string, { name: string; qty: number }>;
 
 // ToppingSheet: bảng chọn topping cho MỘT món, mở sau khi khách bấm + ở món có topping.
 // Bấm "Thêm vào giỏ" mà không chọn gì vẫn thêm món. Đóng bảng trả focus về nút + đã bấm (dialog gốc lo).
-export function ToppingSheet({ product, variant, toppings, notice, onClose, onConfirm, onRemoved }: Props) {
+export function ToppingSheet({ product, variant, toppings, notice, onClose, onConfirm, onRemoved, Steps, maxQty, unitOf }: Props) {
   const [sel, setSel] = useState<Selection>({});
 
   // Menu đổi khi bảng đang mở: topping không còn bán rời khỏi lựa chọn, và báo nếu khách đã chọn nó.
@@ -42,13 +50,13 @@ export function ToppingSheet({ product, variant, toppings, notice, onClose, onCo
     const qty = sel[t.id]?.qty ?? 0;
     return qty > 0 ? [{ id: t.id, name: t.name, price: t.price, qty }] : [];
   });
-  const unit = lineUnit({ unitPrice: variant.price, toppings: chosen });
+  const unit = unitOf(chosen);
   // "Trà sữa · Lạnh 500ml"; đồ ăn chỉ có tên.
   const badge = badgeText(variant.temperature, variant.volume_ml).replace(" · ", " ");
 
   const step = (t: MenuTopping, by: number) =>
     setSel((prev) => {
-      const qty = Math.min(MAX_TOPPING_QTY, (prev[t.id]?.qty ?? 0) + by);
+      const qty = Math.min(maxQty, (prev[t.id]?.qty ?? 0) + by);
       if (qty > 0) return { ...prev, [t.id]: { name: t.name, qty } };
       return Object.fromEntries(Object.entries(prev).filter(([id]) => id !== t.id));
     });
@@ -60,14 +68,14 @@ export function ToppingSheet({ product, variant, toppings, notice, onClose, onCo
         if (!open) onClose();
       }}
       title={badge ? `${product.name} · ${badge}` : product.name}
-      description={`Topping cho 1 món, mỗi loại tối đa ${MAX_TOPPING_QTY}.`}
+      description={`Topping cho 1 món, mỗi loại tối đa ${maxQty}.`}
       notice={notice}
     >
       {toppings.length > 0 ? (
         <ul className="divide-y px-4" aria-label="Topping">
           {toppings.map((t) => {
             const qty = sel[t.id]?.qty ?? 0;
-            const max = qty >= MAX_TOPPING_QTY;
+            const max = qty >= maxQty;
             return (
               <li key={t.id} className="flex min-h-16 items-center gap-3 py-2">
                 {t.image_url ? (
@@ -92,10 +100,10 @@ export function ToppingSheet({ product, variant, toppings, notice, onClose, onCo
                   <span className={cn("block leading-snug break-words", qty > 0 && "font-semibold")}>{t.name}</span>
                   <span className="block text-sm text-muted-foreground tabular-nums">
                     {t.price > 0 ? `+${formatVND(t.price)}` : "0đ"}
-                    {max && ` · tối đa ${MAX_TOPPING_QTY}`}
+                    {max && ` · tối đa ${maxQty}`}
                   </span>
                 </span>
-                <StepButtons
+                <Steps
                   who={t.name}
                   qty={qty}
                   canAdd={!max}

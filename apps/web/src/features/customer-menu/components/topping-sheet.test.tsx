@@ -2,6 +2,8 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { MenuProduct, MenuTopping } from "../api";
+import { lineUnit, MAX_TOPPING_QTY, type CartTopping } from "../cart";
+import { StepButtons } from "./step-buttons";
 import { ToppingSheet } from "./topping-sheet";
 
 const pearl: MenuTopping = { id: "t-pearl", name: "Trân châu đen", price: 7000, image_url: null };
@@ -22,7 +24,10 @@ function setup(toppings: MenuTopping[] = [pearl, aloe, rice], product: MenuProdu
   const onConfirm = vi.fn();
   const onRemoved = vi.fn();
   const onClose = vi.fn();
-  const props = { product, variant: product.variants[0], onClose, onConfirm, onRemoved };
+  const variant = product.variants[0];
+  // Trang menu truyền ba phần này vào bảng; test dùng đúng bản thật.
+  const unitOf = (chosen: CartTopping[]) => lineUnit({ unitPrice: variant.price, toppings: chosen });
+  const props = { product, variant, onClose, onConfirm, onRemoved, Steps: StepButtons, maxQty: MAX_TOPPING_QTY, unitOf };
   const view = render(<ToppingSheet {...props} toppings={toppings} />);
   const show = (next: MenuTopping[], notice?: string) => view.rerender(<ToppingSheet {...props} toppings={next} notice={notice} />);
   return { user: userEvent.setup(), onConfirm, onRemoved, onClose, show };
