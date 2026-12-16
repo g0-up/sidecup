@@ -912,6 +912,24 @@ describe("topping", () => {
     expect(db.orders[0].items[1]).not.toHaveProperty("toppings");
   });
 
+  it("bảng chọn topping nạp hỏng (rớt mạng): báo một dòng, món chưa vào giỏ; bấm + lại thì mở được", async () => {
+    vi.doMock("./components/topping-sheet", () => {
+      throw new Error("rớt mạng");
+    });
+    const user = userEvent.setup();
+    renderMenu();
+    try {
+      await addOne(user, "Cacao bạc hà");
+      expect((await screen.findAllByText("Chưa tải được bảng chọn topping, bạn bấm lại nhé")).length).toBeGreaterThan(0);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Xem giỏ/ })).not.toBeInTheDocument();
+    } finally {
+      vi.doUnmock("./components/topping-sheet");
+    }
+    await addOne(user, "Cacao bạc hà");
+    expect(await screen.findByRole("dialog", { name: /Cacao bạc hà/ })).toBeInTheDocument();
+  });
+
   it("món không gắn topping, hoặc topping của món đang tắt hết, thì bấm + vào giỏ ngay", async () => {
     db.toppings = [];
     const user = userEvent.setup();
