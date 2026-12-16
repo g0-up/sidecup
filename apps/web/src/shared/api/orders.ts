@@ -14,6 +14,17 @@ export interface OrderItem {
   line_total: number;
   // Phần giảm của dòng khi đơn có ưu đãi; line_total vẫn là giá gốc.
   discount?: number;
+  // Topping của dòng, chụp tên và giá lúc đặt; dòng không có topping thì không có trường này.
+  // line_total = (unit_price + Σ price × qty của topping) × qty.
+  toppings?: OrderTopping[];
+}
+
+export interface OrderTopping {
+  id: string;
+  name: string;
+  price: number;
+  // Số phần cho mỗi món của dòng.
+  qty: number;
 }
 
 export type PaymentPreference = "cod" | "transfer";
@@ -72,4 +83,12 @@ export function itemOptions(it: Pick<OrderItem, "sweet" | "ice" | "temperature" 
   return [badgeText(it.temperature, it.volume_ml), it.sweet && SWEET_TEXT[it.sweet], it.ice && ICE_TEXT[it.ice]]
     .filter(Boolean)
     .join(" · ");
+}
+
+// Topping của một dòng: "Trân châu đen ×2 + Nha đam"; dòng có từ 2 món ghi "mỗi món: …" vì số lượng topping tính
+// cho từng món. Trùng với phần trong ngoặc vuông của OrderItem.Label() ở API (tin Zalo).
+export function toppingsText(toppings: readonly Pick<OrderTopping, "name" | "qty">[], lineQty: number): string {
+  if (toppings.length === 0) return "";
+  const text = toppings.map((t) => (t.qty > 1 ? `${t.name} ×${t.qty}` : t.name)).join(" + ");
+  return lineQty > 1 ? `mỗi món: ${text}` : text;
 }

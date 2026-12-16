@@ -1,5 +1,6 @@
 import { Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { toppingsText } from "@/shared/api/orders";
 import { formatDiscount, formatVND } from "@/shared/lib/money";
 import { isTemperature, TEMP_COLOR, TEMP_ICON } from "@/shared/lib/product-badge";
 import { isVNMobile } from "@/shared/lib/phone";
@@ -16,10 +17,12 @@ import {
   cartTotal,
   ICE_LABEL,
   lineBadge,
+  lineUnit,
   MAX_ITEMS_PER_ORDER,
   maxQtyAt,
   orderVerb,
   SWEET_LABEL,
+  toppingSignature,
   variantKey,
   withOptions,
   type CartAction,
@@ -39,6 +42,8 @@ export const ADDRESS_MAX = 200;
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  // Lời báo của trang (vd. "Quán vừa hết Nha đam, đã bỏ khỏi giỏ") hiện ở đầu giỏ khi giỏ đang mở.
+  notice?: string;
   cart: CartState;
   dispatch: (a: CartAction) => void;
   // Loại đã hết hoặc không còn trên menu: dòng của loại đó ghi "Hết món" và khoá nút đặt.
@@ -68,7 +73,7 @@ const optionId = (index: number, group: Group, value: string) => `cart-opt-${ind
 function lineKeys(cart: CartState): string[] {
   const seen = new Map<string, number>();
   return cart.map((l) => {
-    const base = `${variantKey(l)}-${l.sweet}-${l.ice}`;
+    const base = `${variantKey(l)}-${l.sweet}-${l.ice}-${toppingSignature(l.toppings)}`;
     const n = seen.get(base) ?? 0;
     seen.set(base, n + 1);
     return `${base}-${n}`;
@@ -143,6 +148,7 @@ export function CartSheet(p: Props) {
       open={p.open}
       onOpenChange={p.onOpenChange}
       title="Giỏ của bạn"
+      notice={p.notice}
       description={hasOptions ? 'Chỉnh độ ngọt, đá cho từng dòng. Mặc định là "Vừa".' : `Kiểm tra món rồi bấm ${verb}`}
     >
       <form
@@ -172,7 +178,7 @@ export function CartSheet(p: Props) {
                       </p>
                     )}
                   </div>
-                  <LineAmount amount={l.unitPrice * l.qty} discount={p.lineDiscounts[i] ?? 0} />
+                  <LineAmount amount={lineUnit(l) * l.qty} discount={p.lineDiscounts[i] ?? 0} />
                 </div>
                 <div className="flex items-center justify-between">
                   <QtyStepper
@@ -210,6 +216,7 @@ export function CartSheet(p: Props) {
                     onChange={(v) => setOptions(i, l, "ice", v)}
                   />
                 )}
+                {l.toppings.length > 0 && <p className="text-sm text-muted-foreground">{toppingsText(l.toppings, l.qty)}</p>}
                 {l.qty > 1 && (l.sweet || l.ice) && (
                   <button
                     type="button"

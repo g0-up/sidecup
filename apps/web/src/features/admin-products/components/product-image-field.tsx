@@ -15,6 +15,8 @@ interface Props {
   // null: xoá lỗi cũ khi bắt đầu chọn ảnh khác.
   onError: (message: string | null) => void;
   onBusyChange: (busy: boolean) => void;
+  // Tên thứ có ảnh, dùng trong nhãn đọc màn hình: "món" (mặc định) hoặc "topping".
+  subject?: string;
 }
 
 function uploadError(err: unknown): string {
@@ -27,9 +29,9 @@ function uploadError(err: unknown): string {
   return err instanceof Error ? err.message : errorMessage(err);
 }
 
-// ProductImageField: chọn ảnh từ máy (điện thoại mở luôn camera hoặc thư viện), thu nhỏ rồi tải lên kho ảnh;
+// ProductImageField (dùng cho cả ảnh món và ảnh topping): chọn ảnh từ máy (điện thoại mở luôn camera hoặc thư viện), thu nhỏ rồi tải lên kho ảnh;
 // form chỉ giữ URL trả về.
-export function ProductImageField({ id, value, error, onChange, onError, onBusyChange }: Props) {
+export function ProductImageField({ id, value, error, onChange, onError, onBusyChange, subject = "món" }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const upload = useMutation({
     mutationFn: async (file: File) => uploadProductImage(await shrinkImage(file)),
@@ -48,7 +50,7 @@ export function ProductImageField({ id, value, error, onChange, onError, onBusyC
     <div className="flex items-center gap-3">
       <div className="grid size-24 shrink-0 place-items-center overflow-hidden rounded-md border bg-muted">
         {value ? (
-          <img src={value} alt="Ảnh món hiện tại" className="size-full object-cover" />
+          <img src={value} alt={`Ảnh ${subject} hiện tại`} className="size-full object-cover" />
         ) : (
           <ImageIcon className="size-8 text-muted-foreground" aria-hidden />
         )}
@@ -59,7 +61,7 @@ export function ProductImageField({ id, value, error, onChange, onError, onBusyC
           variant="outline"
           className="h-11"
           disabled={busy}
-          aria-label={busy ? undefined : value ? "Đổi ảnh món" : "Chọn ảnh món"}
+          aria-label={busy ? undefined : value ? `Đổi ảnh ${subject}` : `Chọn ảnh ${subject}`}
           aria-describedby={errorId}
           aria-invalid={!!error}
           onClick={() => inputRef.current?.click()}
@@ -71,7 +73,7 @@ export function ProductImageField({ id, value, error, onChange, onError, onBusyC
             type="button"
             variant="ghost"
             className="h-11 text-destructive"
-            aria-label="Xoá ảnh món"
+            aria-label={`Xoá ảnh ${subject}`}
             onClick={() => {
               onError(null);
               onChange("");

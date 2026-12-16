@@ -1,4 +1,4 @@
-import { itemOptions } from "@/shared/api/orders";
+import { itemOptions, toppingsText } from "@/shared/api/orders";
 import { formatDiscount, formatVND } from "@/shared/lib/money";
 import type { PublicOrder } from "../api";
 
@@ -15,6 +15,9 @@ export function OrderItems({ order }: { order: PublicOrder }) {
                   {it.qty} × {it.name}
                 </p>
                 {opts && <p className="text-sm text-muted-foreground">{opts}</p>}
+                {it.toppings && it.toppings.length > 0 && (
+                  <p className="text-sm text-muted-foreground">{toppingsText(it.toppings, it.qty)}</p>
+                )}
               </div>
               {it.discount ? (
                 <span className="text-right tabular-nums">

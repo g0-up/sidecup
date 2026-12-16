@@ -3,6 +3,7 @@ import type { CreateOrderLine } from "./api";
 import type { CartState } from "./cart";
 
 // orderItems: dòng đơn gửi API. Luôn kèm loại; ngọt/đá chỉ gửi khi món có tuỳ chọn đó.
+// Topping chỉ gửi mã và số lượng (tên, giá do server tra); dòng không topping thì không có khoá toppings.
 export function orderItems(cart: CartState): CreateOrderLine[] {
   return cart.map((l) => ({
     product_id: l.productId,
@@ -10,6 +11,7 @@ export function orderItems(cart: CartState): CreateOrderLine[] {
     qty: l.qty,
     ...(l.sweet ? { sweet: l.sweet } : {}),
     ...(l.ice ? { ice: l.ice } : {}),
+    ...(l.toppings.length > 0 ? { toppings: l.toppings.map(({ id, qty }) => ({ id, qty })) } : {}),
   }));
 }
 

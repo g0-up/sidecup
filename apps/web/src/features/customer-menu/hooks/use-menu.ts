@@ -6,9 +6,13 @@ import { MSG, wsUrl } from "@/shared/realtime/messages";
 import { useSocket } from "@/shared/realtime/use-socket";
 import { getMenu, type Menu, type MenuProduct, type MenuUpdate } from "../api";
 
-// orderable: bỏ món không có loại nào (dữ liệu lỗi hoặc bản API cũ), để trang không vỡ khi thiếu variants.
+// orderable: món đã chuẩn hoá cho trang, dùng chung cho lần tải đầu và menu.updated.
+// Bỏ món không có loại nào (dữ liệu lỗi hoặc bản API cũ), để trang không vỡ khi thiếu variants.
+// Bản API chưa có topping không gửi topping_ids: coi như món không có topping, để trang không vỡ.
 export function orderable(products: MenuProduct[]): MenuProduct[] {
-  return products.filter((p) => Array.isArray(p.variants) && p.variants.length > 0);
+  return products
+    .filter((p) => Array.isArray(p.variants) && p.variants.length > 0)
+    .map((p) => (Array.isArray(p.topping_ids) ? p : { ...p, topping_ids: [] }));
 }
 
 export type MenuState =
@@ -27,7 +31,10 @@ export function useMenu(token: string) {
     try {
       const menu = await getMenu(token);
       hasData.current = true;
-      setState({ status: "ready", menu: { ...menu, products: orderable(menu.products), campaigns: menu.campaigns ?? [] } });
+      setState({
+        status: "ready",
+        menu: { ...menu, products: orderable(menu.products), toppings: menu.toppings ?? [], campaigns: menu.campaigns ?? [] },
+      });
     } catch (e) {
       if (isApiError(e, "QR_REVOKED")) {
         navigate("/revoked", { replace: true });
@@ -75,6 +82,8 @@ export function useMenu(token: string) {
                 ...s.menu,
                 products: upd.products ? orderable(upd.products) : s.menu.products,
                 categories: upd.categories ?? s.menu.categories,
+                // Bản API chưa có topping gửi products mà không gửi toppings: giữ danh sách đang có.
+                toppings: upd.toppings ?? s.menu.toppings,
                 ordering: upd.ordering ?? s.menu.ordering,
                 campaigns: upd.campaigns ?? s.menu.campaigns,
               },

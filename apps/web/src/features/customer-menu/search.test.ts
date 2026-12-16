@@ -16,6 +16,7 @@ const product = (id: string, category_ids: string[] = [], extra: Partial<MenuPro
   image_url: null,
   has_sweet: true,
   category_ids,
+  topping_ids: [],
   variants: [v("cold")],
   ...extra,
 });

@@ -26,6 +26,8 @@ export interface Product {
   sort: number;
   menu_ids: string[];
   category_ids: string[];
+  // Topping đang gắn với món, kể cả topping đang tắt; không gồm topping đã lưu trữ.
+  topping_ids: string[];
   // Lạnh, nóng rồi "none"; rỗng khi món chưa có loại nào (khách chưa thấy món).
   variants: Variant[];
 }
@@ -42,6 +44,8 @@ export interface ProductInput {
   menu_ids?: string[];
   // Có thì đặt đúng tập danh mục của món; bỏ qua thì giữ nguyên.
   category_ids?: string[];
+  // Có thì đặt đúng tập topping gắn với món ([] là bỏ hết); bỏ qua thì giữ nguyên.
+  topping_ids?: string[];
 }
 
 // Body PUT một loại. Thiếu available thì loại mới đang bán, loại cũ giữ trạng thái.

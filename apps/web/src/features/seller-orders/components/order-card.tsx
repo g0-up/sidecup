@@ -1,6 +1,6 @@
 import { Landmark, MapPin, Phone, User } from "lucide-react";
 import { Link } from "react-router";
-import { itemOptions, type SellerOrder } from "@/shared/api/orders";
+import { itemOptions, toppingsText, type SellerOrder } from "@/shared/api/orders";
 import { useNow } from "@/shared/hooks/use-now";
 import { formatDiscount, formatVND } from "@/shared/lib/money";
 import { cancelReasonLabel, isOpen, SELLER_STATUS_LABEL } from "@/shared/lib/order-status";
@@ -68,6 +68,9 @@ export function OrderCard({ order, clock, unseen, onSeen, linkToDetail = true }:
             <span className="min-w-0">
               <span className="font-semibold">{it.qty} ×</span> {it.name}
               {itemOptions(it) && <span className="text-sm text-muted-foreground"> — {itemOptions(it)}</span>}
+              {it.toppings && it.toppings.length > 0 && (
+                <span className="block text-sm text-muted-foreground">{toppingsText(it.toppings, it.qty)}</span>
+              )}
             </span>
             <span className="shrink-0 tabular-nums">{formatVND(it.line_total)}</span>
           </li>

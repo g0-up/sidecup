@@ -84,6 +84,41 @@ describe("trang đơn khách", () => {
     expect(food).not.toHaveTextContent(/Lạnh|Nóng/);
   });
 
+  it("dòng có topping ghi topping dưới tuỳ chọn; từ 2 món ghi mỗi món; ưu đãi giảm hết giá món vẫn còn tiền topping", async () => {
+    const order = seedOrder("sent");
+    order.items = [
+      {
+        product_id: "p-trasua",
+        name: "Trà sữa",
+        unit_price: 25000,
+        qty: 2,
+        sweet: "medium",
+        ice: "normal",
+        temperature: "cold",
+        toppings: [
+          { id: "t-pearl", name: "Trân châu đen", price: 7000, qty: 2 },
+          { id: "t-aloe", name: "Nha đam", price: 5000, qty: 1 },
+        ],
+        line_total: 88000,
+        discount: 50000,
+      },
+      { product_id: "p-com", name: "Cơm gà", unit_price: 45000, qty: 1, sweet: null, ice: null, toppings: [{ id: "t-rice", name: "Cơm", price: 0, qty: 1 }], line_total: 45000 },
+      // Đơn đặt trước khi có topping: dòng không có khoá toppings.
+      { product_id: "p-cfsd", name: "Cà phê sữa đá", unit_price: 25000, qty: 1, sweet: "medium", ice: "normal", temperature: "cold", line_total: 25000 },
+    ];
+    Object.assign(order, { subtotal: 158000, discount_total: 50000, total: 108000, campaign_name: "Tặng món" });
+    renderOrder();
+    const tea = (await screen.findByText("2 × Trà sữa")).closest("li")!;
+    expect(tea).toHaveTextContent("mỗi món: Trân châu đen ×2 + Nha đam");
+    expect(tea.querySelector("s")).toHaveTextContent("88.000đ");
+    expect(tea.querySelector("b")).toHaveTextContent("38.000đ");
+    const rice = screen.getByText("1 × Cơm gà").closest("li")!;
+    expect(within(rice).getByText("Cơm")).toBeInTheDocument();
+    expect(rice).not.toHaveTextContent("mỗi món");
+    expect(screen.getByText("1 × Cà phê sữa đá").closest("li")).not.toHaveTextContent(/Trân châu|mỗi món/);
+    expect(screen.getByText("Tổng").nextSibling).toHaveTextContent("108.000đ");
+  });
+
   it("đơn đã nhận nước: gọi thêm là nút chính duy nhất", async () => {
     seedOrder("paid");
     renderOrder();

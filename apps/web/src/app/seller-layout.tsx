@@ -31,6 +31,7 @@ const NAV = [
   { to: "/seller", label: "Đơn", end: true },
   { to: "/seller/products", label: "Bảng giá" },
   { to: "/seller/categories", label: "Danh mục" },
+  { to: "/seller/toppings", label: "Topping" },
   { to: "/seller/menus", label: "Menu" },
   { to: "/seller/partners", label: "Quán" },
   { to: "/seller/sales", label: "Sale" },
