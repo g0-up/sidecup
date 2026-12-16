@@ -55,12 +55,12 @@ Chứng minh các tiêu chí nghiệm thu bằng E2E, cập nhật tài liệu, 
 
 <!-- Updated: Red Team Session 1 - gắn nhãn image trước khi lên bản; liệt kê đơn đang mở có topping trước khi lùi -->
 
-- [ ] Sao lưu DB tiendouong theo `docs/runbook.md`; khôi phục bản sao vào DB thử, chạy `migrate up` của `000017` trên đó, kiểm hai bảng mới có và số đơn, số món không đổi.
-- [ ] **Hỏi người dùng xác nhận trước khi triển khai.** Triển khai API và web cùng lần, ngoài giờ cao điểm (API tự chạy `migrate up` khi khởi động).
-- [ ] Trước `make homelab-up`, gắn nhãn cho **image của container đang chạy** để lùi được mà không build lại (`homelab-up` chạy `up -d --build` và ghi đè tag `latest`):
+- [x] Sao lưu DB tiendouong theo `docs/runbook.md`; khôi phục bản sao vào DB thử, chạy `migrate up` của `000017` trên đó, kiểm hai bảng mới có và số đơn, số món không đổi.
+- [x] **Hỏi người dùng xác nhận trước khi triển khai.** Triển khai API và web cùng lần, ngoài giờ cao điểm (API tự chạy `migrate up` khi khởi động).
+- [x] Trước `make homelab-up`, gắn nhãn cho **image của container đang chạy** để lùi được mà không build lại (`homelab-up` chạy `up -d --build` và ghi đè tag `latest`):
   `docker tag $(docker inspect -f '{{.Image}}' sidecup-<khách>-api-1) sidecup-<khách>-api:before-toppings`, tương tự cho `-web`.
 - [ ] Sau triển khai: `SELECT version, dirty FROM schema_migrations` ra `17|f`; `GET /api/t/<token>` có `toppings: []`; mở một đơn cũ ở trang khách và trang người bán, số tiền không đổi; tạo một topping thử, gắn vào một món, đặt một đơn thử có topping (bàn thử có SĐT nhận Zalo thì xem tin có dòng topping), huỷ đơn thử, lưu trữ topping thử.
-- [ ] Ghi nhật ký triển khai vào thư mục plan.
+- [x] Ghi nhật ký triển khai vào thư mục plan.
 - [ ] Báo người bán: vào trang Topping nhập 14 topping, rồi mở từng món để gắn (danh sách ở phần dữ liệu người dùng đưa trong yêu cầu gốc).
 
 ### Cách lùi

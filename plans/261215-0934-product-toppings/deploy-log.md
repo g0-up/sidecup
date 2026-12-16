@@ -1,6 +1,22 @@
 # Nhật ký triển khai topping lên `tiendouong`
 
-Trạng thái hiện tại: **failed** ở lần chạy đầu (bước build image web), production chưa đổi. Bản sửa đã có trên nhánh `fix/customer-menu-bundle-size`, chờ commit, merge rồi triển khai lại.
+Trạng thái hiện tại: **healthy** sau lần chạy thứ hai (16/12/2026, 13:39). Lần đầu hỏng ở bước build image web và không đổi gì trên production.
+
+## Lần 2 — 16/12/2026, 13:39 (giờ Việt Nam)
+
+Lệnh: `make homelab-up CUSTOMER=tiendouong` từ `master` ở `5d442b4` (đã có bản sửa kích thước), kết thúc với mã 0.
+
+- Trước khi chạy: dữ liệu trùng với bản sao lưu lúc 13:13 (51 đơn, cùng mã băm), không có đơn đang mở, không có đơn trong một giờ trước đó.
+- Build image web qua cổng kích thước: `/t/:token` 119,7 KB, `/o/:id` 115,2 KB.
+- `api` và `web` được tạo lại lúc 13:39 và không khởi động lại lần nào; `api` báo healthy. `postgres` không bị tạo lại (vẫn chạy từ 02/12).
+- `schema_migrations` là `17|f`. Đơn vẫn 51, tổng 5.848.000đ, cùng mã băm trước triển khai; món vẫn 45; `toppings` và `product_toppings` rỗng.
+- Qua địa chỉ công khai: `/api/healthz` trả 200, trang web trả 200, `GET /api/seller/toppings` không có phiên trả 401, `GET /api/t/<mã>` có `toppings: []` và cả 40 món đều có `topping_ids`.
+- Đơn gần nhất đọc qua `GET /api/orders/<id>` cho đúng tổng tiền và số dòng như trong database, không có trường `toppings`.
+- Image web mới có chunk bảng chọn topping.
+
+Chưa làm: mở đơn cũ ở trang người bán, và vòng thử "tạo topping, gắn vào món, đặt đơn có topping, huỷ, lưu trữ topping". Hai việc này cần phiên đăng nhập của người bán và ghi vào dữ liệu thật của quán.
+
+Cách lùi: chạy lại hai image `:before-toppings` với `up -d --no-build` theo `docs/runbook.md`; không chạy file down.
 
 ## Lần 1 — 16/12/2026, khoảng 13:15 (giờ Việt Nam)
 
@@ -25,8 +41,8 @@ Bảng chọn topping thành chunk nạp riêng, trang menu chỉ tải khi menu
 
 ## Việc còn lại
 
-- Commit và merge bản sửa, rồi chạy lại `make homelab-up CUSTOMER=tiendouong` lúc vắng khách; sao lưu lại nếu đã có đơn mới.
-- Kiểm tra sau triển khai theo `docs/runbook.md` mục `000017_toppings`.
+- Người bán vào trang Topping nhập 14 topping rồi mở từng món để gắn.
+- Vòng thử đặt đơn có topping trên production (xem "Chưa làm" ở lần 2).
 - Database `restore_check_toppings` còn nằm trong Postgres production: `DROP DATABASE` báo `could not signal for checkpoint: Permission denied`. Nó là bản sao, không ảnh hưởng database `sidecup`.
 
 ## Vấn đề có sẵn của Postgres production
