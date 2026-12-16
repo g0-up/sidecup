@@ -140,7 +140,7 @@ Topping (16/12/2026): test Go không cần DB và vitest đã chạy xanh; các 
 
 | Tiêu chí | Bằng chứng |
 |----------|-----------|
-| Route khách ≤ 120 KB gzip JS | Tự động: `pnpm size`, cũng chạy trong bước build image web (`make build`) — `/t/:token` 120,0 KB (122.859 B, còn 21 B dưới ngân sách), `/o/:id` 115,1 KB (16/12/2026) |
+| Route khách ≤ 120 KB gzip JS | Tự động: `pnpm size`, cũng chạy trong bước build image web (`make build`) — `/t/:token` 119,7 KB (122.555 B, còn 325 B dưới ngân sách), `/o/:id` 115,1 KB (16/12/2026). Bảng chọn topping là chunk nạp riêng (1.393 B), chỉ tải khi menu có topping nên không tính vào số trên. Image của từng khách nhúng thêm origin và tên người bán, lớn hơn `pnpm size` vài chục byte (`tiendouong`: khoảng +45 B) |
 | LCP ≤ 2,5 giây trên 4G yếu | Tay: Lighthouse mobile "Slow 4G" trên bản build — CHƯA KIỂM |
 | Safari iOS, Chrome Android, trình duyệt nhúng Zalo | Tự động: Playwright WebKit + Chromium (khung iPhone 13). Tay trên thiết bị thật (localStorage, bàn phím số, sheet cuộn, quét QR bằng Zalo) — CHƯA KIỂM |
 | Không có bí mật trong repo | `.env*` bị `.gitignore` chặn. Job `gitleaks` đã được gỡ khỏi CI ngày 11/12/2026 vì action cần license; muốn quét thì chạy tay `gitleaks` với `.gitleaks.toml` |
