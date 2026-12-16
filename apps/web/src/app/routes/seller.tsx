@@ -7,6 +7,7 @@ import { productsRoutes } from "@/features/admin-products/routes";
 import { reportsRoutes } from "@/features/admin-reports/routes";
 import { salesRoutes } from "@/features/admin-sales/routes";
 import { settingsRoutes } from "@/features/admin-settings/routes";
+import { toppingsRoutes } from "@/features/admin-toppings/routes";
 
 // Chunk người bán: layout (đăng nhập, WebSocket, chuông) bọc mọi trang; trang quản trị do từng feature khai báo.
 export const sellerRoutes: RouteObject[] = [
@@ -19,6 +20,7 @@ export const sellerRoutes: RouteObject[] = [
       { path: "orders/:id", lazy: () => import("@/features/seller-orders/pages/order-detail") },
       ...productsRoutes,
       ...categoriesRoutes,
+      ...toppingsRoutes,
       ...menusRoutes,
       ...partnersRoutes,
       ...salesRoutes,

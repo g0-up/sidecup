@@ -224,10 +224,14 @@ func trimmed(s *string) *string {
 func catalogOf(table menu.Table) Catalog {
 	catalog := make(Catalog, len(table.Products))
 	for _, p := range table.Products {
+		var tops []PricedTopping
+		for _, t := range p.Toppings {
+			tops = append(tops, PricedTopping{ID: t.ID, Name: t.Name, Price: t.Price})
+		}
 		for _, v := range p.Variants {
 			catalog.Add(Priced{
 				ProductID: p.ID, Name: p.Name, Temperature: v.Temperature, VolumeML: v.VolumeML, Price: v.Price,
-				HasSweet: p.HasSweet, HasIce: v.HasIce, Available: v.Available,
+				HasSweet: p.HasSweet, HasIce: v.HasIce, Available: v.Available, Toppings: tops,
 			})
 		}
 	}

@@ -7,6 +7,9 @@ interface Props {
   onOpenChange: (open: boolean) => void;
   title: ReactNode;
   description?: ReactNode;
+  // Lời báo ngắn hiện đè ở đầu sheet (vd. "Quán vừa hết …"). Sheet là dialog modal nằm ở lớp trên cùng,
+  // nên toast của trang bị nền mờ che và vùng role="status" của trang không được đọc; lời báo phải nằm trong sheet.
+  notice?: string;
   children: ReactNode;
   className?: string;
 }
@@ -27,7 +30,7 @@ function prefersReducedMotion() {
   return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 }
 
-function SheetDialog({ onOpenChange, title, description, children, className }: Omit<Props, "open">) {
+function SheetDialog({ onOpenChange, title, description, notice, children, className }: Omit<Props, "open">) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const descId = useId();
@@ -111,6 +114,14 @@ function SheetDialog({ onOpenChange, title, description, children, className }: 
         className,
       )}
     >
+      {/* Cao 0 và dính ở mép trên: lời báo hiện rồi tắt không đẩy nội dung, cuộn sheet vẫn thấy. */}
+      {notice && (
+        <div className="pointer-events-none sticky top-0 z-10 h-0">
+          <p role="status" className="mx-4 translate-y-2 rounded-md bg-navy-900 px-3 py-2 text-sm text-white shadow-float">
+            {notice}
+          </p>
+        </div>
+      )}
       {/* Đang trượt xuống thì nội dung là inert: cú chạm hay Enter lúc này không thêm món hay đặt đơn lần nữa. */}
       <div className="flex flex-col gap-4 pb-4" inert={closing}>
         <div className="flex items-start justify-between gap-2 px-4 pt-4">

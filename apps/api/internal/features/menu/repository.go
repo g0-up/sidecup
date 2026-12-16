@@ -13,6 +13,7 @@ import (
 	"sidecup/api/internal/features/products"
 	"sidecup/api/internal/features/qrcodes"
 	"sidecup/api/internal/features/settings"
+	"sidecup/api/internal/features/toppings"
 	"sidecup/api/internal/platform/apperr"
 )
 
@@ -35,6 +36,8 @@ type Table struct {
 type MenuProduct struct {
 	products.Product
 	Variants []products.Variant
+	// Topping khách chọn được cho món: đang bật, chưa lưu trữ, theo thứ tự topping.
+	Toppings []toppings.Topping
 }
 
 // LoadQR trả lỗi 404 khi token không tồn tại; caller tự quyết xử lý QR đã thu hồi.
@@ -68,7 +71,7 @@ func LoadTable(ctx context.Context, tx *gorm.DB, qr qrcodes.QRCode) (Table, erro
 }
 
 // VisibleProducts trả món trong menu của quán có ít nhất một loại; món đã lưu trữ không bao giờ hiện. Giá mỗi loại là giá riêng của menu
-// cho loại đó nếu có, không thì giá gốc của loại. Hai câu truy vấn, không N+1.
+// cho loại đó nếu có, không thì giá gốc của loại. Mỗi món kèm các topping đang bật gắn với nó. Ba câu truy vấn, không N+1.
 func VisibleProducts(ctx context.Context, tx *gorm.DB, partnerID uuid.UUID) ([]MenuProduct, error) {
 	tx = tx.WithContext(ctx)
 	var ps []products.Product
@@ -96,10 +99,44 @@ func VisibleProducts(ctx context.Context, tx *gorm.DB, partnerID uuid.UUID) ([]M
 		byProduct[v.ProductID] = append(byProduct[v.ProductID], v)
 	}
 	out := make([]MenuProduct, 0, len(ps))
+	ids := make([]uuid.UUID, 0, len(ps))
 	for _, p := range ps {
 		if variants := byProduct[p.ID]; len(variants) > 0 {
 			out = append(out, MenuProduct{Product: p, Variants: variants})
+			ids = append(ids, p.ID)
 		}
+	}
+	if len(out) == 0 {
+		return out, nil
+	}
+	tops, err := activeToppings(tx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Toppings = tops[out[i].ID]
+	}
+	return out, nil
+}
+
+type toppingLink struct {
+	ProductID uuid.UUID
+	toppings.Topping
+}
+
+// activeToppings trả topping khách chọn được của từng món: đang bật, chưa lưu trữ, theo thứ tự topping.
+func activeToppings(tx *gorm.DB, productIDs []uuid.UUID) (map[uuid.UUID][]toppings.Topping, error) {
+	var links []toppingLink
+	err := tx.Table("product_toppings AS pt").Select("pt.product_id, t.*").
+		Joins("JOIN toppings t ON t.id = pt.topping_id").
+		Where("pt.product_id IN ? AND t.active AND t.archived_at IS NULL", productIDs).
+		Order("t.sort, lower(t.name), t.id").Scan(&links).Error
+	if err != nil {
+		return nil, err
+	}
+	out := map[uuid.UUID][]toppings.Topping{}
+	for _, l := range links {
+		out[l.ProductID] = append(out[l.ProductID], l.Topping)
 	}
 	return out, nil
 }

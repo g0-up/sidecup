@@ -3,7 +3,6 @@ package products
 import (
 	"context"
 	"errors"
-	"net/url"
 	"strings"
 
 	"github.com/google/uuid"
@@ -12,6 +11,7 @@ import (
 
 	"sidecup/api/internal/platform/apperr"
 	"sidecup/api/internal/platform/db"
+	"sidecup/api/internal/platform/httpx"
 )
 
 // MenuBroadcaster: món, loại hoặc menu của món đổi thì mọi trang menu đang mở cần biết.
@@ -54,13 +54,17 @@ func (s *Service) List(ctx context.Context) ([]View, error) {
 	if err != nil {
 		return nil, err
 	}
+	tops, err := toppingsByProduct(ctx, s.db)
+	if err != nil {
+		return nil, err
+	}
 	variants, err := variantsByProduct(ctx, s.db)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]View, len(ps))
 	for i, p := range ps {
-		out[i] = ToView(p, menus[p.ID], cats[p.ID], variants[p.ID])
+		out[i] = ToView(p, menus[p.ID], cats[p.ID], tops[p.ID], variants[p.ID])
 	}
 	return out, nil
 }
@@ -196,8 +200,8 @@ func (s *Service) DeleteVariant(ctx context.Context, id uuid.UUID, temperature s
 	})
 }
 
-// Archive xoá món khỏi Bảng giá: bỏ món khỏi mọi menu rồi ghi archived_at. Dòng món, các loại và danh mục
-// được giữ lại; đơn cũ không đổi vì tên và giá đã ghi cứng trong đơn.
+// Archive xoá món khỏi Bảng giá: bỏ món khỏi mọi menu rồi ghi archived_at. Dòng món, các loại, danh mục và
+// liên kết topping được giữ lại; đơn cũ không đổi vì tên và giá đã ghi cứng trong đơn.
 func (s *Service) Archive(ctx context.Context, id uuid.UUID) error {
 	err := db.WithTx(ctx, s.db, func(tx *gorm.DB) error {
 		p, err := s.get(ctx, tx, id)
@@ -264,7 +268,7 @@ func checkKindVariant(kind, temperature string) error {
 	return nil
 }
 
-// syncLinks đồng bộ menu và danh mục của món theo các trường request có gửi (nil = giữ nguyên).
+// syncLinks đồng bộ menu, danh mục và topping của món theo các trường request có gửi (nil = giữ nguyên).
 func (s *Service) syncLinks(ctx context.Context, tx *gorm.DB, productID uuid.UUID, req UpsertReq) error {
 	if req.MenuIDs != nil {
 		ids := dedupe(*req.MenuIDs)
@@ -296,10 +300,25 @@ func (s *Service) syncLinks(ctx context.Context, tx *gorm.DB, productID uuid.UUI
 			return err
 		}
 	}
+	if req.ToppingIDs != nil {
+		ids := dedupe(*req.ToppingIDs)
+		if len(ids) > 0 {
+			n, err := lockToppings(ctx, tx, ids)
+			if err != nil {
+				return err
+			}
+			if n != int64(len(ids)) {
+				return apperr.Field("topping_ids", "Có topping không tồn tại")
+			}
+		}
+		if err := syncToppings(ctx, tx, productID, ids); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
-// view dựng view của một món kèm menu, danh mục và các loại hiện tại.
+// view dựng view của một món kèm menu, danh mục, topping và các loại hiện tại.
 func (s *Service) view(ctx context.Context, tx *gorm.DB, p Product) (View, error) {
 	menus, err := menusByProduct(ctx, tx, p.ID)
 	if err != nil {
@@ -309,11 +328,15 @@ func (s *Service) view(ctx context.Context, tx *gorm.DB, p Product) (View, error
 	if err != nil {
 		return View{}, err
 	}
+	tops, err := toppingsByProduct(ctx, tx, p.ID)
+	if err != nil {
+		return View{}, err
+	}
 	variants, err := variantsByProduct(ctx, tx, p.ID)
 	if err != nil {
 		return View{}, err
 	}
-	return ToView(p, menus[p.ID], cats[p.ID], variants[p.ID]), nil
+	return ToView(p, menus[p.ID], cats[p.ID], tops[p.ID], variants[p.ID]), nil
 }
 
 func dedupe(ids []uuid.UUID) []uuid.UUID {
@@ -344,16 +367,9 @@ func apply(p *Product, req UpsertReq) error {
 	if name == "" {
 		return apperr.Field("name", "Không được để trống")
 	}
-	var image *string
-	if req.ImageURL != nil {
-		if v := strings.TrimSpace(*req.ImageURL); v != "" {
-			u, err := url.Parse(v)
-			// Chỉ https: trang chạy trên https nên ảnh http bị trình duyệt chặn (mixed content, CSP).
-			if err != nil || u.Scheme != "https" || u.Host == "" {
-				return apperr.Field("image_url", "Đường dẫn ảnh phải bắt đầu bằng https://")
-			}
-			image = &v
-		}
+	image, err := httpx.ImageURL(req.ImageURL)
+	if err != nil {
+		return err
 	}
 	p.Name = name
 	if req.Kind != nil {

@@ -1,4 +1,5 @@
 import type { CampaignSummary, CreateOrderLine, Quote, QuoteLine } from "./api";
+import { toppingSignature } from "./cart";
 
 // Mọi số tiền giảm đến từ báo giá của server; file này chỉ quyết định hiện gì và gửi gì.
 
@@ -92,13 +93,14 @@ export function checkout(subtotal: number, selected: string | null, q: QuoteStat
   };
 }
 
-// lineDiscounts: phần giảm cho từng dòng giỏ. Server gộp dòng cùng (món, loại, ngọt, đá) theo lần xuất hiện đầu
-// và trả index sau gộp; giỏ có thể giữ hai dòng giống hệt (vừa "Tách 1 món"), nên chia phần giảm của dòng gộp
-// lần lượt cho các dòng giỏ cùng nhóm, mỗi dòng tối đa bằng thành tiền của nó.
+// lineDiscounts: phần giảm cho từng dòng giỏ. Server gộp dòng cùng (món, loại, ngọt, đá, bộ topping) theo lần
+// xuất hiện đầu và trả index sau gộp; giỏ có thể giữ hai dòng giống hệt (vừa "Tách 1 món"), nên chia phần giảm
+// của dòng gộp lần lượt cho các dòng giỏ cùng nhóm, mỗi dòng tối đa bằng `amounts` của nó.
+// `amounts` là tiền món (giá món × số lượng), không gồm topping: ưu đãi không giảm vào tiền topping.
 export function lineDiscounts(items: CreateOrderLine[], amounts: number[], lines: QuoteLine[]): number[] {
   const groupOf = new Map<string, number>();
   const group = items.map((l) => {
-    const k = [l.product_id, l.temperature, l.sweet ?? "", l.ice ?? ""].join("|");
+    const k = [l.product_id, l.temperature, l.sweet ?? "", l.ice ?? "", toppingSignature(l.toppings ?? [])].join("|");
     if (!groupOf.has(k)) groupOf.set(k, groupOf.size);
     return groupOf.get(k)!;
   });

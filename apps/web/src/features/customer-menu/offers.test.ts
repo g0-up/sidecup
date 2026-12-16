@@ -122,3 +122,64 @@ describe("lineDiscounts", () => {
     expect(lineDiscounts(items, [40000, 20000], [])).toEqual([0, 0]);
   });
 });
+
+// Các ca gộp dòng có ca cùng tên trong TestMergeLinesToppingMergeKey ở
+// apps/api/internal/features/orders/pricing_test.go: index trong báo giá là vị trí dòng sau khi API gộp,
+// nên lineDiscounts phải gom dòng giỏ theo đúng khoá đó.
+describe("lineDiscounts với topping", () => {
+  const pearl = "t-c-pearl";
+  const aloe = "t-a-aloe";
+  const withTops = (qty: number, ...toppings: { id: string; qty: number }[]): CreateOrderLine => ({
+    ...tea,
+    qty,
+    ...(toppings.length > 0 ? { toppings } : {}),
+  });
+  const top = (id: string, qty: number) => ({ id, qty });
+  // Nhóm của từng dòng giỏ: cho mỗi dòng gộp một phần giảm riêng rồi xem dòng giỏ nào nhận.
+  const groups = (lines: CreateOrderLine[]) => {
+    const n = lines.length;
+    const quote = Array.from({ length: n }, (_, index) => ({ index, discount: 10 ** index }));
+    return lineDiscounts(lines, lines.map(() => 10 ** n), quote);
+  };
+
+  it("cùng bộ topping thì gộp", () => {
+    expect(groups([withTops(1, top(pearl, 2)), withTops(2, top(pearl, 2))])).toEqual([1, 0]);
+  });
+  it("khác số lượng topping thì tách", () => {
+    expect(groups([withTops(1, top(pearl, 2)), withTops(1, top(pearl, 1))])).toEqual([1, 10]);
+  });
+  it("khác topping thì tách", () => {
+    expect(groups([withTops(1, top(pearl, 1)), withTops(1, top(aloe, 1))])).toEqual([1, 10]);
+  });
+  it("có topping và không topping thì tách", () => {
+    expect(groups([withTops(1), withTops(1, top(pearl, 1)), withTops(2)])).toEqual([1, 10, 0]);
+  });
+  it("thứ tự gửi khác nhau vẫn gộp", () => {
+    expect(groups([withTops(1, top(pearl, 2), top(aloe, 1)), withTops(1, top(aloe, 1), top(pearl, 2))])).toEqual([1, 0]);
+  });
+  it("toppings rỗng như không gửi", () => {
+    expect(groups([{ ...tea, qty: 1, toppings: [] }, withTops(1)])).toEqual([1, 0]);
+  });
+  it("khác ngọt đá thì tách dù cùng topping", () => {
+    expect(groups([{ ...withTops(1, top(pearl, 1)), sweet: "less" }, withTops(1, top(pearl, 1))])).toEqual([1, 10]);
+  });
+
+  it("hai dòng cùng món khác topping: phần giảm rơi đúng dòng theo index của báo giá", () => {
+    const lines = [withTops(2, top(pearl, 2), top(aloe, 1)), withTops(1, top(pearl, 1))];
+    // Tiền món của từng dòng (giá món × số lượng), không gồm topping.
+    expect(lineDiscounts(lines, [50000, 25000], [{ index: 1, discount: 25000 }])).toEqual([0, 25000]);
+    expect(lineDiscounts(lines, [50000, 25000], [{ index: 0, discount: 50000 }])).toEqual([50000, 0]);
+  });
+
+  it("phần giảm của dòng không vượt tiền món, dù dòng có topping", () => {
+    const lines = [withTops(2, top(pearl, 2), top(aloe, 1))];
+    expect(lineDiscounts(lines, [50000], [{ index: 0, discount: 88000 }])).toEqual([50000]);
+  });
+
+  it("cartKey đổi khi số lượng topping đổi, nên báo giá cũ hết khớp", () => {
+    const a = cartKey([withTops(1, top(pearl, 1))], ids);
+    expect(cartKey([withTops(1, top(pearl, 2))], ids)).not.toBe(a);
+    expect(cartKey([withTops(1)], ids)).not.toBe(a);
+    expect(cartKey([withTops(1, top(pearl, 1))], ids)).toBe(a);
+  });
+});

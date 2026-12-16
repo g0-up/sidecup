@@ -13,6 +13,7 @@ describe("orderItems", () => {
       qty: 2,
       sweet: "less",
       ice: null,
+      toppings: [],
     };
     expect(orderItems([line, { ...line, temperature: "cold", sweet: null, ice: "none", qty: 1 }])).toEqual([
       { product_id: "cfs", temperature: "hot", qty: 2, sweet: "less" },
@@ -30,8 +31,46 @@ describe("orderItems", () => {
       qty: 3,
       sweet: null,
       ice: null,
+      toppings: [],
     };
     expect(orderItems([food])).toEqual([{ product_id: "banhmi", temperature: "none", qty: 3 }]);
+  });
+});
+
+describe("orderItems với topping", () => {
+  const line: CartLine = {
+    productId: "milktea",
+    temperature: "cold",
+    name: "Trà sữa",
+    volumeMl: 500,
+    unitPrice: 25000,
+    qty: 2,
+    sweet: "medium",
+    ice: "normal",
+    toppings: [
+      { id: "t-pearl", name: "Trân châu đen", price: 7000, qty: 2 },
+      { id: "t-aloe", name: "Nha đam", price: 5000, qty: 1 },
+    ],
+  };
+
+  it("chỉ gửi mã và số lượng topping; tên và giá do server tra", () => {
+    expect(orderItems([line])).toEqual([
+      {
+        product_id: "milktea",
+        temperature: "cold",
+        qty: 2,
+        sweet: "medium",
+        ice: "normal",
+        toppings: [
+          { id: "t-pearl", qty: 2 },
+          { id: "t-aloe", qty: 1 },
+        ],
+      },
+    ]);
+  });
+
+  it("dòng không topping không có khoá toppings", () => {
+    expect(orderItems([{ ...line, toppings: [] }])[0]).not.toHaveProperty("toppings");
   });
 });
 

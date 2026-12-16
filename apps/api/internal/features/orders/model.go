@@ -65,7 +65,16 @@ var (
 	ErrNotFound       = errors.New("order not found or status changed")
 )
 
-// OrderItem là một dòng đã gộp, giá ghi cứng lúc đặt.
+// OrderTopping là một topping của dòng đơn, tên và giá ghi cứng lúc đặt. Qty là số phần cho MỘT món của dòng.
+type OrderTopping struct {
+	ID    uuid.UUID `json:"id"`
+	Name  string    `json:"name"`
+	Price int64     `json:"price"`
+	Qty   int       `json:"qty"`
+}
+
+// OrderItem là một dòng đã gộp, giá ghi cứng lúc đặt. UnitPrice luôn là giá món (ưu đãi chỉ tính trên giá này);
+// tiền topping chỉ nằm trong LineTotal = (UnitPrice + tiền topping của một món) × Qty.
 type OrderItem struct {
 	ProductID uuid.UUID `json:"product_id"`
 	Name      string    `json:"name"`
@@ -76,9 +85,20 @@ type OrderItem struct {
 	// Loại món và dung tích lúc đặt; đơn cũ không có khoá này (nil).
 	Temperature *string `json:"temperature,omitempty"`
 	VolumeML    *int    `json:"volume_ml,omitempty"`
-	LineTotal   int64   `json:"line_total"`
-	// Discount là phần giảm của dòng; đơn cũ không có = 0.
+	// Topping của dòng theo thứ tự hiển thị; dòng không có topping (và đơn cũ) không có khoá này.
+	Toppings  []OrderTopping `json:"toppings,omitempty"`
+	LineTotal int64          `json:"line_total"`
+	// Discount là phần giảm của dòng, không vượt UnitPrice × Qty; đơn cũ không có = 0.
 	Discount int64 `json:"discount,omitempty"`
+}
+
+// ToppingsPrice là tiền topping của một món trong dòng.
+func (item OrderItem) ToppingsPrice() int64 {
+	var sum int64
+	for _, t := range item.Toppings {
+		sum += t.Price * int64(t.Qty)
+	}
+	return sum
 }
 
 type OrderItems []OrderItem

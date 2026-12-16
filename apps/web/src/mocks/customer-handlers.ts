@@ -1,7 +1,8 @@
 import { http, HttpResponse } from "msw";
 import type { CreateOrderBody } from "@/features/customer-menu/api";
 import type { PublicOrder, SellerOrder } from "@/shared/api/orders";
-import { db, mockMenu, MOCK_TOKEN, vietqrView } from "./db";
+import { MAX_TOPPING_QTY, toppingSignature } from "@/features/customer-menu/cart";
+import { choosableToppings, db, mockMenu, MOCK_TOKEN, vietqrView, type MockCampaign } from "./db";
 
 const err = (status: number, code: string, message: string, details?: Record<string, unknown>) =>
   HttpResponse.json({ error: { code, message, details } }, { status });
@@ -21,6 +22,97 @@ function publicView(o: SellerOrder): PublicOrder {
 const bankConfigured = () => Boolean(db.settings.bank_bin && db.settings.bank_account);
 const isOpenStatus = (s: string) => s === "sent" || s === "accepted" || s === "delivering";
 
+type Line = CreateOrderBody["items"][number];
+type Item = SellerOrder["items"][number];
+
+// priceLines: như MergeLines của API. Kiểm món, loại và topping, gán tuỳ chọn mặc định, gộp dòng cùng
+// (món, loại, ngọt, đá, bộ topping kèm số lượng) theo lần xuất hiện đầu, và tính
+// line_total = (giá món + tiền topping của một món) × số lượng. Lỗi trả theo thứ tự của API.
+function priceLines(lines: Line[]): { items: Item[]; subtotal: number } | { error: ReturnType<typeof err> } {
+  // Dòng ghi loại thì tra đúng loại đó; món chỉ có một loại thì được bỏ trống loại.
+  const resolve = (l: Line) => {
+    const p = db.products.find((x) => x.id === l.product_id);
+    const v = l.temperature
+      ? p?.variants.find((x) => x.temperature === l.temperature)
+      : p?.variants.length === 1
+        ? p.variants[0]
+        : undefined;
+    return p && v?.available ? { p, v } : null;
+  };
+  const rejected = lines.filter((l) => !resolve(l));
+  if (rejected.length > 0) {
+    return {
+      error: err(409, "PRODUCT_UNAVAILABLE", "Có món vừa hết, vui lòng bỏ khỏi giỏ", {
+        product_ids: [...new Set(rejected.map((l) => l.product_id))],
+        items: rejected.map((l) => ({ product_id: l.product_id, temperature: l.temperature ?? null })),
+      }),
+    };
+  }
+  const badToppings: { product_id: string; temperature: string | null; topping_id: string }[] = [];
+  const fields: Record<string, string> = {};
+  const items: (Item & { key: string })[] = [];
+  lines.forEach((l, i) => {
+    const { p, v } = resolve(l)!;
+    const choosable = choosableToppings(p);
+    // Mã trùng trong một dòng được cộng số lượng rồi mới kiểm trần và so khoá gộp.
+    const qtyOf = new Map<string, number>();
+    (l.toppings ?? []).forEach((t, j) => {
+      if (!choosable.some((c) => c.id === t.id)) {
+        badToppings.push({ product_id: p.id, temperature: l.temperature ?? null, topping_id: t.id });
+        return;
+      }
+      const qty = (qtyOf.get(t.id) ?? 0) + t.qty;
+      qtyOf.set(t.id, qty);
+      if (!Number.isInteger(t.qty) || t.qty < 1 || qty > MAX_TOPPING_QTY) {
+        fields[`items[${i}].toppings[${j}].qty`] = `Mỗi topping tối đa ${MAX_TOPPING_QTY} phần cho một món`;
+      }
+    });
+    const toppings = choosable.flatMap(({ id, name, price }) => (qtyOf.has(id) ? [{ id, name, price, qty: qtyOf.get(id)! }] : []));
+    const sweet = p.has_sweet ? (l.sweet ?? "medium") : null;
+    const ice = v.has_ice ? (l.ice ?? "normal") : null;
+    const key = [p.id, v.temperature, sweet, ice, toppingSignature(toppings)].join("|");
+    const same = items.find((x) => x.key === key);
+    if (same) {
+      same.qty += l.qty;
+      return;
+    }
+    items.push({
+      key,
+      product_id: p.id,
+      name: p.name,
+      unit_price: v.price,
+      qty: l.qty,
+      sweet,
+      ice,
+      // Ghi lại loại món và dung tích lúc đặt, như API; dòng đồ ăn không có loại.
+      ...(v.temperature !== "none" && { temperature: v.temperature }),
+      // API bỏ khoá khi món không có dung tích hoặc dòng không có topping (omitempty).
+      ...(v.volume_ml != null && { volume_ml: v.volume_ml }),
+      ...(toppings.length > 0 && { toppings }),
+      line_total: 0,
+    });
+  });
+  if (badToppings.length > 0) {
+    return {
+      error: err(409, "TOPPING_UNAVAILABLE", "Có topping vừa hết, vui lòng xem lại giỏ", {
+        topping_ids: [...new Set(badToppings.map((b) => b.topping_id))],
+        items: badToppings,
+      }),
+    };
+  }
+  if (Object.keys(fields).length > 0) return { error: err(422, "VALIDATION", "Dữ liệu chưa hợp lệ", { fields }) };
+  const priced = items.map(({ key: _k, ...it }) => ({
+    ...it,
+    line_total: (it.unit_price + (it.toppings ?? []).reduce((s, t) => s + t.price * t.qty, 0)) * it.qty,
+  }));
+  return { items: priced, subtotal: priced.reduce((s, it) => s + it.line_total, 0) };
+}
+
+// Phần giảm của ưu đãi giả trên từng dòng đã gộp: tính trên tiền món, bỏ dòng không được giảm.
+const campaignLines = (c: MockCampaign, items: Item[]) =>
+  items
+    .map((it, index) => ({ index, discount: Math.round((it.unit_price * it.qty * c.percent) / 100) }))
+    .filter((l) => l.discount > 0);
 
 export const customerHandlers = [
   http.get("/api/t/:token", ({ params, request }) => {
@@ -29,12 +121,17 @@ export const customerHandlers = [
     return HttpResponse.json(mockMenu(request.headers.get("X-Client-Id") ?? ""));
   }),
 
-  // Báo giá: mock không có ưu đãi; test cần ưu đãi thì ghi đè bằng server.use.
+  // Báo giá: mỗi ưu đãi của db.campaigns thành một offer kèm phần giảm từng dòng (index sau khi gộp dòng).
   http.post("/api/t/:token/quote", async ({ request }) => {
-    const body = (await request.json()) as { items: CreateOrderBody["items"] };
-    const price = (l: CreateOrderBody["items"][number]) =>
-      db.products.find((p) => p.id === l.product_id)?.variants.find((v) => v.temperature === l.temperature)?.price ?? 0;
-    return HttpResponse.json({ subtotal: body.items.reduce((s, l) => s + price(l) * l.qty, 0), offers: [] });
+    const body = (await request.json()) as { items: Line[] };
+    const priced = priceLines(body.items);
+    if ("error" in priced) return priced.error;
+    const offers = db.campaigns.map((c) => {
+      const lines = campaignLines(c, priced.items);
+      const discount = lines.reduce((s, l) => s + l.discount, 0);
+      return { id: c.id, name: c.name, description: c.description, eligible: true, discount, total: priced.subtotal - discount, lines };
+    });
+    return HttpResponse.json({ subtotal: priced.subtotal, offers });
   }),
 
   http.post("/api/t/:token/orders", async ({ params, request }) => {
@@ -61,50 +158,30 @@ export const customerHandlers = [
     if (!/^0\d{9}$/.test(body.phone)) {
       return err(422, "VALIDATION", "Dữ liệu chưa hợp lệ", { fields: { phone: "Số điện thoại gồm 10 chữ số, bắt đầu bằng 0" } });
     }
-    // Như API: dòng ghi loại thì tra đúng loại đó; món chỉ có một loại thì được bỏ trống loại.
-    const resolve = (l: CreateOrderBody["items"][number]) => {
-      const p = db.products.find((x) => x.id === l.product_id);
-      const v = l.temperature
-        ? p?.variants.find((x) => x.temperature === l.temperature)
-        : p?.variants.length === 1
-          ? p.variants[0]
-          : undefined;
-      return p && v?.available ? { p, v } : null;
-    };
-    const rejected = body.items.filter((l) => !resolve(l));
-    if (rejected.length > 0) {
-      return err(409, "PRODUCT_UNAVAILABLE", "Có món vừa hết, vui lòng bỏ khỏi giỏ", {
-        product_ids: [...new Set(rejected.map((l) => l.product_id))],
-        items: rejected.map((l) => ({ product_id: l.product_id, temperature: l.temperature ?? null })),
-      });
+    const priced = priceLines(body.items);
+    if ("error" in priced) return priced.error;
+    // Ưu đãi của db.campaigns: tính lại như API, lệch expected_total thì không tạo đơn.
+    const campaign = db.campaigns.find((c) => c.id === body.campaign_id);
+    const discounts = campaign ? campaignLines(campaign, priced.items) : [];
+    const discountTotal = discounts.reduce((s, l) => s + l.discount, 0);
+    if (campaign && body.expected_total !== priced.subtotal - discountTotal) {
+      return err(409, "CAMPAIGN_UNAVAILABLE", "Ưu đãi không còn áp dụng cho đơn này");
     }
-    const now = new Date().toISOString();
-    const items = body.items.map((l) => {
-      const { p, v } = resolve(l)!;
-      return {
-        product_id: p.id,
-        name: p.name,
-        unit_price: v.price,
-        qty: l.qty,
-        sweet: p.has_sweet ? (l.sweet ?? "medium") : null,
-        ice: v.has_ice ? (l.ice ?? "normal") : null,
-        // Ghi lại loại món và dung tích lúc đặt, như API; dòng đồ ăn không có loại.
-        ...(v.temperature !== "none" && { temperature: v.temperature }),
-        // API bỏ khoá khi món không có dung tích (omitempty).
-        ...(v.volume_ml != null && { volume_ml: v.volume_ml }),
-        line_total: v.price * l.qty,
-      };
+    const items = priced.items.map((it, i) => {
+      const d = discounts.find((l) => l.index === i);
+      return d ? { ...it, discount: d.discount } : it;
     });
+    const now = new Date().toISOString();
     const order: SellerOrder & { client_id: string } = {
       id: crypto.randomUUID(),
       code: Math.random().toString(36).slice(2, 8).toUpperCase(),
       status: "sent",
       items,
       note: body.note ?? null,
-      total: items.reduce((s, i) => s + i.line_total, 0),
-      subtotal: items.reduce((s, i) => s + i.line_total, 0),
-      discount_total: 0,
-      campaign_name: null,
+      total: priced.subtotal - discountTotal,
+      subtotal: priced.subtotal,
+      discount_total: discountTotal,
+      campaign_name: campaign?.name ?? null,
       partner_name: "Quán test",
       table_label: "Bàn 1",
       cancel_reason: null,

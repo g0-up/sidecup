@@ -1,9 +1,8 @@
-import { Minus, Plus } from "lucide-react";
-import { useRef } from "react";
 import { formatVND } from "@/shared/lib/money";
 import { isTemperature, TEMP_ICON, TEMP_TEXT, type VariantKey } from "@/shared/lib/product-badge";
 import { cn } from "@/shared/lib/utils";
 import type { MenuVariant } from "../api";
+import { StepButtons } from "./step-buttons";
 
 interface Props {
   name: string;
@@ -47,7 +46,6 @@ export function VariantRow({ name, variant: v, qty, canAdd, onAdd, onRemove }: P
   const temp = isTemperature(t) ? t : null;
   // Nhãn đọc màn hình: "Thêm 1 Cà phê sữa lạnh", đồ ăn chỉ "Thêm 1 Bánh mì".
   const who = temp ? `${name} ${TEMP_TEXT[temp].toLowerCase()}` : name;
-  const plusRef = useRef<HTMLButtonElement>(null);
   const price = <span className="text-[15px] font-bold tabular-nums">{formatVND(v.price)}</span>;
   const label = temp ? (
     <span className="flex min-w-0 flex-1 flex-col text-sm leading-tight font-semibold whitespace-nowrap">
@@ -74,43 +72,7 @@ export function VariantRow({ name, variant: v, qty, canAdd, onAdd, onRemove }: P
     <div className={cn("mt-2 flex min-h-13 items-center gap-1.5 rounded-lg py-0.5 pr-1 pl-2.5", tone.row, tone.text)}>
       {label}
       {temp && price}
-      <span className="inline-flex items-center">
-        {qty > 0 && (
-          <>
-            <button
-              type="button"
-              aria-label={`Bớt 1 ${who}`}
-              onClick={() => {
-                // Món cuối: nút − sắp biến mất, đưa focus sang nút + cùng dòng thay vì rơi về đầu trang.
-                if (qty === 1) plusRef.current?.focus();
-                onRemove();
-              }}
-              className={cn(
-                "flex size-11 items-center justify-center rounded-full border-[1.5px] bg-background transition-transform duration-(--duration-fast) active:scale-95",
-                tone.minus,
-              )}
-            >
-              <Minus aria-hidden className="size-5" />
-            </button>
-            <span className="min-w-7 text-center font-bold tabular-nums">
-              {qty}
-            </span>
-          </>
-        )}
-        <button
-          ref={plusRef}
-          type="button"
-          aria-label={`Thêm 1 ${who}`}
-          disabled={!canAdd}
-          onClick={onAdd}
-          className={cn(
-            "flex size-11 items-center justify-center rounded-full transition-transform duration-(--duration-fast) active:scale-95 disabled:opacity-50",
-            tone.plus,
-          )}
-        >
-          <Plus aria-hidden className="size-5" />
-        </button>
-      </span>
+      <StepButtons who={who} qty={qty} canAdd={canAdd} onAdd={onAdd} onRemove={onRemove} plus={tone.plus} minus={tone.minus} />
     </div>
   );
 }

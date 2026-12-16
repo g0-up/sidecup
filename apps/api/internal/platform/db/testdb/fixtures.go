@@ -180,6 +180,31 @@ func TagProduct(t testing.TB, gdb *gorm.DB, productID, categoryID uuid.UUID) {
 	require.NoError(t, gdb.Exec(`INSERT INTO product_categories (product_id, category_id) VALUES (?, ?)`, productID, categoryID).Error)
 }
 
+// ToppingOpts mặc định: tên "Trân châu đen", giá 0, đang bật.
+type ToppingOpts struct {
+	Name     string
+	Price    int64
+	Sort     int
+	Inactive bool
+}
+
+func SeedTopping(t testing.TB, gdb *gorm.DB, o ToppingOpts) uuid.UUID {
+	t.Helper()
+	if o.Name == "" {
+		o.Name = "Trân châu đen"
+	}
+	var id uuid.UUID
+	require.NoError(t, gdb.Raw(`INSERT INTO toppings (name, price, sort, active) VALUES (?, ?, ?, ?) RETURNING id`,
+		o.Name, o.Price, o.Sort, !o.Inactive).Row().Scan(&id))
+	return id
+}
+
+// LinkTopping gắn topping vào món.
+func LinkTopping(t testing.TB, gdb *gorm.DB, productID, toppingID uuid.UUID) {
+	t.Helper()
+	require.NoError(t, gdb.Exec(`INSERT INTO product_toppings (product_id, topping_id) VALUES (?, ?)`, productID, toppingID).Error)
+}
+
 func SeedQR(t testing.TB, gdb *gorm.DB, partnerID uuid.UUID, token, table string) string {
 	t.Helper()
 	require.NoError(t, gdb.Exec(`INSERT INTO qr_codes (token, partner_id, table_label) VALUES (?, ?, ?)`, token, partnerID, table).Error)

@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { categoriesKey, listCategories } from "@/features/admin-categories/api";
 import { listMenus, menusKey } from "@/features/admin-menus/api";
+import { listToppings, toppingsKey } from "@/features/admin-toppings/api";
 import { errorMessage } from "@/shared/api/errors";
 import { formatVND } from "@/shared/lib/money";
 import { isTemperature, TEMP_ICON, TEMP_TEXT } from "@/shared/lib/product-badge";
@@ -46,10 +47,11 @@ const schema = z.object({
     .max(10000, "Thứ tự từ -10000 tới 10000"),
   menu_ids: z.array(z.string()),
   category_ids: z.array(z.string()),
+  topping_ids: z.array(z.string()),
 });
 
 type FormValues = z.infer<typeof schema>;
-const FIELDS = ["name", "kind", "image_url", "has_sweet", "sort", "menu_ids", "category_ids"] as const;
+const FIELDS = ["name", "kind", "image_url", "has_sweet", "sort", "menu_ids", "category_ids", "topping_ids"] as const;
 
 interface Props {
   // null: đóng; Product: sửa phần chung của món đó (món mới tạo ở dòng "+ Món mới" của bảng giá).
@@ -98,10 +100,12 @@ function ProductForm({ product, onDone }: { product: Product; onDone: () => void
       sort: product.sort,
       menu_ids: product.menu_ids,
       category_ids: product.category_ids,
+      topping_ids: product.topping_ids,
     },
   });
   const menus = useQuery({ queryKey: menusKey, queryFn: ({ signal }) => listMenus(signal) });
   const categories = useQuery({ queryKey: categoriesKey, queryFn: ({ signal }) => listCategories(signal) });
+  const toppings = useQuery({ queryKey: toppingsKey, queryFn: ({ signal }) => listToppings(signal) });
 
   const [uploading, setUploading] = useState(false);
   const onImageError = useCallback(
@@ -111,25 +115,28 @@ function ProductForm({ product, onDone }: { product: Product; onDone: () => void
   );
 
   const save = useMutation({
-    mutationFn: ({ category_ids, ...v }: FormValues) => {
+    mutationFn: ({ category_ids, topping_ids, ...v }: FormValues) => {
       // Chưa tải được danh sách danh mục thì không gửi category_ids để API giữ nguyên;
-      // đã tải thì bỏ id của danh mục vừa bị xoá ở máy khác.
+      // đã tải thì bỏ id của danh mục vừa bị xoá ở máy khác. Topping theo cùng quy tắc.
       const known = categories.data?.map((c) => c.id);
+      const knownToppings = toppings.data?.map((t) => t.id);
       const body: ProductInput = {
         ...v,
         // Đồ ăn không có độ ngọt; API cũng tự ép, gửi đúng để cache khớp ngay.
         has_sweet: v.kind === "drink" && v.has_sweet,
         image_url: v.image_url === "" ? null : v.image_url,
         ...(known ? { category_ids: category_ids.filter((id) => known.includes(id)) } : {}),
+        ...(knownToppings ? { topping_ids: topping_ids.filter((id) => knownToppings.includes(id)) } : {}),
       };
       return updateProduct(product.id, body);
     },
     onSuccess: (saved) => {
       cacheProduct(qc, saved);
       void qc.invalidateQueries({ queryKey: productsKey });
-      // Số món và danh sách món của menu, số món của danh mục đổi theo.
+      // Số món và danh sách món của menu, số món của danh mục và của topping đổi theo.
       void qc.invalidateQueries({ queryKey: menusKey });
       void qc.invalidateQueries({ queryKey: categoriesKey });
+      void qc.invalidateQueries({ queryKey: toppingsKey });
       toast.success("Đã lưu món");
       onDone();
     },
@@ -147,9 +154,10 @@ function ProductForm({ product, onDone }: { product: Product; onDone: () => void
     onSuccess: () => {
       qc.setQueryData<Product[]>(productsKey, (list) => list?.filter((p) => p.id !== product.id));
       void qc.invalidateQueries({ queryKey: productsKey });
-      // Món rời mọi menu; số món của menu và danh mục đổi theo.
+      // Món rời mọi menu; số món của menu, danh mục và topping đổi theo.
       void qc.invalidateQueries({ queryKey: menusKey });
       void qc.invalidateQueries({ queryKey: categoriesKey });
+      void qc.invalidateQueries({ queryKey: toppingsKey });
       toast.success(`Đã xoá ${product.name}`);
       onDone();
     },
@@ -169,7 +177,7 @@ function ProductForm({ product, onDone }: { product: Product; onDone: () => void
     <form onSubmit={handleSubmit((v) => save.mutate(v))} noValidate className="space-y-4">
       <DialogHeader>
         <DialogTitle>Chi tiết món</DialogTitle>
-        <DialogDescription>Ảnh, loại món, độ ngọt, danh mục và menu của món.</DialogDescription>
+        <DialogDescription>Ảnh, loại món, độ ngọt, danh mục, topping và menu của món.</DialogDescription>
       </DialogHeader>
 
       <div className="rounded-md bg-muted px-3 py-2 text-sm">
@@ -313,6 +321,49 @@ function ProductForm({ product, onDone }: { product: Product; onDone: () => void
               </ul>
             )}
             <FieldError message={errors.category_ids?.message} />
+          </fieldset>
+        )}
+      />
+
+      <Controller
+        control={control}
+        name="topping_ids"
+        render={({ field }) => (
+          <fieldset className="space-y-2">
+            <legend className="mb-1 text-sm font-medium">Topping</legend>
+            {toppings.isPending ? (
+              <p className="text-sm text-muted-foreground">Đang tải topping…</p>
+            ) : toppings.error ? (
+              <p className="text-sm text-destructive">{errorMessage(toppings.error)}</p>
+            ) : toppings.data.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Chưa có topping nào.{" "}
+                <Link to="/seller/toppings" className="text-primary underline-offset-4 hover:underline">
+                  Thêm topping
+                </Link>
+              </p>
+            ) : (
+              <ul className="grid gap-2 sm:grid-cols-2">
+                {toppings.data.map((t) => (
+                  <li key={t.id} className="flex items-center gap-2">
+                    <Checkbox
+                      id={`product-topping-${t.id}`}
+                      checked={field.value.includes(t.id)}
+                      onCheckedChange={(checked) =>
+                        field.onChange(
+                          checked === true ? [...field.value, t.id] : field.value.filter((id) => id !== t.id),
+                        )
+                      }
+                    />
+                    <Label htmlFor={`product-topping-${t.id}`} className="min-h-6 font-normal">
+                      {t.name} · {formatVND(t.price)}
+                      {!t.active && <span className="text-muted-foreground"> (đang tắt)</span>}
+                    </Label>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <FieldError message={errors.topping_ids?.message} />
           </fieldset>
         )}
       />

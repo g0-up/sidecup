@@ -51,7 +51,10 @@ func TestCheckMoneyRejectsInconsistentTotals(t *testing.T) {
 	cid := uuid.New()
 	valid := func() *Order {
 		return &Order{
-			Items:            OrderItems{{LineTotal: 30000}, {LineTotal: 20000, Discount: 5000}},
+			Items: OrderItems{
+				{UnitPrice: 15000, Qty: 2, LineTotal: 30000},
+				{UnitPrice: 10000, Qty: 2, LineTotal: 20000, Discount: 5000},
+			},
 			Subtotal:         50000,
 			DiscountTotal:    5000,
 			Total:            45000,
@@ -81,7 +84,7 @@ func TestCheckMoneyRejectsInconsistentTotals(t *testing.T) {
 			o.Total = 50000
 		}},
 		{"tổng sau giảm dưới mức tối thiểu", func(o *Order) {
-			o.Items = OrderItems{{LineTotal: 12000, Discount: 3000}}
+			o.Items = OrderItems{{UnitPrice: 12000, Qty: 1, LineTotal: 12000, Discount: 3000}}
 			o.Subtotal, o.DiscountTotal, o.Total = 12000, 3000, 9000
 		}},
 	}
@@ -94,6 +97,88 @@ func TestCheckMoneyRejectsInconsistentTotals(t *testing.T) {
 		})
 	}
 	t.Run("đơn thường không giảm", func(t *testing.T) {
-		require.NoError(t, checkMoney(&Order{Items: OrderItems{{LineTotal: 5000}}, Subtotal: 5000, Total: 5000}))
+		require.NoError(t, checkMoney(&Order{
+			Items: OrderItems{{UnitPrice: 5000, Qty: 1, LineTotal: 5000}}, Subtotal: 5000, Total: 5000,
+		}))
 	})
+}
+
+// Dòng có topping: thành tiền phải đúng công thức và phần giảm không được lấn sang tiền topping.
+func TestCheckMoneyWithToppings(t *testing.T) {
+	cid := uuid.New()
+	// 2 Trà sữa 25.000đ, mỗi ly 2 Trân châu đen (7.000đ) và 1 Nha đam (5.000đ): (25.000 + 19.000) × 2 = 88.000đ.
+	valid := func() *Order {
+		return &Order{
+			Items: OrderItems{{
+				Name: "Trà sữa", UnitPrice: 25000, Qty: 2, LineTotal: 88000, Discount: 40000,
+				Toppings: []OrderTopping{
+					{ID: uuid.New(), Name: "Trân châu đen", Price: 7000, Qty: 2},
+					{ID: uuid.New(), Name: "Nha đam", Price: 5000, Qty: 1},
+				},
+			}},
+			Subtotal:         88000,
+			DiscountTotal:    40000,
+			Total:            48000,
+			CampaignID:       &cid,
+			CampaignSnapshot: &CampaignSnapshot{ID: cid, Name: "Test"},
+		}
+	}
+	require.NoError(t, checkMoney(valid()))
+
+	t.Run("giảm cấp đơn trong phần tiền món còn lại", func(t *testing.T) {
+		o := valid()
+		o.Items[0].Discount, o.OrderDiscount = 30000, 10000
+		require.NoError(t, checkMoney(o))
+	})
+	t.Run("topping 0đ", func(t *testing.T) {
+		require.NoError(t, checkMoney(&Order{
+			Items: OrderItems{{UnitPrice: 45000, Qty: 1, LineTotal: 45000,
+				Toppings: []OrderTopping{{ID: uuid.New(), Name: "Cơm", Price: 0, Qty: MaxToppingQty}}}},
+			Subtotal: 45000, Total: 45000,
+		}))
+	})
+
+	cases := []struct {
+		name   string
+		mutate func(o *Order)
+	}{
+		{"giảm vượt tiền món dù còn dưới thành tiền", func(o *Order) {
+			o.Items[0].Discount, o.DiscountTotal, o.Total = 50001, 50001, 37999
+		}},
+		{"giảm hết tiền món: tiền món phải trả dưới mức tối thiểu dù total còn 38.000đ", func(o *Order) {
+			o.Items[0].Discount, o.DiscountTotal, o.Total = 50000, 50000, 38000
+		}},
+		{"giảm cấp đơn lấn sang tiền topping", func(o *Order) {
+			o.OrderDiscount, o.DiscountTotal, o.Total = 20000, 60000, 28000
+		}},
+		{"thành tiền bỏ sót topping", func(o *Order) {
+			o.Items[0].LineTotal, o.Subtotal, o.Total = 50000, 50000, 10000
+		}},
+		{"thành tiền tính topping một lần cho cả dòng", func(o *Order) {
+			o.Items[0].LineTotal, o.Subtotal, o.Total = 69000, 69000, 29000
+		}},
+		{"topping giá âm", func(o *Order) {
+			o.Items[0].Toppings[1].Price = -5000
+			o.Items[0].LineTotal, o.Subtotal, o.Total = 68000, 68000, 28000
+		}},
+		{"topping số lượng 0", func(o *Order) {
+			o.Items[0].Toppings[1].Qty = 0
+			o.Items[0].LineTotal, o.Subtotal, o.Total = 78000, 78000, 38000
+		}},
+		{"topping số lượng âm", func(o *Order) {
+			o.Items[0].Toppings[1].Qty = -1
+			o.Items[0].LineTotal, o.Subtotal, o.Total = 68000, 68000, 28000
+		}},
+		{"topping quá số lượng tối đa", func(o *Order) {
+			o.Items[0].Toppings[1].Qty = MaxToppingQty + 1
+			o.Items[0].LineTotal, o.Subtotal, o.Total = 188000, 188000, 148000
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			o := valid()
+			tc.mutate(o)
+			assert.Error(t, checkMoney(o))
+		})
+	}
 }

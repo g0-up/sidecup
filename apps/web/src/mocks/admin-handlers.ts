@@ -5,6 +5,7 @@ import { MENU_PRICE_MAX, type MenuDetail, type MenuInput, type MenuItemInput, ty
 import type { Partner, PartnerInput, QrCode } from "@/features/admin-partners/api";
 import type { Product, ProductInput, ProductKind, Variant, VariantInput } from "@/features/admin-products/api";
 import type { Sale, SaleInput } from "@/features/admin-sales/api";
+import type { Topping, ToppingInput } from "@/features/admin-toppings/api";
 import type { VariantKey } from "@/shared/lib/product-badge";
 import type {
   Adjustment,
@@ -16,9 +17,9 @@ import type {
 } from "@/features/admin-reports/api";
 import { addDays, todayISO } from "@/features/admin-reports/period";
 import { formatVND } from "@/shared/lib/money";
-import { db, MOCK_TOKEN } from "./db";
+import { db, MOCK_TOKEN, MOCK_TOPPING_ALOE, MOCK_TOPPING_PEARL, MOCK_TOPPING_POPPING, MOCK_TOPPING_WHITE_PEARL } from "./db";
 
-// Endpoint quản trị (món, menu, quán, bàn/QR, báo cáo) cho MSW. State riêng của file này; món khởi tạo từ db.products (chỉ đọc).
+// Endpoint quản trị (món, topping, menu, quán, bàn/QR, báo cáo) cho MSW. State riêng của file này; món khởi tạo từ db.products (chỉ đọc).
 
 const err = (status: number, code: string, message: string, details?: Record<string, unknown>) =>
   HttpResponse.json({ error: { code, message, details } }, { status });
@@ -33,6 +34,8 @@ interface AdminState {
   products: Omit<Product, "menu_ids">[];
   // product_count suy ra từ category_ids của món lúc trả về.
   categories: Omit<Category, "product_count">[];
+  // product_count suy ra từ topping_ids của món lúc trả về; topping đã lưu trữ bị bỏ khỏi danh sách.
+  toppings: Omit<Topping, "product_count">[];
   menus: MockMenu[];
   // sale_name/sale_active suy ra từ sales lúc trả về, như API.
   partners: StoredPartner[];
@@ -59,6 +62,7 @@ export const MOCK_PARTNER_ID = "00000000-0000-4000-8000-000000000001";
 export const MOCK_SALE_ID = "00000000-0000-4000-a000-000000000001";
 export const MOCK_SALE_OFF_ID = "00000000-0000-4000-a000-000000000002";
 export const MOCK_MENU_ID = "00000000-0000-4000-9000-000000000001";
+export { MOCK_TOPPING_ALOE, MOCK_TOPPING_PEARL, MOCK_TOPPING_POPPING, MOCK_TOPPING_WHITE_PEARL };
 const MOCK_PARTNER_MAY = "00000000-0000-4000-8000-000000000002";
 const MOCK_PARTNER_SAN = "00000000-0000-4000-8000-000000000003";
 
@@ -70,8 +74,16 @@ function fresh(): AdminState {
       kind: p.variants.some((v) => v.temperature === "none") ? "food" : "drink",
       sort: (i + 1) * 10,
       variants: p.variants.map((v) => ({ ...v })),
+      // Cà phê sữa gắn sẵn hai topping (một đang tắt) để form món có cả ô đã chọn và chưa chọn.
+      topping_ids: p.id === "p-cfsd" ? [MOCK_TOPPING_PEARL, MOCK_TOPPING_ALOE] : [],
     })),
     categories: db.categories.map((c) => ({ ...c, created_at: now, updated_at: now })),
+    toppings: [
+      toppingSeed(MOCK_TOPPING_PEARL, "Trân châu đen", 7000, 10),
+      toppingSeed(MOCK_TOPPING_WHITE_PEARL, "Trân châu trắng", 7000, 20),
+      { ...toppingSeed(MOCK_TOPPING_ALOE, "Nha đam", 5000, 30), active: false },
+      toppingSeed(MOCK_TOPPING_POPPING, "Hạt nổ củ năng", 10000, 40),
+    ],
     menus: [
       {
         id: MOCK_MENU_ID,
@@ -135,6 +147,10 @@ function fresh(): AdminState {
       paidSeed("SAN-0045", MOCK_PARTNER_SAN, 30_000, null, null),
     ],
   };
+}
+
+function toppingSeed(id: string, name: string, price: number, sort: number): Omit<Topping, "product_count"> {
+  return { id, name, price, image_url: null, active: true, sort };
 }
 
 function paidSeed(code: string, partner_id: string, total: number, sale_id: string | null, rate: number | null): PaidOrder {
@@ -208,6 +224,10 @@ const productView = (p: AdminState["products"][number]): Product => ({
     .filter((c) => p.category_ids.includes(c.id))
     .sort(byCategoryOrder)
     .map((c) => c.id),
+  topping_ids: state.toppings
+    .filter((t) => p.topping_ids.includes(t.id))
+    .sort(byCategoryOrder)
+    .map((t) => t.id),
 });
 
 const categoryView = (c: AdminState["categories"][number]): Category => ({
@@ -230,7 +250,32 @@ function checkCategory(body: CategoryInput, exceptId?: string): CategoryInput | 
 
 const categoryNotFound = () => err(404, "CATEGORY_NOT_FOUND", "Không tìm thấy danh mục");
 
-// Kiểm tên, kind và danh mục như API; món đã có loại thì không đổi được đồ uống/đồ ăn.
+const toppingView = (t: AdminState["toppings"][number]): Topping => ({
+  ...t,
+  product_count: state.products.filter((p) => p.topping_ids.includes(t.id)).length,
+});
+
+// Kiểm như API: tên không trống, tối đa 100 ký tự (tên trùng vẫn được), giá 0..10.000.000, thứ tự -10000..10000,
+// ảnh là URL https. Thiếu image_url thì bỏ ảnh.
+function checkTopping(body: ToppingInput): ToppingInput | Response {
+  const fields: Record<string, string> = {};
+  const name = body.name?.trim() ?? "";
+  if (!name) fields.name = "Không được để trống";
+  else if ([...name].length > 100) fields.name = "Tối đa 100 ký tự";
+  const price = body.price ?? 0;
+  if (!Number.isInteger(price) || price < 0) fields.price = "Phải lớn hơn hoặc bằng 0";
+  else if (price > 10_000_000) fields.price = "Phải nhỏ hơn hoặc bằng 10000000";
+  const sort = body.sort ?? 0;
+  if (!Number.isInteger(sort) || sort < -10000) fields.sort = "Phải lớn hơn hoặc bằng -10000";
+  else if (sort > 10000) fields.sort = "Phải nhỏ hơn hoặc bằng 10000";
+  const image_url = body.image_url?.trim() || null;
+  if (image_url && !/^https:\/\/\S+$/i.test(image_url)) fields.image_url = "Đường dẫn ảnh phải bắt đầu bằng https://";
+  return Object.keys(fields).length > 0 ? invalid(fields) : { name, price, sort, image_url };
+}
+
+const toppingNotFound = () => err(404, "TOPPING_NOT_FOUND", "Không tìm thấy topping");
+
+// Kiểm tên, kind, danh mục và topping như API; món đã có loại thì không đổi được đồ uống/đồ ăn.
 function checkProduct(body: ProductInput, existing?: AdminState["products"][number]): Response | null {
   const name = body.name?.trim() ?? "";
   if (!name) return invalid({ name: "Không được để trống" });
@@ -244,11 +289,15 @@ function checkProduct(body: ProductInput, existing?: AdminState["products"][numb
   if (body.category_ids?.some((id) => !state.categories.some((c) => c.id === id))) {
     return invalid({ category_ids: "Có danh mục không tồn tại" });
   }
+  if (body.topping_ids?.some((id) => !state.toppings.some((t) => t.id === id))) {
+    return invalid({ topping_ids: "Có topping không tồn tại" });
+  }
   return null;
 }
 
 // kind: kind đã có của món khi sửa (PUT thiếu kind thì giữ nguyên); đồ ăn không có độ ngọt.
-function productFields({ menu_ids: _m, category_ids, ...body }: ProductInput, kind: ProductKind = "drink") {
+// category_ids và topping_ids: thiếu thì giữ nguyên, [] là bỏ hết.
+function productFields({ menu_ids: _m, category_ids, topping_ids, ...body }: ProductInput, kind: ProductKind = "drink") {
   const k = body.kind ?? kind;
   return {
     name: body.name.trim(),
@@ -257,6 +306,7 @@ function productFields({ menu_ids: _m, category_ids, ...body }: ProductInput, ki
     has_sweet: k === "drink" && (body.has_sweet ?? true),
     sort: body.sort ?? 0,
     ...(category_ids ? { category_ids: [...new Set(category_ids)] } : {}),
+    ...(topping_ids ? { topping_ids: [...new Set(topping_ids)] } : {}),
   };
 }
 
@@ -525,7 +575,7 @@ export const adminHandlers: HttpHandler[] = [
     const bad = checkProduct(input);
     if (bad) return bad;
     if (menu_ids?.some((id) => !state.menus.some((m) => m.id === id))) return invalid({ menu_ids: "Có menu không tồn tại" });
-    const p = { id: newId(), category_ids: [], variants: [], ...productFields(input) };
+    const p = { id: newId(), category_ids: [], topping_ids: [], variants: [], ...productFields(input) };
     state.products.push(p);
     syncProductMenus(p.id, menu_ids);
     return HttpResponse.json(productView(p), { status: 201 });
@@ -617,6 +667,40 @@ export const adminHandlers: HttpHandler[] = [
     if (!state.categories.some((c) => c.id === params.id)) return categoryNotFound();
     state.categories = state.categories.filter((c) => c.id !== params.id);
     for (const p of state.products) p.category_ids = p.category_ids.filter((id) => id !== params.id);
+    return new HttpResponse(null, { status: 204 });
+  }),
+
+  http.get("/api/seller/toppings", () =>
+    HttpResponse.json({ toppings: [...state.toppings].sort(byCategoryOrder).map(toppingView) }),
+  ),
+  http.post("/api/seller/toppings", async ({ request }) => {
+    const ok = checkTopping((await request.json()) as ToppingInput);
+    if (ok instanceof Response) return ok;
+    const t = { id: newId(), ...ok, active: true };
+    state.toppings.push(t);
+    return HttpResponse.json(toppingView(t), { status: 201 });
+  }),
+  http.put("/api/seller/toppings/:id", async ({ params, request }) => {
+    const t = state.toppings.find((x) => x.id === params.id);
+    if (!t) return toppingNotFound();
+    const ok = checkTopping((await request.json()) as ToppingInput);
+    if (ok instanceof Response) return ok;
+    Object.assign(t, ok);
+    return HttpResponse.json(toppingView(t));
+  }),
+  http.patch("/api/seller/toppings/:id/active", async ({ params, request }) => {
+    const t = state.toppings.find((x) => x.id === params.id);
+    if (!t) return toppingNotFound();
+    const { active } = (await request.json()) as { active?: boolean };
+    if (typeof active !== "boolean") return invalid({ active: "Không được để trống" });
+    t.active = active;
+    return HttpResponse.json(toppingView(t));
+  }),
+  // Lưu trữ: topping rời danh sách và mọi món (API giữ dòng với archived_at, mock chỉ cần bỏ khỏi danh sách).
+  http.delete("/api/seller/toppings/:id", ({ params }) => {
+    if (!state.toppings.some((t) => t.id === params.id)) return toppingNotFound();
+    state.toppings = state.toppings.filter((t) => t.id !== params.id);
+    for (const p of state.products) p.topping_ids = p.topping_ids.filter((id) => id !== params.id);
     return new HttpResponse(null, { status: 204 });
   }),
 

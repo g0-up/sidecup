@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { db, mockMenu, MOCK_TOKEN } from "@/mocks/db";
+import { db, mockMenu, MOCK_TOKEN, MOCK_TOPPING_ALOE, MOCK_TOPPING_PEARL } from "@/mocks/db";
 import { renderRoutes, SilentSocket, stubWebSocket } from "@/test/render";
 import { server } from "@/test/msw-server";
 import * as menuPage from "./page";
@@ -24,6 +24,12 @@ type User = ReturnType<typeof userEvent.setup>;
 // addOne: bấm + trên dòng loại của món; món nằm ở nhiều mục thì có nhiều nút, bấm nút đầu.
 async function addOne(user: User, name: string, kind: "lạnh" | "nóng" = "lạnh") {
   await user.click((await screen.findAllByRole("button", { name: `Thêm 1 ${name} ${kind}` }))[0]);
+}
+
+// confirmToppings: bấm "Thêm vào giỏ" trong bảng chọn topping đang mở, không chọn topping nào, rồi chờ bảng đóng.
+async function confirmToppings(user: User) {
+  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /^Thêm vào giỏ/ }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 }
 
 const variantOf = (id: string, t: "cold" | "hot") => db.products.find((p) => p.id === id)!.variants.find((v) => v.temperature === t)!;
@@ -454,7 +460,7 @@ describe("trang menu khách", () => {
     });
 
     it("món không có loại nào không hiện và không được đếm", async () => {
-      db.products.push({ id: "p-loi", name: "Món lỗi", image_url: null, has_sweet: true, category_ids: [], variants: [] });
+      db.products.push({ id: "p-loi", name: "Món lỗi", image_url: null, has_sweet: true, category_ids: [], topping_ids: [], variants: [] });
       const user = userEvent.setup();
       renderMenu();
       await user.click(await screen.findByRole("button", { name: "Danh mục: Bán chạy" }));
@@ -467,8 +473,11 @@ describe("trang menu khách", () => {
     it("dòng giỏ ghi loại màu theo loại; ly nóng không có Đá", async () => {
       const user = userEvent.setup();
       renderMenu();
+      // Cacao bạc hà có topping: mỗi lần bấm + phải qua bảng chọn topping.
       await addOne(user, "Cacao bạc hà", "nóng");
+      await confirmToppings(user);
       await addOne(user, "Cacao bạc hà", "lạnh");
+      await confirmToppings(user);
       await user.click(screen.getByRole("button", { name: /Xem giỏ · 2 món/ }));
       const sheet = await screen.findByRole("dialog");
       expect(within(sheet).getByText('Chỉnh độ ngọt, đá cho từng dòng. Mặc định là "Vừa".')).toBeInTheDocument();
@@ -801,5 +810,308 @@ describe("ưu đãi trong giỏ", () => {
     expect(within(sheet).getByRole("radio", { name: /Giảm 15k/ })).toHaveAttribute("aria-checked", "false");
     expect(sessionStorage.getItem(`sc_idem_${MOCK_TOKEN}`)).not.toBeNull();
     expect(db.orders).toHaveLength(0);
+  });
+});
+
+describe("topping", () => {
+  beforeEach(() => {
+    stubWebSocket();
+    localStorage.setItem("sc_phone", SAVED_PHONE);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    server.events.removeAllListeners();
+  });
+
+  const GONE = "Quán vừa hết Nha đam, đã bỏ khỏi giỏ";
+  // pick: bấm + của một topping trong bảng chọn đang mở, `times` lần.
+  async function pick(user: User, name: string, times = 1) {
+    const plus = within(await screen.findByRole("dialog")).getByRole("button", { name: `Thêm 1 ${name}` });
+    for (let i = 0; i < times; i++) await user.click(plus);
+  }
+  // turnOff: người bán tắt một topping; menu.updated mang danh sách mới tới khách như API.
+  function turnOff(id: string) {
+    db.toppings = db.toppings.filter((t) => t.id !== id);
+    const { products, toppings } = mockMenu("");
+    return { products, toppings };
+  }
+  const cartLines = (sheet: HTMLElement) =>
+    within(sheet)
+      .getAllByRole("group", { name: /^Số món Cacao bạc hà/ })
+      .map((g) => g.closest("li")!);
+  function orderBodies() {
+    const bodies: { items: Record<string, unknown>[]; expected_total?: number }[] = [];
+    server.events.on("request:start", async ({ request }) => {
+      if (request.method === "POST" && request.url.endsWith("/orders")) bodies.push((await request.clone().json()) as (typeof bodies)[number]);
+    });
+    return bodies;
+  }
+
+  it("món có topping: bấm + mở bảng chọn; dòng giỏ ghi topping, tổng gồm tiền topping, đơn gửi mã và số lượng", async () => {
+    // Ví dụ nghiệm thu: món 25.000đ + Trân châu đen ×2 + Nha đam, 2 ly là 88.000đ.
+    variantOf("p-cacao", "cold").price = 25000;
+    const bodies = orderBodies();
+    const user = userEvent.setup();
+    const { router } = renderMenu();
+    await addOne(user, "Cacao bạc hà");
+    const picker = await screen.findByRole("dialog", { name: "Cacao bạc hà · Lạnh 500ml" });
+    // Chưa bấm "Thêm vào giỏ" thì món chưa vào giỏ.
+    expect(screen.queryByRole("button", { name: /Xem giỏ/ })).not.toBeInTheDocument();
+    expect(within(picker).getByRole("button", { name: /^Thêm vào giỏ/ })).toHaveTextContent("Thêm vào giỏ · 25.000đ");
+    await pick(user, "Trân châu đen", 2);
+    await pick(user, "Nha đam");
+    expect(within(picker).getByRole("button", { name: /^Thêm vào giỏ/ })).toHaveTextContent("Thêm vào giỏ · 44.000đ");
+    await confirmToppings(user);
+    expect(screen.getByText("Đã thêm 1 Cacao bạc hà (lạnh · 500ml)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Xem giỏ · 1 món/ })).toHaveTextContent("44.000đ");
+
+    // Ly thứ hai cùng topping, chọn theo thứ tự khác: gộp vào dòng cũ. Ly thứ ba không topping: dòng riêng.
+    await addOne(user, "Cacao bạc hà");
+    await pick(user, "Nha đam");
+    await pick(user, "Trân châu đen", 2);
+    await confirmToppings(user);
+    await addOne(user, "Cacao bạc hà");
+    await confirmToppings(user);
+    expect(screen.getByRole("button", { name: /Xem giỏ · 3 món/ })).toHaveTextContent("113.000đ");
+
+    await user.click(screen.getByRole("button", { name: /Xem giỏ · 3 món/ }));
+    const sheet = await screen.findByRole("dialog");
+    const [withToppings, plain] = cartLines(sheet);
+    expect(withToppings).toHaveTextContent("mỗi món: Trân châu đen ×2 + Nha đam");
+    expect(withToppings).toHaveTextContent("88.000đ");
+    expect(plain).not.toHaveTextContent(/Trân châu|Nha đam|mỗi món/);
+    expect(plain).toHaveTextContent("25.000đ");
+    expect(within(sheet).getByText("Tổng").nextSibling).toHaveTextContent("113.000đ");
+
+    await user.click(within(sheet).getByRole("button", { name: "Đặt nước" }));
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/o\//));
+    expect(bodies[0].items).toEqual([
+      {
+        product_id: "p-cacao",
+        temperature: "cold",
+        qty: 2,
+        sweet: "medium",
+        ice: "normal",
+        toppings: [
+          { id: MOCK_TOPPING_PEARL, qty: 2 },
+          { id: MOCK_TOPPING_ALOE, qty: 1 },
+        ],
+      },
+      { product_id: "p-cacao", temperature: "cold", qty: 1, sweet: "medium", ice: "normal" },
+    ]);
+    expect(db.orders[0]).toMatchObject({ total: 113000, subtotal: 113000 });
+    expect(db.orders[0].items[0]).toMatchObject({
+      unit_price: 25000,
+      qty: 2,
+      line_total: 88000,
+      toppings: [
+        { id: MOCK_TOPPING_PEARL, name: "Trân châu đen", price: 7000, qty: 2 },
+        { id: MOCK_TOPPING_ALOE, name: "Nha đam", price: 5000, qty: 1 },
+      ],
+    });
+    expect(db.orders[0].items[1]).not.toHaveProperty("toppings");
+  });
+
+  it("món không gắn topping, hoặc topping của món đang tắt hết, thì bấm + vào giỏ ngay", async () => {
+    db.toppings = [];
+    const user = userEvent.setup();
+    renderMenu();
+    await addOne(user, "Cà phê sữa");
+    await addOne(user, "Cacao bạc hà");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Xem giỏ · 2 món/ })).toHaveTextContent("60.000đ");
+  });
+
+  it("menu của bản API chưa có topping (thiếu toppings và topping_ids) vẫn hiện và thêm món ngay", async () => {
+    server.use(
+      http.get("/api/t/:token", ({ request }) => {
+        const { toppings: _t, ...menu } = mockMenu(request.headers.get("X-Client-Id") ?? "");
+        return HttpResponse.json({ ...menu, products: menu.products.map(({ topping_ids: _ids, ...p }) => p) });
+      }),
+    );
+    const user = userEvent.setup();
+    renderMenu();
+    await addOne(user, "Cacao bạc hà");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Xem giỏ · 1 món/ })).toHaveTextContent("35.000đ");
+    // menu.updated của bản cũ cũng không có hai khoá này.
+    const ws = await lastSocket();
+    act(() => ws.emit("menu.updated", { products: db.products.map(({ topping_ids: _ids, ...p }) => p) }));
+    await addOne(user, "Cacao bạc hà");
+    expect(screen.getByRole("button", { name: /Xem giỏ · 2 món/ })).toHaveTextContent("70.000đ");
+  });
+
+  it("quán tắt topping đang có trong giỏ: bỏ khỏi dòng, tổng giảm và báo một dòng; món vẫn ở giỏ", async () => {
+    const user = userEvent.setup();
+    renderMenu();
+    await addOne(user, "Cacao bạc hà");
+    await pick(user, "Trân châu đen");
+    await pick(user, "Nha đam");
+    await confirmToppings(user);
+    expect(screen.getByRole("button", { name: /Xem giỏ · 1 món/ })).toHaveTextContent("47.000đ");
+
+    const ws = await lastSocket();
+    act(() => ws.emit("menu.updated", turnOff(MOCK_TOPPING_ALOE)));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Xem giỏ · 1 món/ })).toHaveTextContent("42.000đ"));
+    const said = screen.getAllByText(GONE);
+    expect(said.some((el) => el.getAttribute("role") === "status")).toBe(true);
+    expect(said.some((el) => el.getAttribute("aria-hidden") === "true")).toBe(true);
+
+    await user.click(screen.getByRole("button", { name: /Xem giỏ · 1 món/ }));
+    const sheet = await screen.findByRole("dialog");
+    const [line] = cartLines(sheet);
+    expect(line).toHaveTextContent("Trân châu đen");
+    expect(line).not.toHaveTextContent("Nha đam");
+    // Bảng chọn mở lại không còn topping vừa tắt.
+    await user.click(within(sheet).getByRole("button", { name: "Đóng" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await addOne(user, "Cacao bạc hà");
+    const picker = await screen.findByRole("dialog", { name: /Cacao bạc hà/ });
+    expect(within(picker).queryByRole("button", { name: "Thêm 1 Nha đam" })).not.toBeInTheDocument();
+    expect(within(picker).getByRole("button", { name: "Thêm 1 Trân châu đen" })).toBeInTheDocument();
+  });
+
+  it("quán tắt topping khi giỏ đang mở: lời báo hiện ngay trong giỏ", async () => {
+    const user = userEvent.setup();
+    renderMenu();
+    await addOne(user, "Cacao bạc hà");
+    await pick(user, "Nha đam", 2);
+    await confirmToppings(user);
+    await user.click(screen.getByRole("button", { name: /Xem giỏ · 1 món/ }));
+    const sheet = await screen.findByRole("dialog");
+    expect(cartLines(sheet)[0]).toHaveTextContent("Nha đam ×2");
+    expect(within(sheet).getByText("Tổng").nextSibling).toHaveTextContent("45.000đ");
+
+    const ws = await lastSocket();
+    act(() => ws.emit("menu.updated", turnOff(MOCK_TOPPING_ALOE)));
+    expect(await within(sheet).findByRole("status")).toHaveTextContent(GONE);
+    expect(cartLines(sheet)[0]).not.toHaveTextContent("Nha đam");
+    expect(within(sheet).getByText("Tổng").nextSibling).toHaveTextContent("35.000đ");
+    expect(within(sheet).getByRole("button", { name: "Đặt nước" })).toBeEnabled();
+  });
+
+  it("quán tắt topping khi bảng chọn đang mở: lựa chọn bị bỏ, giá tính lại và báo trong bảng", async () => {
+    const user = userEvent.setup();
+    renderMenu();
+    await addOne(user, "Cacao bạc hà");
+    await pick(user, "Nha đam");
+    await pick(user, "Trân châu đen");
+    const picker = await screen.findByRole("dialog");
+    expect(within(picker).getByRole("button", { name: /^Thêm vào giỏ/ })).toHaveTextContent("47.000đ");
+
+    const ws = await lastSocket();
+    act(() => ws.emit("menu.updated", turnOff(MOCK_TOPPING_ALOE)));
+    expect(await within(picker).findByRole("status")).toHaveTextContent(GONE);
+    expect(within(picker).queryByText("Nha đam")).not.toBeInTheDocument();
+    expect(within(picker).getByRole("button", { name: /^Thêm vào giỏ/ })).toHaveTextContent("Thêm vào giỏ · 42.000đ");
+    await confirmToppings(user);
+    expect(screen.getByRole("button", { name: /Xem giỏ · 1 món/ })).toHaveTextContent("42.000đ");
+  });
+
+  it("loại của món hết khi bảng chọn đang mở thì bảng đóng, không thêm gì vào giỏ", async () => {
+    const user = userEvent.setup();
+    renderMenu();
+    await addOne(user, "Cacao bạc hà");
+    await pick(user, "Nha đam");
+    const ws = await lastSocket();
+    variantOf("p-cacao", "cold").available = false;
+    act(() => ws.emit("menu.updated", { products: mockMenu("").products, toppings: mockMenu("").toppings }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: /Xem giỏ/ })).not.toBeInTheDocument();
+  });
+
+  it("409 TOPPING_UNAVAILABLE khi realtime chưa kịp báo: bỏ topping khỏi giỏ, giữ key, không tạo đơn; đặt lại thì được", async () => {
+    const user = userEvent.setup();
+    const { router } = renderMenu();
+    await addOne(user, "Cacao bạc hà");
+    await pick(user, "Nha đam");
+    await pick(user, "Trân châu đen");
+    await confirmToppings(user);
+    // Người bán tắt Nha đam nhưng trang chưa nhận menu.updated.
+    db.toppings = db.toppings.filter((t) => t.id !== MOCK_TOPPING_ALOE);
+    await user.click(screen.getByRole("button", { name: /Xem giỏ · 1 món/ }));
+    const sheet = await screen.findByRole("dialog");
+    await user.click(within(sheet).getByRole("button", { name: "Đặt nước" }));
+
+    expect(await within(sheet).findByRole("alert")).toHaveTextContent("Có topping vừa hết, vui lòng xem lại giỏ");
+    expect(db.orders).toHaveLength(0);
+    const key = sessionStorage.getItem(`sc_idem_${MOCK_TOKEN}`);
+    expect(key).not.toBeNull();
+    await waitFor(() => expect(cartLines(sheet)[0]).not.toHaveTextContent("Nha đam"));
+    expect(cartLines(sheet)[0]).toHaveTextContent("Trân châu đen");
+    expect(within(sheet).getByText("Tổng").nextSibling).toHaveTextContent("42.000đ");
+
+    await user.click(within(sheet).getByRole("button", { name: "Đặt nước" }));
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/o\//));
+    expect(db.orders).toHaveLength(1);
+    expect(db.orders[0]).toMatchObject({ total: 42000 });
+    expect(db.idempotency.get(key!)).toBe(db.orders[0].id);
+  });
+
+  it("ưu đãi giảm 100% giá món vẫn thu đủ tiền topping; phần giảm nằm đúng dòng của báo giá", async () => {
+    db.campaigns = [{ id: "c-free", name: "Tặng món", description: "", percent: 100 }];
+    const bodies = orderBodies();
+    const user = userEvent.setup();
+    const { router } = renderMenu();
+    // Hai dòng cùng món, khác topping.
+    await addOne(user, "Cacao bạc hà");
+    await pick(user, "Trân châu đen", 2);
+    await confirmToppings(user);
+    await addOne(user, "Cacao bạc hà");
+    await confirmToppings(user);
+    // Chờ báo giá về rồi mới chọn được ưu đãi.
+    expect(await screen.findByText("Có ưu đãi \u221270.000đ · mở giỏ để áp dụng")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Xem giỏ · 2 món/ }));
+    const sheet = await screen.findByRole("dialog");
+    await user.click(within(sheet).getByRole("radio", { name: /Tặng món/ }));
+
+    const [withToppings, plain] = cartLines(sheet);
+    // Dòng có topping: 49.000đ, giảm 35.000đ tiền món, còn 14.000đ tiền topping.
+    expect(withToppings.querySelector("s")).toHaveTextContent("49.000đ");
+    expect(withToppings.querySelector("b")).toHaveTextContent("14.000đ");
+    expect(plain.querySelector("s")).toHaveTextContent("35.000đ");
+    expect(plain.querySelector("b")).toHaveTextContent("0đ");
+    expect(within(sheet).getByText("Tạm tính").nextSibling).toHaveTextContent("84.000đ");
+    expect(within(sheet).getByText("Tổng").nextSibling).toHaveTextContent("14.000đ");
+
+    await user.click(within(sheet).getByRole("button", { name: "Đặt nước" }));
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/o\//));
+    expect(bodies[0]).toMatchObject({ campaign_id: "c-free", expected_total: 14000 });
+    expect(db.orders[0]).toMatchObject({ subtotal: 84000, discount_total: 70000, total: 14000 });
+    expect(db.orders[0].items[0]).toMatchObject({ line_total: 49000, discount: 35000 });
+  });
+
+  it("báo giá chỉ giảm dòng không topping: dòng có topping cùng món không bị gạch giá", async () => {
+    const offer = { id: "c-one", name: "Giảm một dòng", description: "" };
+    server.use(
+      http.get("/api/t/:token", ({ request }) =>
+        HttpResponse.json({ ...mockMenu(request.headers.get("X-Client-Id") ?? ""), campaigns: [offer] }),
+      ),
+      // index là vị trí dòng sau khi API gộp: 0 là dòng có topping, 1 là dòng không topping.
+      http.post("/api/t/:token/quote", () =>
+        HttpResponse.json({
+          subtotal: 77000,
+          offers: [{ ...offer, eligible: true, discount: 10000, total: 67000, lines: [{ index: 1, discount: 10000 }] }],
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderMenu();
+    await addOne(user, "Cacao bạc hà");
+    await pick(user, "Trân châu đen");
+    await confirmToppings(user);
+    await addOne(user, "Cacao bạc hà");
+    await confirmToppings(user);
+    expect(await screen.findByText("Có ưu đãi \u221210.000đ · mở giỏ để áp dụng")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Xem giỏ · 2 món/ }));
+    const sheet = await screen.findByRole("dialog");
+    await user.click(within(sheet).getByRole("radio", { name: /Giảm một dòng/ }));
+
+    const [withToppings, plain] = cartLines(sheet);
+    expect(withToppings.querySelector("s")).toBeNull();
+    expect(withToppings).toHaveTextContent("42.000đ");
+    expect(plain.querySelector("s")).toHaveTextContent("35.000đ");
+    expect(plain.querySelector("b")).toHaveTextContent("25.000đ");
+    expect(within(sheet).getByText("Tổng").nextSibling).toHaveTextContent("67.000đ");
   });
 });

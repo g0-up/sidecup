@@ -1,21 +1,25 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { isApiError } from "@/shared/api/errors";
 import { useDocumentHead } from "@/shared/hooks/use-document-head";
 import { useLocalStorage } from "@/shared/hooks/use-local-storage";
 import { normalizePhone } from "@/shared/lib/phone";
-import { badgeText } from "@/shared/lib/product-badge";
+import { badgeText, type VariantKey } from "@/shared/lib/product-badge";
 import { createOrder, type MenuProduct, type MenuVariant } from "./api";
 import {
   canAdd,
   cartCount,
   cartTotal,
+  dropToppings,
   lineFor,
   orderVerb,
   qtyOf,
   refreshPrices,
   rejectedVariants,
+  removedToppingNames,
+  toppingsFor,
   unavailableVariants,
+  type CartTopping,
 } from "./cart";
 import { AddedToast } from "./components/added-toast";
 import { CartBar } from "./components/cart-bar";
@@ -27,6 +31,7 @@ import { MyOrders } from "./components/my-orders";
 import { OrderingBanner } from "./components/ordering-banner";
 import { orderingMessage } from "./ordering-message";
 import { MenuBrowser } from "./components/menu-browser";
+import { ToppingSheet } from "./components/topping-sheet";
 import { useCart } from "./hooks/use-cart";
 import { useMenu, type MenuState } from "./hooks/use-menu";
 import { useQuote } from "./hooks/use-quote";
@@ -34,6 +39,9 @@ import { checkout, lineDiscounts, nudgeDiscount, offerRows, reconcileSelection }
 import { clearIdempotencyKey, ensureIdempotencyKey, orderItems, submitReducer } from "./submit";
 
 const ANNOUNCE_MS = 3000;
+
+// Lời báo một dòng khi quán vừa tắt, lưu trữ hoặc gỡ topping khách đang chọn.
+const toppingsGone = (names: string[]) => `Quán vừa hết ${names.join(", ")}, đã bỏ khỏi giỏ`;
 
 function headTitle(state: MenuState): string {
   if (state.status === "loading") return "Đang mở menu…";
@@ -51,6 +59,8 @@ function MenuPage({ token }: { token: string }) {
   const { state, reload } = useMenu(token);
   const [cart, dispatch] = useCart(token);
   const [cartOpen, setCartOpen] = useState(false);
+  // Món và loại đang mở bảng chọn topping; null: bảng đóng.
+  const [picking, setPicking] = useState<{ productId: string; temperature: VariantKey } | null>(null);
   const [note, setNote] = useState("");
   const [savedPhone, savePhone] = useLocalStorage("sc_phone");
   const [phone, setPhone] = useState(savedPhone);
@@ -78,6 +88,7 @@ function MenuPage({ token }: { token: string }) {
 
   const menu = state.status === "ready" ? state.menu : null;
   const products = useMemo(() => menu?.products ?? [], [menu]);
+  const toppings = useMemo(() => menu?.toppings ?? [], [menu]);
   const unavailable = useMemo(() => (menu ? unavailableVariants(cart, products) : []), [menu, cart, products]);
 
   // Ưu đãi: báo giá theo giỏ, chọn tối đa một; ưu đãi đã chọn hết áp được, bị gỡ, hoặc báo giá lỗi thì bỏ chọn.
@@ -102,11 +113,26 @@ function MenuPage({ token }: { token: string }) {
         )
       : [];
 
+  // Hiện toast và đọc cho trình đọc màn hình cùng một câu; hẹn giờ của lời báo xoá cả hai.
+  const notify = useCallback((text: string) => {
+    setToast(text);
+    setAnnouncement(text);
+  }, []);
+  const onToppingsRemoved = useCallback((names: string[]) => notify(toppingsGone(names)), [notify]);
+
   useEffect(() => {
     if (!menu) return;
-    const next = refreshPrices(cart, products);
-    if (next !== cart) dispatch({ type: "replace", state: next });
-  }, [menu, products, cart, dispatch]);
+    const next = refreshPrices(cart, products, toppings);
+    if (next === cart) return;
+    const gone = removedToppingNames(cart, products, toppings);
+    if (gone.length > 0) notify(toppingsGone(gone));
+    dispatch({ type: "replace", state: next });
+  }, [menu, products, toppings, cart, dispatch, notify]);
+
+  // Bảng chọn topping theo menu hiện tại: món hoặc loại vừa hết, vừa bị gỡ thì bảng đóng.
+  const pickProduct = picking ? products.find((x) => x.id === picking.productId) : undefined;
+  const pickVariant = pickProduct?.variants.find((v) => v.temperature === picking?.temperature && v.available);
+  if (picking && !pickVariant) setPicking(null);
 
   if (state.status === "loading") return <MenuSkeleton />;
   if (state.status === "error") return <LoadError error={state.error} onRetry={() => void reload()} />;
@@ -157,9 +183,15 @@ function MenuPage({ token }: { token: string }) {
         dispatchSubmit({ type: "fail", message: e.message });
         // Bỏ hết dòng thì giỏ đóng lại: báo bằng toast để khách vẫn thấy lý do.
         if (rejected.length > 0 && cart.every((l) => rejected.some((r) => r.productId === l.productId && r.temperature === l.temperature))) {
-          setToast(e.message);
-          setAnnouncement(e.message);
+          notify(e.message);
         }
+      } else if (e.code === "TOPPING_UNAVAILABLE") {
+        // 409 không tạo đơn nên giữ idempotency key. Bỏ đúng topping bị từ chối (món vẫn ở giỏ, tổng tính lại),
+        // tải lại menu để bảng chọn không còn topping đó; khách xem lại giỏ rồi bấm đặt lần nữa.
+        const next = dropToppings(cart, e.details);
+        if (next !== cart) dispatch({ type: "replace", state: next });
+        void reload();
+        dispatchSubmit({ type: "fail", message: e.message });
       } else if (e.code === "PAUSED" || e.code === "OUTSIDE_HOURS" || e.code === "PARTNER_INACTIVE") {
         // Giữ giỏ, tải lại menu để đánh dấu món hết / hiện lý do khoá.
         void reload();
@@ -179,16 +211,31 @@ function MenuPage({ token }: { token: string }) {
   }
 
   const count = cartCount(cart);
+  const cartShown = cartOpen && cart.length > 0;
+  const sheetOpen = cartShown || Boolean(pickProduct && pickVariant);
   // " (lạnh · 500ml)": kèm loại và dung tích, để khách thấy đã thêm đúng Lạnh hay Nóng; đồ ăn không kèm gì.
   const detail = (v: MenuVariant) => {
     const badge = badgeText(v.temperature, v.volume_ml).toLowerCase();
     return badge ? ` (${badge})` : "";
   };
 
-  function addOne(p: MenuProduct, v: MenuVariant) {
-    dispatch({ type: "add", line: lineFor(p, v) });
+  function addLine(p: MenuProduct, v: MenuVariant, chosen: CartTopping[]) {
+    dispatch({ type: "add", line: lineFor(p, v, chosen) });
     setToast(`Đã thêm 1 ${p.name}${detail(v)}`);
     setAnnouncement(`Đã thêm ${p.name}${detail(v)} vào giỏ, giỏ có ${count + 1} món`);
+  }
+
+  // Sheet hiện lời báo của trang ở đầu sheet; xoá câu "Đã thêm…" còn sót để sheet vừa mở không hiện lại câu cũ.
+  function clearToast() {
+    setToast("");
+    setAnnouncement("");
+  }
+
+  // Món có topping thì mở bảng chọn trước; món không có thì vào giỏ ngay.
+  function addOne(p: MenuProduct, v: MenuVariant) {
+    if (toppingsFor(p, m.toppings).length === 0) return addLine(p, v, []);
+    clearToast();
+    setPicking({ productId: p.id, temperature: v.temperature });
   }
 
   function removeOne(p: MenuProduct, v: MenuVariant) {
@@ -213,16 +260,36 @@ function MenuPage({ token }: { token: string }) {
       <p role="status" className="sr-only">
         {announcement}
       </p>
-      <AddedToast text={toast} />
+      {/* Sheet đang mở thì lời báo hiện trong sheet: toast của trang nằm dưới nền mờ của dialog. */}
+      <AddedToast text={sheetOpen ? "" : toast} />
+      {pickProduct && pickVariant && (
+        <ToppingSheet
+          key={`${pickProduct.id}:${pickVariant.temperature}`}
+          product={pickProduct}
+          variant={pickVariant}
+          toppings={toppingsFor(pickProduct, m.toppings)}
+          notice={toast}
+          onClose={() => setPicking(null)}
+          onConfirm={(chosen) => {
+            setPicking(null);
+            addLine(pickProduct, pickVariant, chosen);
+          }}
+          onRemoved={onToppingsRemoved}
+        />
+      )}
       <CartBar
         count={count}
         total={co.kind === "waiting" ? cartTotal(cart) : co.total}
         nudge={nudgeDiscount(rows, keep)}
-        onOpen={() => setCartOpen(true)}
+        onOpen={() => {
+          clearToast();
+          setCartOpen(true);
+        }}
       />
       <CartSheet
-        open={cartOpen && cart.length > 0}
+        open={cartShown}
         onOpenChange={setCartOpen}
+        notice={toast}
         cart={cart}
         dispatch={dispatch}
         unavailable={unavailable}

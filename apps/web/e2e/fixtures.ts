@@ -33,11 +33,15 @@ export interface OrderView {
   total: number;
   items: {
     product_id: string;
+    qty: number;
     unit_price: number;
+    line_total: number;
     sweet: string | null;
     ice: string | null;
     temperature: Temperature | null;
     volume_ml: number | null;
+    // Dòng không có topping thì API không trả trường này.
+    toppings?: { id: string; name: string; price: number; qty: number }[];
   }[];
 }
 
@@ -129,6 +133,42 @@ export class SellerApi {
     await ok(
       await this.req.put(`/api/seller/products/${productId}/variants/${temperature}`, {
         data: { volume_ml: v.volume_ml, price: v.price, has_ice: v.has_ice ?? temperature === "cold", available: v.available },
+      }),
+    );
+  }
+
+  // Topping dùng chung toàn hệ thống (không theo quán): spec đặt tên bằng uniq() và lưu trữ khi xong,
+  // để lượt chạy sau và engine sau không thấy topping của lượt trước.
+  // `sort` quyết định thứ tự topping trong bảng chọn và trong dòng đơn (trùng sort thì theo tên).
+  async createTopping(name: string, price: number, sort = 0) {
+    const t = await ok<{ id: string }>(await this.req.post("/api/seller/toppings", { data: { name, price, image_url: null, sort } }));
+    return t.id;
+  }
+
+  async toppings() {
+    return (await ok<{ toppings: { id: string; name: string; active: boolean }[] }>(await this.req.get("/api/seller/toppings"))).toppings;
+  }
+
+  async setToppingActive(id: string, active: boolean) {
+    await ok(await this.req.patch(`/api/seller/toppings/${id}/active`, { data: { active } }));
+  }
+
+  // Trả nguyên response, không kiểm kết quả: spec gọi lúc dọn sau test, kể cả khi test đã đỏ giữa chừng.
+  async archiveTopping(id: string) {
+    return this.req.delete(`/api/seller/toppings/${id}`);
+  }
+
+  // linkToppings gắn đúng tập topping này vào món. PUT món thay cả tên, ảnh, độ ngọt, thứ tự nên đọc món hiện tại
+  // rồi gửi lại nguyên các trường đó; menu và danh mục không gửi thì API giữ nguyên.
+  async linkToppings(productId: string, toppingIds: string[]) {
+    const { products } = await ok<{
+      products: { id: string; name: string; kind: string; image_url: string | null; has_sweet: boolean; sort: number }[];
+    }>(await this.req.get("/api/seller/products"));
+    const p = products.find((x) => x.id === productId);
+    if (!p) throw new Error(`không thấy món ${productId}`);
+    await ok(
+      await this.req.put(`/api/seller/products/${productId}`, {
+        data: { name: p.name, kind: p.kind, image_url: p.image_url, has_sweet: p.has_sweet, sort: p.sort, topping_ids: toppingIds },
       }),
     );
   }
@@ -322,7 +362,34 @@ export async function addToCart(page: Page, productName: string, temperature: Te
   await expect(page.getByRole("button", { name: new RegExp(`^Xem giỏ · ${before + 1} món`) })).toBeVisible();
 }
 
-async function cartCount(page: Page) {
+// toppingSheet: bảng chọn topping mở ra khi bấm + ở món có topping; tên bảng bắt đầu bằng tên món.
+export function toppingSheet(page: Page, productName: string) {
+  return page.getByRole("dialog", { name: productName });
+}
+
+// addWithToppings: bấm + ở món có topping → bấm + từng topping đủ số phần → "Thêm vào giỏ".
+// addToCart không dùng được cho món này vì nó chờ giỏ tăng ngay sau lần bấm đầu.
+export async function addWithToppings(
+  page: Page,
+  productName: string,
+  picks: [topping: string, qty: number][],
+  temperature: Temperature | "none" = "cold",
+) {
+  const word = { cold: " lạnh", hot: " nóng", none: "" }[temperature];
+  const before = await cartCount(page);
+  await page.getByRole("button", { name: `Thêm 1 ${productName}${word}`, exact: true }).first().click();
+  const sheet = toppingSheet(page, productName);
+  await expect(sheet).toBeVisible();
+  for (const [topping, qty] of picks) {
+    const plus = sheet.getByRole("button", { name: `Thêm 1 ${topping}`, exact: true });
+    for (let i = 0; i < qty; i++) await plus.click();
+  }
+  await sheet.getByRole("button", { name: /^Thêm vào giỏ/ }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole("button", { name: new RegExp(`^Xem giỏ · ${before + 1} món`) })).toBeVisible();
+}
+
+export async function cartCount(page: Page) {
   const bar = page.getByRole("button", { name: /^Xem giỏ · \d+ món/ });
   if (!(await bar.isVisible())) return 0;
   return Number((await bar.textContent())?.match(/(\d+) món/)?.[1] ?? 0);

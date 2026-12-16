@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { delay, http, HttpResponse } from "msw";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MOCK_MENU_ID, resetAdminMock } from "@/mocks/admin-handlers";
+import { MOCK_MENU_ID, MOCK_TOPPING_ALOE, MOCK_TOPPING_PEARL, MOCK_TOPPING_POPPING, resetAdminMock } from "@/mocks/admin-handlers";
 import { CAT_COFFEE } from "@/mocks/db";
 import { server } from "@/test/msw-server";
 import type { Product, ProductInput, VariantInput } from "./api";
@@ -341,7 +341,91 @@ describe("Bảng giá", () => {
       await waitFor(() => expect(sent).toHaveLength(1));
       const body = sent[0].body as ProductInput;
       expect(body).toMatchObject({ name: "Cà phê sữa", has_sweet: true, menu_ids: [] });
-      expect(Object.keys(body).sort()).toEqual(["category_ids", "has_sweet", "image_url", "kind", "menu_ids", "name", "sort"]);
+      expect(Object.keys(body).sort()).toEqual([
+        "category_ids",
+        "has_sweet",
+        "image_url",
+        "kind",
+        "menu_ids",
+        "name",
+        "sort",
+        "topping_ids",
+      ]);
+    });
+
+    it("mục Topping: ghi giá, đánh dấu topping đang tắt và gửi đúng tập đã chọn", async () => {
+      const sent = recordWrites();
+      renderPage();
+      const dialog = await openDetail("Cà phê sữa");
+
+      expect(await within(dialog).findByRole("checkbox", { name: "Trân châu đen · 7.000đ" })).toBeChecked();
+      // Topping đang tắt vẫn gắn được với món; khách chỉ không thấy cho tới khi bật lại.
+      expect(within(dialog).getByRole("checkbox", { name: "Nha đam · 5.000đ (đang tắt)" })).toBeChecked();
+      expect(within(dialog).getByRole("checkbox", { name: "Hạt nổ củ năng · 10.000đ" })).not.toBeChecked();
+
+      await userEvent.click(within(dialog).getByRole("checkbox", { name: "Trân châu đen · 7.000đ" }));
+      await userEvent.click(within(dialog).getByRole("checkbox", { name: "Hạt nổ củ năng · 10.000đ" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Lưu" }));
+
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect((sent[0].body as ProductInput).topping_ids).toEqual([MOCK_TOPPING_ALOE, MOCK_TOPPING_POPPING]);
+
+      const again = await openDetail("Cà phê sữa");
+      expect(await within(again).findByRole("checkbox", { name: "Hạt nổ củ năng · 10.000đ" })).toBeChecked();
+      expect(within(again).getByRole("checkbox", { name: "Trân châu đen · 7.000đ" })).not.toBeChecked();
+    });
+
+    it("bỏ hết topping thì gửi mảng rỗng", async () => {
+      const sent = recordWrites();
+      renderPage();
+      const dialog = await openDetail("Cà phê sữa");
+
+      await userEvent.click(await within(dialog).findByRole("checkbox", { name: "Trân châu đen · 7.000đ" }));
+      await userEvent.click(within(dialog).getByRole("checkbox", { name: "Nha đam · 5.000đ (đang tắt)" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Lưu" }));
+
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect((sent[0].body as ProductInput).topping_ids).toEqual([]);
+    });
+
+    it("chưa tải được danh sách topping thì không gửi topping_ids để API giữ nguyên", async () => {
+      server.use(
+        http.get("/api/seller/toppings", () =>
+          HttpResponse.json({ error: { code: "INTERNAL", message: "Lỗi máy chủ" } }, { status: 500 }),
+        ),
+      );
+      const sent = recordWrites();
+      renderPage();
+      const dialog = await openDetail("Cà phê sữa");
+
+      expect(await within(dialog).findByText("Lỗi máy chủ")).toBeInTheDocument();
+      expect(within(dialog).queryByRole("checkbox", { name: /Trân châu đen/ })).not.toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Lưu" }));
+
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0].body).not.toHaveProperty("topping_ids");
+      expect(sent[0].body).toHaveProperty("category_ids");
+    });
+
+    it("topping vừa bị lưu trữ ở máy khác không được gửi lại", async () => {
+      // Món còn giữ mã cũ trong cache, danh sách topping thì đã bỏ topping đó.
+      server.use(
+        http.get("/api/seller/toppings", () =>
+          HttpResponse.json({
+            toppings: [{ id: MOCK_TOPPING_ALOE, name: "Nha đam", price: 5000, image_url: null, active: true, sort: 30, product_count: 1 }],
+          }),
+        ),
+      );
+      const sent = recordWrites();
+      renderPage();
+      const dialog = await openDetail("Cà phê sữa");
+
+      expect(await within(dialog).findByRole("checkbox", { name: "Nha đam · 5.000đ" })).toBeChecked();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Lưu" }));
+
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect((sent[0].body as ProductInput).topping_ids).toEqual([MOCK_TOPPING_ALOE]);
+      expect((sent[0].body as ProductInput).topping_ids).not.toContain(MOCK_TOPPING_PEARL);
     });
 
     it("Xoá món cần xác nhận; Giữ lại thì giữ món, Xoá món thì món biến khỏi Bảng giá", async () => {
@@ -552,6 +636,7 @@ describe("Bảng giá", () => {
         sort: 10,
         menu_ids: [],
         category_ids: [],
+        topping_ids: [],
         variants: [{ temperature: "cold", volume_ml: 500, price: 30000, available: true, has_ice: true }],
       };
       const saved: ProductInput[] = [];

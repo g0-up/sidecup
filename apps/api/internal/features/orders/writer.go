@@ -111,14 +111,27 @@ func (Writer) Insert(ctx context.Context, tx *gorm.DB, o *Order) (*Order, bool, 
 	}
 }
 
-// checkMoney chặn đơn lệch tiền trước khi chạm DB; các điều kiện khớp CHECK của bảng orders.
+// checkMoney chặn đơn lệch tiền trước khi chạm DB; các điều kiện cấp đơn khớp CHECK của bảng orders.
+// Cấp dòng: thành tiền đúng công thức (giá món + tiền topping) × số lượng, và phần giảm không vượt tiền món.
+// Mức trả tối thiểu của đơn có ưu đãi tính trên tiền món (chặt hơn CHECK của DB, vốn tính trên total gồm topping):
+// tổng giảm, kể cả phần giảm cấp đơn, vì thế không bao giờ lấn sang tiền topping dù đơn được dựng ở đâu.
 func checkMoney(o *Order) error {
-	var sum, lineDiscount int64
+	var sum, product, lineDiscount int64
 	for i, it := range o.Items {
-		if it.Discount < 0 || it.Discount > it.LineTotal {
-			return fmt.Errorf("orders.Writer: dòng %d giảm %d ngoài [0, %d]", i, it.Discount, it.LineTotal)
+		for _, t := range it.Toppings {
+			if t.Price < 0 || t.Qty < 1 || t.Qty > MaxToppingQty {
+				return fmt.Errorf("orders.Writer: dòng %d topping %q giá %d, số lượng %d không hợp lệ", i, t.Name, t.Price, t.Qty)
+			}
+		}
+		if want := (it.UnitPrice + it.ToppingsPrice()) * int64(it.Qty); it.LineTotal != want {
+			return fmt.Errorf("orders.Writer: dòng %d thành tiền %d khác (giá món + topping) × số lượng = %d", i, it.LineTotal, want)
+		}
+		own := it.UnitPrice * int64(it.Qty)
+		if it.Discount < 0 || it.Discount > own {
+			return fmt.Errorf("orders.Writer: dòng %d giảm %d ngoài [0, %d] (tiền món)", i, it.Discount, own)
 		}
 		sum += it.LineTotal
+		product += own
 		lineDiscount += it.Discount
 	}
 	switch {
@@ -135,8 +148,9 @@ func checkMoney(o *Order) error {
 		return errors.New("orders.Writer: campaign_id và campaign_snapshot phải cùng có hoặc cùng không")
 	case (o.CampaignID == nil) != (o.DiscountTotal == 0):
 		return errors.New("orders.Writer: chỉ đơn có ưu đãi mới có phần giảm, và đơn có ưu đãi phải được giảm")
-	case o.CampaignID != nil && o.Total < MinPayableWithCampaign:
-		return fmt.Errorf("orders.Writer: đơn có ưu đãi phải trả tối thiểu %d, đang là %d", MinPayableWithCampaign, o.Total)
+	case o.CampaignID != nil && product-o.DiscountTotal < MinPayableWithCampaign:
+		return fmt.Errorf("orders.Writer: đơn có ưu đãi phải trả tối thiểu %d tiền món, đang là %d",
+			MinPayableWithCampaign, product-o.DiscountTotal)
 	}
 	return nil
 }

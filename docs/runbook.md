@@ -177,6 +177,22 @@ Lùi: dừng `api`, khôi phục bản sao lưu ở bước 1, gắn lại nhãn
 
 `000016_order_customer_fields` chỉ thêm ba cột NULL `orders.customer_name`, `orders.customer_address`, `orders.eta_minutes` (CHECK 1..60), không chép hay sửa dữ liệu cũ. Lên bản **API trước hoặc cùng lúc với web**: web mới gửi `name`, `address`, `eta_minutes` mà API cũ từ chối field lạ; API mới vẫn nhận `payment_method` của tab người bán còn mở bản cũ. Đơn đang `sent` lúc lên bản mà khách đã chọn cách trả trước đó giữ nguyên lựa chọn, mã chuyển khoản hiện khi quán nhận đơn; đơn đã nhận từ trước hiện số phút theo cài đặt thời gian pha. Vẫn sao lưu DB **từng khách** trước khi lên bản như mọi migration. Kiểm tra: `schema_migrations` ra `16|f`; `SELECT count(*) FROM orders WHERE customer_name IS NOT NULL OR customer_address IS NOT NULL OR eta_minutes IS NOT NULL` ra `0` ngay sau khi lên. Lùi: khôi phục bản sao lưu là cách mặc định; file down chỉ bỏ ba cột này, nên mất tên, địa chỉ và số phút đã hẹn của các đơn.
 
+`000017_toppings` chỉ thêm hai bảng `toppings` và `product_toppings` (liên kết món–topping); không đổi bảng hay dữ liệu cũ. Topping của đơn ghi cứng trong `orders.items`, nên đơn cũ không đổi và bảng `orders` giữ nguyên. Lên bản **API trước hoặc cùng lúc với web**: web mới gửi `topping_ids` khi lưu món và `toppings` ở dòng đặt có topping, mà API cũ từ chối field lạ. Sau khi lên bản chưa có topping nào: người bán tạo ở trang Topping rồi gắn trong Chi tiết từng món. Với **từng khách**:
+
+1. Sao lưu DB (mục dưới).
+2. Gắn nhãn `:before-toppings` cho image container đang chạy như bản `000011` (`docker inspect -f '{{.Image}}' sidecup-<khách>-api-1`, tương tự `-web`).
+3. `make homelab-up CUSTOMER=<khách>` ngoài giờ bán: trang khách mở từ trước phải tải lại mới có bảng chọn topping; đơn từ các trang đó vẫn đặt được, chỉ không có topping.
+4. Kiểm tra: `schema_migrations` ra `17|f`; số đơn và số món không đổi; `GET /api/t/<mã>` có `"toppings": []`; `GET /api/seller/toppings` không có phiên trả `401`, có phiên trả `{toppings:[]}`.
+
+Lùi: chạy lại hai image `:before-toppings` với `up -d --no-build`; không cần khôi phục DB vì bản cũ không đọc hai bảng mới, và không chạy file down (nó xoá mọi topping và liên kết). Bản cũ không hiện dòng topping trên thẻ đơn (tiền vẫn đúng), nên trước khi lùi hãy liệt kê đơn chưa xong có topping và báo cho quầy. Trang khách còn mở bản mới mà giỏ có topping sẽ nhận `400 INVALID_JSON` khi đặt cho tới khi tải lại (bản cũ đọc lại giỏ đó không có topping, tổng chỉ gồm tiền món):
+
+```sql
+SELECT id, status, created_at, items
+FROM orders
+WHERE status IN ('sent', 'accepted', 'delivering')
+  AND jsonb_path_exists(items, '$[*].toppings');
+```
+
 Người bán xoá nhầm một món: chưa có nút khôi phục. Sao lưu DB rồi chạy `UPDATE products SET archived_at = NULL WHERE id = '<id>';` (tìm `id` bằng `SELECT id, name, archived_at FROM products WHERE archived_at IS NOT NULL;`). Món hiện lại ở Bảng giá với đủ loại và danh mục, nhưng lúc xoá món đã rời mọi menu: người bán thêm lại vào từng menu và đặt lại giá riêng trong Chi tiết món. Ưu đãi chọn theo món vẫn giữ id món đã xoá; món không đặt được nên ưu đãi đó không còn áp dụng cho nó.
 
 ## Sao lưu

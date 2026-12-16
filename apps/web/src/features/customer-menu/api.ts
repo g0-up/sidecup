@@ -22,7 +22,17 @@ export interface MenuProduct {
   has_sweet: boolean;
   // Danh mục món thuộc về, theo thứ tự danh mục; rỗng thì món nằm trong nhóm "Khác".
   category_ids: string[];
+  // Topping khách chọn được cho món (đang bật), chi tiết nằm ở Menu.toppings; rỗng thì bấm + là vào giỏ ngay.
+  topping_ids: string[];
   variants: MenuVariant[];
+}
+
+// Topping đang bật của ít nhất một món trên menu; thứ tự trong Menu.toppings là thứ tự hiện cho khách.
+export interface MenuTopping {
+  id: string;
+  name: string;
+  price: number;
+  image_url: string | null;
 }
 
 export interface MenuCategory {
@@ -57,6 +67,7 @@ export interface Menu {
   products: MenuProduct[];
   // Chỉ những danh mục có món trong menu này, theo thứ tự người bán đặt.
   categories: MenuCategory[];
+  toppings: MenuTopping[];
   my_orders: MyOrder[];
   campaigns: CampaignSummary[];
   server_time: string;
@@ -66,6 +77,7 @@ export interface Menu {
 export interface MenuUpdate {
   products?: MenuProduct[];
   categories?: MenuCategory[];
+  toppings?: MenuTopping[];
   ordering?: Ordering;
   campaigns?: CampaignSummary[];
   revoked?: boolean;
@@ -78,6 +90,8 @@ export interface CreateOrderLine {
   qty: number;
   sweet?: Sweet;
   ice?: Ice;
+  // Số lượng tính cho một món của dòng; server tự tra tên và giá. Dòng không topping thì bỏ khoá này.
+  toppings?: { id: string; qty: number }[];
 }
 
 export interface CreateOrderBody {
@@ -93,7 +107,7 @@ export interface CreateOrderBody {
   expected_total?: number;
 }
 
-// Phần giảm của một dòng; index là vị trí dòng sau khi server gộp các dòng cùng món, loại, ngọt, đá.
+// Phần giảm của một dòng; index là vị trí dòng sau khi server gộp các dòng cùng món, loại, ngọt, đá, bộ topping.
 export interface QuoteLine {
   index: number;
   discount: number;

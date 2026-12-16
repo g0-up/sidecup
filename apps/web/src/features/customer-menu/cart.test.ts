@@ -1,21 +1,28 @@
 import { describe, expect, it } from "vitest";
-import type { MenuProduct, MenuVariant } from "./api";
+import type { MenuProduct, MenuTopping, MenuVariant } from "./api";
 import {
   canAdd,
   maxQtyAt,
   cartCount,
   cartReducer,
   cartTotal,
+  dropToppings,
   lineFor,
+  lineUnit,
   orderVerb,
   qtyOf,
   refreshPrices,
   rejectedVariants,
+  removedToppingNames,
   restoreCart,
+  toppingSignature,
+  toppingsFor,
   unavailableVariants,
   withOptions,
   type CartLine,
+  type CartTopping,
 } from "./cart";
+import { orderItems } from "./submit";
 
 const variant = (temperature: "cold" | "hot", extra: Partial<MenuVariant> = {}): MenuVariant => ({
   temperature,
@@ -32,6 +39,7 @@ const product = (id: string, variants: MenuVariant[], extra: Partial<MenuProduct
   image_url: null,
   has_sweet: true,
   category_ids: [],
+  topping_ids: [],
   variants,
   ...extra,
 });
@@ -60,6 +68,7 @@ describe("lineFor", () => {
       qty: 1,
       sweet: "medium",
       ice: "normal",
+      toppings: [],
     });
     expect(hot).toMatchObject({ temperature: "hot", volumeMl: 360, unitPrice: 22000, sweet: "medium", ice: null });
     expect(lineFor(water, water.variants[0])).toMatchObject({ sweet: null, ice: null, volumeMl: null });
@@ -77,6 +86,7 @@ describe("lineFor đồ ăn", () => {
       qty: 1,
       sweet: null,
       ice: null,
+      toppings: [],
     });
   });
 });
@@ -207,14 +217,14 @@ describe("unavailableVariants", () => {
 describe("refreshPrices", () => {
   it("người bán tắt đá: các dòng thành giống hệt thì gộp, tổng giỏ không đổi", () => {
     const s: CartLine[] = [{ ...cold, ice: "less", qty: 12 }, hot, { ...cold, qty: 10 }];
-    const next = refreshPrices(s, [{ ...cfs, variants: [variant("cold", { has_ice: false }), variant("hot")] }]);
+    const next = refreshPrices(s, [{ ...cfs, variants: [variant("cold", { has_ice: false }), variant("hot")] }], []);
     expect(next).toEqual([{ ...cold, ice: null, qty: 22 }, hot]);
   });
 
   it("cập nhật giá, tên và ml theo loại; giữ nguyên tham chiếu khi không đổi", () => {
     const s = [cold, hot];
-    expect(refreshPrices(s, [cfs])).toBe(s);
-    const next = refreshPrices(s, [{ ...cfs, name: "Cà phê", variants: [variant("cold", { price: 27000 }), variant("hot")] }]);
+    expect(refreshPrices(s, [cfs], [])).toBe(s);
+    const next = refreshPrices(s, [{ ...cfs, name: "Cà phê", variants: [variant("cold", { price: 27000 }), variant("hot")] }], []);
     expect(next.map((l) => [l.name, l.unitPrice])).toEqual([
       ["Cà phê", 27000],
       ["Cà phê", 22000],
@@ -222,7 +232,7 @@ describe("refreshPrices", () => {
   });
 
   it("loại vừa tắt đá thì dòng bỏ đá; món vừa tắt độ ngọt thì dòng bỏ ngọt", () => {
-    const next = refreshPrices([cold], [{ ...cfs, has_sweet: false, variants: [variant("cold", { has_ice: false })] }]);
+    const next = refreshPrices([cold], [{ ...cfs, has_sweet: false, variants: [variant("cold", { has_ice: false })] }], []);
     expect(next[0]).toMatchObject({ sweet: null, ice: null });
   });
 });
@@ -251,5 +261,210 @@ describe("rejectedVariants", () => {
   it("chỉ có product_ids thì bỏ mọi loại của món đó", () => {
     expect(rejectedVariants({ product_ids: ["water"] }, cart)).toEqual([{ productId: "water", temperature: "cold" }]);
     expect(rejectedVariants(undefined, cart)).toEqual([]);
+  });
+});
+
+describe("giỏ có topping", () => {
+  // Mã cố ý không theo thứ tự menu: khoá gộp sắp theo mã, còn dòng giỏ hiện theo thứ tự menu.
+  const pearl: MenuTopping = { id: "t-c-pearl", name: "Trân châu đen", price: 7000, image_url: null };
+  const aloe: MenuTopping = { id: "t-a-aloe", name: "Nha đam", price: 5000, image_url: null };
+  const rice: MenuTopping = { id: "t-b-rice", name: "Cơm", price: 0, image_url: null };
+  const menuToppings = [pearl, aloe, rice];
+  const milkTea = product("milktea", [variant("cold")], { name: "Trà sữa", topping_ids: [pearl.id, aloe.id] });
+  const cup = milkTea.variants[0];
+  const top = (t: MenuTopping, qty: number): CartTopping => ({ id: t.id, name: t.name, price: t.price, qty });
+  const line = (qty: number, ...tops: CartTopping[]): CartLine => ({ ...lineFor(milkTea, cup, tops), qty });
+  const add = (state: CartLine[], l: CartLine) => cartReducer(state, { type: "add", line: l });
+
+  it("ví dụ nghiệm thu: Trà sữa 25.000đ + Trân châu đen ×2 + Nha đam, 2 ly là 88.000đ", () => {
+    const l = line(2, top(pearl, 2), top(aloe, 1));
+    expect(lineUnit(l)).toBe(44000);
+    expect(cartTotal([l])).toBe(88000);
+    // Giá món không đổi: ưu đãi chỉ tính trên phần này.
+    expect(l.unitPrice).toBe(25000);
+    expect(cartCount([l])).toBe(2);
+  });
+
+  it("topping 0đ không đổi tiền dòng; topping không tính vào 50 món", () => {
+    const l = line(50, top(rice, 10));
+    expect(cartTotal([l])).toBe(25000 * 50);
+    expect(canAdd([line(49, top(pearl, 10))])).toBe(true);
+    expect(canAdd([l])).toBe(false);
+  });
+
+  it("toppingsFor: chỉ topping gắn với món, theo thứ tự menu", () => {
+    expect(toppingsFor(milkTea, menuToppings)).toEqual([pearl, aloe]);
+    expect(toppingsFor(milkTea, [aloe, rice, pearl])).toEqual([aloe, pearl]);
+    expect(toppingsFor(cfs, menuToppings)).toEqual([]);
+  });
+
+  // Các ca dưới đây có ca cùng tên trong TestMergeLinesToppingMergeKey ở
+  // apps/api/internal/features/orders/pricing_test.go: giỏ và API phải gộp, tách dòng giống nhau.
+  describe("khoá gộp dòng", () => {
+    const qtys = (lines: CartLine[]) => lines.reduce(add, [] as CartLine[]).map((l) => l.qty);
+
+    it("cùng bộ topping thì gộp", () => {
+      expect(qtys([line(1, top(pearl, 2)), line(2, top(pearl, 2))])).toEqual([3]);
+    });
+    it("khác số lượng topping thì tách", () => {
+      expect(qtys([line(1, top(pearl, 2)), line(1, top(pearl, 1))])).toEqual([1, 1]);
+    });
+    it("khác topping thì tách", () => {
+      expect(qtys([line(1, top(pearl, 1)), line(1, top(aloe, 1))])).toEqual([1, 1]);
+    });
+    it("có topping và không topping thì tách", () => {
+      expect(qtys([line(1), line(1, top(pearl, 1)), line(2)])).toEqual([3, 1]);
+    });
+    it("thứ tự gửi khác nhau vẫn gộp", () => {
+      expect(qtys([line(1, top(pearl, 2), top(aloe, 1)), line(1, top(aloe, 1), top(pearl, 2))])).toEqual([2]);
+    });
+    it("mã trùng trong một dòng được cộng rồi mới so", () => {
+      // API cộng mã trùng; giỏ không bao giờ gửi mã trùng trong một dòng: bảng chọn mỗi topping một ô,
+      // và giỏ khôi phục từ sessionStorage bỏ mã lặp lại.
+      const saved = restoreCart([{ ...line(1), toppings: [top(pearl, 1), top(pearl, 1)] }]);
+      expect(orderItems(saved)[0].toppings).toEqual([{ id: pearl.id, qty: 1 }]);
+    });
+    it("toppings rỗng như không gửi", () => {
+      expect(qtys([lineFor(milkTea, cup, []), lineFor(milkTea, cup)])).toEqual([2]);
+      expect(orderItems([lineFor(milkTea, cup, [])])[0]).not.toHaveProperty("toppings");
+    });
+    it("khác ngọt đá thì tách dù cùng topping", () => {
+      expect(qtys([{ ...line(1, top(pearl, 1)), sweet: "less" }, line(1, top(pearl, 1))])).toEqual([1, 1]);
+    });
+  });
+
+  it("toppingSignature: sắp theo mã topping, không theo thứ tự menu hay thứ tự chọn", () => {
+    const want = "t-a-aloe:1,t-c-pearl:2";
+    expect(toppingSignature([top(pearl, 2), top(aloe, 1)])).toBe(want);
+    expect(toppingSignature([top(aloe, 1), top(pearl, 2)])).toBe(want);
+    expect(toppingSignature([])).toBe("");
+    expect(toppingSignature([top(pearl, 1), top(aloe, 2)])).not.toBe(want);
+  });
+
+  it("đổi ngọt đá chỉ gộp vào dòng cùng bộ topping", () => {
+    const s = [{ ...line(1, top(pearl, 1)), sweet: "less" as const }, { ...line(1), sweet: "less" as const }, line(1, top(pearl, 1))];
+    const next = withOptions(s, 2, "less", "normal");
+    expect(next.state.map((l) => [l.qty, l.toppings.length])).toEqual([
+      [2, 1],
+      [1, 0],
+    ]);
+    expect(next.index).toBe(0);
+  });
+
+  describe("refreshPrices", () => {
+    it("topping vừa tắt bị bỏ khỏi dòng, tổng tính lại, món vẫn ở giỏ", () => {
+      const s = [line(2, top(pearl, 2), top(aloe, 1))];
+      const next = refreshPrices(s, [{ ...milkTea, topping_ids: [pearl.id] }], [pearl]);
+      expect(next).toEqual([line(2, top(pearl, 2))]);
+      expect(cartTotal(next)).toBe(78000);
+    });
+
+    it("topping bị gỡ khỏi món nhưng còn ở món khác: chỉ dòng của món đó mất topping", () => {
+      const other = product("other", [variant("cold")], { topping_ids: [pearl.id] });
+      const otherLine = lineFor(other, other.variants[0], [top(pearl, 1)]);
+      const next = refreshPrices([line(1, top(pearl, 1)), otherLine], [{ ...milkTea, topping_ids: [aloe.id] }, other], menuToppings);
+      expect(next).toEqual([line(1), otherLine]);
+    });
+
+    it("bỏ topping xong trùng dòng khác thì gộp, tổng số món không đổi", () => {
+      const s = [line(1), line(2, top(aloe, 1))];
+      const next = refreshPrices(s, [{ ...milkTea, topping_ids: [pearl.id] }], [pearl]);
+      expect(next).toEqual([line(3)]);
+    });
+
+    it("dòng bỏ topping đứng trước dòng trùng vẫn gộp; hai dòng vừa tách không đổi khoá thì giữ nguyên", () => {
+      const other = product("other", [variant("cold")], { topping_ids: [pearl.id] });
+      const otherLine = lineFor(other, other.variants[0], [top(pearl, 1)]);
+      const s = [line(2, top(aloe, 1)), otherLine, line(1)];
+      const next = refreshPrices(s, [{ ...milkTea, topping_ids: [pearl.id] }, other], [pearl]);
+      expect(next).toEqual([line(3), otherLine]);
+
+      const split = [line(1), line(1), { ...otherLine, name: "Tên cũ" }];
+      expect(refreshPrices(split, [milkTea, other], menuToppings)).toEqual([line(1), line(1), otherLine]);
+    });
+
+    it("giá và tên topping đổi thì dòng theo giá mới; thứ tự topping theo menu mới", () => {
+      const s = [line(1, top(pearl, 2), top(aloe, 1))];
+      const dearer = { ...pearl, name: "Trân châu", price: 8000 };
+      const next = refreshPrices(s, [milkTea], [aloe, dearer]);
+      expect(next[0].toppings).toEqual([top(aloe, 1), { ...top(dearer, 2) }]);
+      expect(cartTotal(next)).toBe(25000 + 16000 + 5000);
+    });
+
+    it("không có gì đổi thì trả lại đúng mảng cũ", () => {
+      const s = [line(2, top(pearl, 2), top(aloe, 1)), line(1)];
+      expect(refreshPrices(s, [milkTea], menuToppings)).toBe(s);
+    });
+
+    it("dòng mà món đã mất khỏi menu giữ nguyên topping (dòng đó đã báo hết riêng)", () => {
+      const s = [line(1, top(pearl, 1))];
+      expect(refreshPrices(s, [], [])).toBe(s);
+      expect(removedToppingNames(s, [], [])).toEqual([]);
+    });
+  });
+
+  it("removedToppingNames: mỗi tên một lần, theo thứ tự trong giỏ; không mất gì thì rỗng", () => {
+    const s = [line(1, top(pearl, 1), top(aloe, 1)), line(2, top(aloe, 2))];
+    expect(removedToppingNames(s, [milkTea], menuToppings)).toEqual([]);
+    expect(removedToppingNames(s, [{ ...milkTea, topping_ids: [pearl.id] }], [pearl])).toEqual(["Nha đam"]);
+    expect(removedToppingNames(s, [{ ...milkTea, topping_ids: [] }], [])).toEqual(["Trân châu đen", "Nha đam"]);
+  });
+
+  describe("dropToppings", () => {
+    const other = product("other", [variant("cold"), variant("hot")], { topping_ids: [pearl.id] });
+    const otherCold = lineFor(other, other.variants[0], [top(pearl, 1)]);
+    const otherHot = lineFor(other, other.variants[1], [top(pearl, 1)]);
+
+    it("chỉ bỏ topping ở đúng món và loại bị từ chối; topping đó ở món khác giữ nguyên", () => {
+      const s = [line(1, top(pearl, 2), top(aloe, 1)), otherCold, otherHot];
+      const next = dropToppings(s, {
+        topping_ids: [pearl.id],
+        items: [{ product_id: "other", temperature: "cold", topping_id: pearl.id }],
+      });
+      expect(next).toEqual([s[0], { ...otherCold, toppings: [] }, otherHot]);
+    });
+
+    it("dòng lỗi không ghi loại thì áp cho mọi loại của món", () => {
+      const next = dropToppings([otherCold, otherHot], { items: [{ product_id: "other", temperature: null, topping_id: pearl.id }] });
+      expect(next.map((l) => l.toppings)).toEqual([[], []]);
+    });
+
+    it("bản API chỉ trả topping_ids: bỏ topping đó ở mọi dòng, dòng trùng thì gộp", () => {
+      const s = [line(1), line(2, top(pearl, 1)), otherCold];
+      const next = dropToppings(s, { topping_ids: [pearl.id] });
+      expect(next).toEqual([line(3), { ...otherCold, toppings: [] }]);
+    });
+
+    it("không có gì để bỏ thì trả lại đúng mảng cũ", () => {
+      const s = [line(1, top(pearl, 1))];
+      expect(dropToppings(s, { topping_ids: [aloe.id] })).toBe(s);
+      expect(dropToppings(s, undefined)).toBe(s);
+      expect(dropToppings(s, { items: "x", topping_ids: "y" })).toBe(s);
+    });
+  });
+
+  describe("restoreCart", () => {
+    it("giỏ lưu trước khi có topping: dòng giữ nguyên, toppings rỗng", () => {
+      const { toppings: _t, ...old } = line(2);
+      expect(restoreCart([old])).toEqual([line(2)]);
+    });
+
+    it("phần tử topping hỏng bị bỏ, dòng vẫn giữ", () => {
+      const saved = {
+        ...line(1),
+        toppings: [
+          top(pearl, 2),
+          { id: aloe.id, name: "Nha đam", price: 5000, qty: 11 },
+          { id: rice.id, name: "Cơm", price: 0, qty: 0 },
+          { id: "t-x", name: "Thiếu giá", qty: 1 },
+          { name: "Thiếu mã", price: 1000, qty: 1 },
+          { id: "t-y", name: "Lẻ", price: 1000, qty: 1.5 },
+          null,
+          "x",
+        ],
+      };
+      expect(restoreCart([saved])).toEqual([line(1, top(pearl, 2))]);
+      expect(restoreCart([{ ...line(1), toppings: "hỏng" }])).toEqual([line(1)]);
+    });
   });
 });

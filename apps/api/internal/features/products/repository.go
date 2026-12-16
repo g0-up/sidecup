@@ -120,6 +120,56 @@ func lockCategories(ctx context.Context, tx *gorm.DB, ids []uuid.UUID) (int64, e
 	return int64(len(found)), err
 }
 
+type toppingRow struct {
+	ProductID uuid.UUID
+	ToppingID uuid.UUID
+}
+
+// toppingsByProduct trả map món → các topping chưa lưu trữ gắn với món, theo thứ tự topping; ids rỗng nghĩa là
+// mọi món. SQL thô trên bảng của package toppings: products không import package đó.
+func toppingsByProduct(ctx context.Context, tx *gorm.DB, ids ...uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
+	var rows []toppingRow
+	q := tx.WithContext(ctx).Table("product_toppings AS pt").Select("pt.product_id, pt.topping_id").
+		Joins("JOIN toppings t ON t.id = pt.topping_id AND t.archived_at IS NULL").
+		Order("pt.product_id, t.sort, lower(t.name), t.id")
+	if len(ids) > 0 {
+		q = q.Where("pt.product_id IN ?", ids)
+	}
+	if err := q.Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := map[uuid.UUID][]uuid.UUID{}
+	for _, r := range rows {
+		out[r.ProductID] = append(out[r.ProductID], r.ToppingID)
+	}
+	return out, nil
+}
+
+// syncToppings đặt đúng các topping cho trước vào món: bỏ liên kết không còn, thêm liên kết thiếu.
+func syncToppings(ctx context.Context, tx *gorm.DB, productID uuid.UUID, toppingIDs []uuid.UUID) error {
+	tx = tx.WithContext(ctx)
+	// uuid.Nil giữ cho "NOT IN ?" không rỗng khi món bị bỏ hết topping.
+	withNil := append(slices.Clone(toppingIDs), uuid.Nil)
+	if err := tx.Exec(`DELETE FROM product_toppings WHERE product_id = ? AND topping_id NOT IN ?`,
+		productID, withNil).Error; err != nil {
+		return err
+	}
+	if len(toppingIDs) == 0 {
+		return nil
+	}
+	return tx.Exec(`INSERT INTO product_toppings (product_id, topping_id)
+		SELECT ?, id FROM toppings WHERE id IN ? AND archived_at IS NULL ON CONFLICT DO NOTHING`, productID, toppingIDs).Error
+}
+
+// lockToppings đếm các topping chưa lưu trữ trong ids và khoá chúng (FOR KEY SHARE) tới hết transaction,
+// như lockCategories: topping đang bị lưu trữ thì chờ xong rồi không đếm, nên không gắn được topping đã lưu trữ.
+func lockToppings(ctx context.Context, tx *gorm.DB, ids []uuid.UUID) (int64, error) {
+	var found []uuid.UUID
+	err := tx.WithContext(ctx).Raw(`SELECT id FROM toppings WHERE id IN ? AND archived_at IS NULL FOR KEY SHARE`, ids).
+		Scan(&found).Error
+	return int64(len(found)), err
+}
+
 // variantsByProduct trả map món → các loại của món theo thứ tự cold, hot, none; ids rỗng nghĩa là mọi món.
 func variantsByProduct(ctx context.Context, tx *gorm.DB, ids ...uuid.UUID) (map[uuid.UUID][]Variant, error) {
 	var rows []Variant

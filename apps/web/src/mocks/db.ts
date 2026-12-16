@@ -1,13 +1,23 @@
 // Dữ liệu giả trong bộ nhớ cho MSW (dev khi chưa chạy API, và test). Hình dạng khớp hợp đồng API.
-import type { Menu, MenuCategory, MenuProduct, MenuVariant } from "@/features/customer-menu/api";
+import type { CampaignSummary, Menu, MenuCategory, MenuProduct, MenuTopping, MenuVariant } from "@/features/customer-menu/api";
 import type { SellerOrder } from "@/shared/api/orders";
 import type { Settings } from "@/shared/api/settings";
 import type { ZaloLinkState, ZaloStatus } from "@/shared/api/zalo";
 
 export const MOCK_TOKEN = "DEVTEST001";
 
+// Ưu đãi giả: giảm `percent` % tiền món (giá món × số lượng) trên từng dòng; tiền topping không giảm, như API.
+export interface MockCampaign extends CampaignSummary {
+  percent: number;
+}
+
 export interface MockDb {
+  // topping_ids của món là các topping người bán đã gắn; menu khách chỉ trả những cái còn trong `toppings`.
   products: MenuProduct[];
+  // Topping đang bật, theo thứ tự hiện cho khách. Test giả "quán vừa tắt topping" bằng cách bỏ nó khỏi đây.
+  toppings: MenuTopping[];
+  // Ưu đãi đang chạy; mặc định không có, test cần báo giá có ưu đãi thì thêm vào.
+  campaigns: MockCampaign[];
   // Danh mục toàn cục theo thứ tự người bán đặt (sort tăng dần).
   categories: (MenuCategory & { sort: number })[];
   orders: SellerOrder[];
@@ -23,10 +33,16 @@ export const CAT_COFFEE = "c-caphe";
 export const CAT_TEA = "c-tra";
 export const CAT_FOOD = "c-doan";
 
+export const MOCK_TOPPING_PEARL = "00000000-0000-4000-c000-000000000001";
+export const MOCK_TOPPING_WHITE_PEARL = "00000000-0000-4000-c000-000000000002";
+export const MOCK_TOPPING_ALOE = "00000000-0000-4000-c000-000000000003";
+export const MOCK_TOPPING_POPPING = "00000000-0000-4000-c000-000000000004";
+
 const drink: Omit<MenuProduct, "id" | "name" | "variants"> = {
   image_url: null,
   has_sweet: true,
   category_ids: [],
+  topping_ids: [],
 };
 
 // Một loại của món; mặc định ly lạnh 500 ml có đá, đang bán.
@@ -54,7 +70,14 @@ function fresh(): MockDb {
       { ...drink, id: "p-cfsd", name: "Cà phê sữa", variants: [cold(25000), hot(22000)], category_ids: [CAT_HOT_PICK, CAT_COFFEE] },
       { ...drink, id: "p-bacxiu", name: "Bạc xỉu", variants: [cold(29000)], category_ids: [CAT_COFFEE] },
       // Không danh mục: khách thấy trong nhóm "Khác".
-      { ...drink, id: "p-cacao", name: "Cacao bạc hà", variants: [cold(35000), hot(30000)] },
+      // Món duy nhất gắn topping: bấm + ở món này mở bảng chọn topping, các món khác vào giỏ ngay.
+      {
+        ...drink,
+        id: "p-cacao",
+        name: "Cacao bạc hà",
+        variants: [cold(35000), hot(30000)],
+        topping_ids: [MOCK_TOPPING_PEARL, MOCK_TOPPING_WHITE_PEARL, MOCK_TOPPING_ALOE, MOCK_TOPPING_POPPING],
+      },
       // Dữ liệu cũ chưa ghi dung tích, không có đá.
       { ...drink, id: "p-nuoc", name: "Nước suối", has_sweet: false, variants: [cold(10000, { volume_ml: null, has_ice: false })] },
       { ...drink, id: "p-tradao", name: "Trà đào cam sả", variants: [cold(35000, { available: false })], category_ids: [CAT_TEA] },
@@ -68,6 +91,13 @@ function fresh(): MockDb {
         category_ids: [CAT_FOOD],
       },
     ],
+    toppings: [
+      { id: MOCK_TOPPING_PEARL, name: "Trân châu đen", price: 7000, image_url: null },
+      { id: MOCK_TOPPING_WHITE_PEARL, name: "Trân châu trắng", price: 7000, image_url: null },
+      { id: MOCK_TOPPING_ALOE, name: "Nha đam", price: 5000, image_url: null },
+      { id: MOCK_TOPPING_POPPING, name: "Hạt nổ củ năng", price: 10000, image_url: null },
+    ],
+    campaigns: [],
     categories: [
       { id: CAT_HOT_PICK, name: "Bán chạy", sort: 0 },
       { id: CAT_COFFEE, name: "Cà phê", sort: 1 },
@@ -96,8 +126,16 @@ export function resetMockDb() {
   db = fresh();
 }
 
+// choosableToppings: topping khách chọn được cho món (đã gắn và đang bật), theo thứ tự hiện.
+export function choosableToppings(p: MenuProduct): MenuTopping[] {
+  return db.toppings.filter((t) => p.topping_ids.includes(t.id));
+}
+
 export function mockMenu(clientId: string): Menu {
   const today = new Date().toDateString();
+  // Như API: món chỉ kèm mã topping đang bật, và menu chỉ trả topping của ít nhất một món.
+  const products = db.products.map((p) => ({ ...p, topping_ids: choosableToppings(p).map((t) => t.id) }));
+  const used = new Set(products.flatMap((p) => p.topping_ids));
   return {
     partner: { name: "Quán test" },
     table_label: "Bàn 1",
@@ -105,9 +143,10 @@ export function mockMenu(clientId: string): Menu {
     ordering: db.settings.accepting_orders
       ? { enabled: true, reason: null, hours_today: ["00:00–23:59"] }
       : { enabled: false, reason: "paused", hours_today: ["00:00–23:59"] },
-    products: db.products,
+    products,
     categories: menuCategories(db.products),
-    campaigns: [],
+    toppings: db.toppings.filter((t) => used.has(t.id)),
+    campaigns: db.campaigns.map(({ id, name, description }) => ({ id, name, description })),
     my_orders: db.orders
       .filter((o) => (o as SellerOrder & { client_id?: string }).client_id === clientId && new Date(o.created_at).toDateString() === today)
       .slice(-5)
