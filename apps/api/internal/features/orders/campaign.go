@@ -33,11 +33,17 @@ func cartOf(ctx context.Context, tx *gorm.DB, items OrderItems) (promo.Cart, err
 	if err != nil {
 		return promo.Cart{}, err
 	}
+	return cartFrom(items, cats), nil
+}
+
+// cartFrom chuyển các dòng đơn thành giỏ của engine. Engine chỉ thấy giá món (UnitPrice): tiền topping không
+// được giảm và không tính vào điều kiện đơn tối thiểu.
+func cartFrom(items OrderItems, cats map[uuid.UUID][]uuid.UUID) promo.Cart {
 	lines := make([]promo.Line, len(items))
 	for i, it := range items {
 		lines[i] = promo.Line{Index: i, ProductID: it.ProductID, CategoryIDs: cats[it.ProductID], UnitPrice: it.UnitPrice, Qty: it.Qty}
 	}
-	return promo.Cart{Lines: lines}, nil
+	return promo.Cart{Lines: lines}
 }
 
 // evaluateCampaign không khoá và không so expected_total; c == nil nghĩa là không tìm thấy.

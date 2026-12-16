@@ -1,8 +1,11 @@
 package menu
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -10,6 +13,7 @@ import (
 
 	"sidecup/api/internal/features/campaigns"
 	"sidecup/api/internal/features/products"
+	"sidecup/api/internal/features/toppings"
 	"sidecup/api/internal/platform/clock"
 )
 
@@ -20,8 +24,18 @@ type ProductView struct {
 	HasSweet bool      `json:"has_sweet"`
 	// Danh mục của món theo thứ tự danh mục; luôn là mảng.
 	CategoryIDs []uuid.UUID `json:"category_ids"`
+	// Topping khách chọn được cho món (đang bật), theo thứ tự topping; luôn là mảng. Chi tiết nằm ở toppings gốc.
+	ToppingIDs []uuid.UUID `json:"topping_ids"`
 	// Các loại của món, lạnh trước nóng, giá đã áp giá menu; luôn có ít nhất một loại.
 	Variants []products.VariantView `json:"variants"`
+}
+
+// ToppingView là một topping đang bật của ít nhất một món trên menu.
+type ToppingView struct {
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	Price    int64     `json:"price"`
+	ImageURL *string   `json:"image_url"`
 }
 
 // CategoryView là danh mục hiện trên thanh danh mục của trang khách.
@@ -39,6 +53,7 @@ type View struct {
 	Ordering   Ordering            `json:"ordering"`
 	Products   []ProductView       `json:"products"`
 	Categories []CategoryView      `json:"categories"`
+	Toppings   []ToppingView       `json:"toppings"`
 	Campaigns  []campaigns.Summary `json:"campaigns"`
 	MyOrders   []myOrder           `json:"my_orders"`
 	ServerTime time.Time           `json:"server_time"`
@@ -48,17 +63,25 @@ type View struct {
 type UpdatePayload struct {
 	Products   []ProductView       `json:"products"`
 	Categories []CategoryView      `json:"categories"`
+	Toppings   []ToppingView       `json:"toppings"`
 	Campaigns  []campaigns.Summary `json:"campaigns"`
 	Ordering   Ordering            `json:"ordering"`
 }
 
-// catalogViews dựng món kèm danh mục và danh sách danh mục có ít nhất một món trong ps (theo sort, tên).
+// Catalog là phần menu.GET và menu.updated dùng chung; cả ba mảng luôn khác nil.
+type Catalog struct {
+	Products   []ProductView
+	Categories []CategoryView
+	Toppings   []ToppingView
+}
+
+// catalogViews dựng món kèm danh mục và topping, danh sách danh mục có ít nhất một món trong ps (theo sort, tên)
+// và danh sách topping đang bật của các món đó (mỗi topping một lần, theo thứ tự topping).
 // GET menu và menu.updated dùng chung để hai đường không lệch nhau.
-func catalogViews(ctx context.Context, tx *gorm.DB, ps []MenuProduct) ([]ProductView, []CategoryView, error) {
-	out := make([]ProductView, len(ps))
-	cats := []CategoryView{}
+func catalogViews(ctx context.Context, tx *gorm.DB, ps []MenuProduct) (Catalog, error) {
+	out := Catalog{Products: make([]ProductView, len(ps)), Categories: []CategoryView{}, Toppings: []ToppingView{}}
 	if len(ps) == 0 {
-		return out, cats, nil
+		return out, nil
 	}
 	ids := make([]uuid.UUID, len(ps))
 	for i, p := range ps {
@@ -66,7 +89,7 @@ func catalogViews(ctx context.Context, tx *gorm.DB, ps []MenuProduct) ([]Product
 	}
 	links, err := categoryLinks(ctx, tx, ids)
 	if err != nil {
-		return nil, nil, err
+		return Catalog{}, err
 	}
 	byProduct := map[uuid.UUID][]uuid.UUID{}
 	seen := map[uuid.UUID]bool{}
@@ -74,23 +97,45 @@ func catalogViews(ctx context.Context, tx *gorm.DB, ps []MenuProduct) ([]Product
 		byProduct[l.ProductID] = append(byProduct[l.ProductID], l.CategoryID)
 		if !seen[l.CategoryID] {
 			seen[l.CategoryID] = true
-			cats = append(cats, CategoryView{ID: l.CategoryID, Name: l.Name})
+			out.Categories = append(out.Categories, CategoryView{ID: l.CategoryID, Name: l.Name})
 		}
 	}
+	var tops []toppings.Topping
+	seenTopping := map[uuid.UUID]bool{}
 	for i, p := range ps {
 		catIDs := byProduct[p.ID]
 		if catIDs == nil {
 			catIDs = []uuid.UUID{}
 		}
+		topIDs := make([]uuid.UUID, len(p.Toppings))
+		for j, t := range p.Toppings {
+			topIDs[j] = t.ID
+			if !seenTopping[t.ID] {
+				seenTopping[t.ID] = true
+				tops = append(tops, t)
+			}
+		}
 		variants := make([]products.VariantView, len(p.Variants))
 		for j, v := range p.Variants {
 			variants[j] = products.ToVariantView(v)
 		}
-		out[i] = ProductView{
-			ID: p.ID, Name: p.Name, ImageURL: p.ImageURL, HasSweet: p.HasSweet, CategoryIDs: catIDs, Variants: variants,
+		out.Products[i] = ProductView{
+			ID: p.ID, Name: p.Name, ImageURL: p.ImageURL, HasSweet: p.HasSweet,
+			CategoryIDs: catIDs, ToppingIDs: topIDs, Variants: variants,
 		}
 	}
-	return out, cats, nil
+	// Gom theo món làm lẫn thứ tự; sắp lại như truy vấn (sort, tên không phân hoa thường, id).
+	slices.SortFunc(tops, func(a, b toppings.Topping) int {
+		return cmp.Or(
+			cmp.Compare(a.Sort, b.Sort),
+			cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)),
+			cmp.Compare(a.ID.String(), b.ID.String()),
+		)
+	})
+	for _, t := range tops {
+		out.Toppings = append(out.Toppings, ToppingView{ID: t.ID, Name: t.Name, Price: t.Price, ImageURL: t.ImageURL})
+	}
+	return out, nil
 }
 
 type Service struct {
@@ -123,7 +168,7 @@ func (s *Service) Get(ctx context.Context, token, clientID string) (View, error)
 		slog.WarnContext(ctx, "record page view", "err", err)
 	}
 
-	ps, cats, err := catalogViews(ctx, s.db, t.Products)
+	cat, err := catalogViews(ctx, s.db, t.Products)
 	if err != nil {
 		return View{}, err
 	}
@@ -135,8 +180,9 @@ func (s *Service) Get(ctx context.Context, token, clientID string) (View, error)
 		TableLabel: qr.TableLabel,
 		EtaMinutes: t.Settings.EtaMinutes,
 		Ordering:   OrderingGate(t.Partner, t.Settings, now, s.clock.Location()),
-		Products:   ps,
-		Categories: cats,
+		Products:   cat.Products,
+		Categories: cat.Categories,
+		Toppings:   cat.Toppings,
 		Campaigns:  camps,
 		MyOrders:   mine,
 		ServerTime: now,

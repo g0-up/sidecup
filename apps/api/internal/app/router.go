@@ -23,6 +23,7 @@ import (
 	"sidecup/api/internal/features/reports"
 	"sidecup/api/internal/features/sales"
 	"sidecup/api/internal/features/settings"
+	"sidecup/api/internal/features/toppings"
 	"sidecup/api/internal/features/zalo"
 	"sidecup/api/internal/platform/apperr"
 	"sidecup/api/internal/platform/clock"
@@ -90,6 +91,7 @@ func New(d Deps) (*App, error) {
 	campaignsH := campaigns.NewHandler(campaigns.NewService(d.DB, d.Clock, menuCast))
 	menusH := menus.NewHandler(menus.NewService(d.DB, menuCast))
 	categoriesH := categories.NewHandler(categories.NewService(d.DB, menuCast))
+	toppingsH := toppings.NewHandler(toppings.NewService(d.DB, menuCast))
 	qrH := qrcodes.NewHandler(qrcodes.NewService(d.DB, d.Clock, d.Hub, cfg.PublicBaseURL))
 	menuH := menu.NewHandler(menu.NewService(d.DB, d.Clock))
 	ordersH := orders.NewHandler(orderSvc)
@@ -135,6 +137,7 @@ func New(d Deps) (*App, error) {
 	settingsH.RegisterSeller(seller)
 	productsH.RegisterSeller(seller)
 	categoriesH.RegisterSeller(seller)
+	toppingsH.RegisterSeller(seller)
 	menusH.RegisterSeller(seller)
 	partnersH.RegisterSeller(seller)
 	salesH.RegisterSeller(seller)

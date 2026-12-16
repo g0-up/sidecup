@@ -31,16 +31,22 @@ type View struct {
 	MenuIDs []uuid.UUID `json:"menu_ids"`
 	// Các danh mục có món này, theo thứ tự danh mục; luôn là mảng.
 	CategoryIDs []uuid.UUID `json:"category_ids"`
+	// Các topping gắn với món, theo thứ tự topping; luôn là mảng. Gồm cả topping đang tắt (để form món hiện
+	// đúng), không gồm topping đã lưu trữ.
+	ToppingIDs []uuid.UUID `json:"topping_ids"`
 	// Các loại của món theo thứ tự cold, hot, none; luôn là mảng (món mới tạo chưa có loại nào).
 	Variants []VariantView `json:"variants"`
 }
 
-func ToView(p Product, menuIDs, categoryIDs []uuid.UUID, variants []Variant) View {
+func ToView(p Product, menuIDs, categoryIDs, toppingIDs []uuid.UUID, variants []Variant) View {
 	if menuIDs == nil {
 		menuIDs = []uuid.UUID{}
 	}
 	if categoryIDs == nil {
 		categoryIDs = []uuid.UUID{}
+	}
+	if toppingIDs == nil {
+		toppingIDs = []uuid.UUID{}
 	}
 	vs := make([]VariantView, len(variants))
 	for i, v := range variants {
@@ -48,7 +54,7 @@ func ToView(p Product, menuIDs, categoryIDs []uuid.UUID, variants []Variant) Vie
 	}
 	return View{
 		ID: p.ID, Name: p.Name, Kind: p.Kind, ImageURL: p.ImageURL, HasSweet: p.HasSweet, Sort: p.Sort,
-		MenuIDs: menuIDs, CategoryIDs: categoryIDs, Variants: vs,
+		MenuIDs: menuIDs, CategoryIDs: categoryIDs, ToppingIDs: toppingIDs, Variants: vs,
 	}
 }
 
@@ -63,6 +69,8 @@ type UpsertReq struct {
 	MenuIDs *[]uuid.UUID `json:"menu_ids"`
 	// nil = giữ nguyên danh mục của món; có giá trị = đúng tập danh mục này.
 	CategoryIDs *[]uuid.UUID `json:"category_ids"`
+	// nil = giữ nguyên topping của món; có giá trị = đúng tập topping này ([] = bỏ hết).
+	ToppingIDs *[]uuid.UUID `json:"topping_ids"`
 }
 
 // VariantReq thêm hoặc sửa một loại. Loại nóng luôn lưu has_ice = false; loại "none" luôn lưu

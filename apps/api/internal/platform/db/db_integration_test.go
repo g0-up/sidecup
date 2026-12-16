@@ -27,6 +27,7 @@ import (
 	"sidecup/api/internal/features/reports"
 	"sidecup/api/internal/features/sales"
 	"sidecup/api/internal/features/settings"
+	"sidecup/api/internal/features/toppings"
 	"sidecup/api/internal/features/zalo"
 	"sidecup/api/internal/platform/db"
 	"sidecup/api/internal/platform/db/testdb"
@@ -43,7 +44,7 @@ func TestMigrateRoundTrip(t *testing.T) {
 	require.NoError(t, db.Migrate(url, db.Up))
 	v, _, err = db.Version(url)
 	require.NoError(t, err)
-	assert.Equal(t, uint(16), v)
+	assert.Equal(t, uint(17), v)
 }
 
 // Chuyển món ẩn theo quán sang menu: mỗi quán vẫn hiện đúng các món như trước, tên menu không trùng.
@@ -345,6 +346,43 @@ func TestProductVariantConstraints(t *testing.T) {
 	assert.Equal(t, "23505", pgErr.Code)
 }
 
+// Topping phải có tên, giá từ 0 đến 10.000.000; xoá món hoặc topping thì liên kết món–topping tự mất.
+func TestToppingConstraints(t *testing.T) {
+	gdb := testdb.Open(t)
+	check := func(err error, constraint string) {
+		t.Helper()
+		var pgErr *pgconn.PgError
+		require.ErrorAs(t, err, &pgErr)
+		assert.Equal(t, constraint, pgErr.ConstraintName)
+	}
+	check(gdb.Exec(`INSERT INTO toppings (name, price) VALUES ('  ', 5000)`).Error, "toppings_name_check")
+	check(gdb.Exec(`INSERT INTO toppings (name, price) VALUES ('Nha đam', -1)`).Error, "toppings_price_check")
+	check(gdb.Exec(`INSERT INTO toppings (name, price) VALUES ('Nha đam', 10000001)`).Error, "toppings_price_check")
+
+	free := testdb.SeedTopping(t, gdb, testdb.ToppingOpts{Name: "Cơm", Price: 0})
+	pearl := testdb.SeedTopping(t, gdb, testdb.ToppingOpts{Name: "Trân châu đen", Price: 7000})
+	// Trùng tên được phép: cùng tên khác giá là hai topping riêng.
+	testdb.SeedTopping(t, gdb, testdb.ToppingOpts{Name: "Cơm", Price: 5000})
+
+	tea := testdb.SeedProduct(t, gdb, testdb.ProductOpts{Name: "Trà sữa"})
+	rice := testdb.SeedProduct(t, gdb, testdb.ProductOpts{Name: "Cơm gà", Food: true})
+	testdb.LinkTopping(t, gdb, tea, pearl)
+	testdb.LinkTopping(t, gdb, rice, pearl)
+	testdb.LinkTopping(t, gdb, rice, free)
+	check(gdb.Exec(`INSERT INTO product_toppings (product_id, topping_id) VALUES (?, ?)`, tea, pearl).Error, "product_toppings_pkey")
+
+	links := func() int64 {
+		var n int64
+		require.NoError(t, gdb.Raw(`SELECT count(*) FROM product_toppings`).Scan(&n).Error)
+		return n
+	}
+	require.Equal(t, int64(3), links())
+	require.NoError(t, gdb.Exec(`DELETE FROM products WHERE id = ?`, tea).Error)
+	assert.Equal(t, int64(2), links(), "xoá món thì liên kết của món mất")
+	require.NoError(t, gdb.Exec(`DELETE FROM toppings WHERE id = ?`, pearl).Error)
+	assert.Equal(t, int64(1), links(), "xoá topping thì liên kết của topping mất")
+}
+
 // Món cũ thành đồ uống, loại và giá giữ nguyên; loại "none" không có dung tích hay đá; lùi rồi lên lại chạy được.
 func TestFoodProductsMigration(t *testing.T) {
 	gdb := testdb.Open(t)
@@ -490,6 +528,7 @@ func TestModelsMatchSchema(t *testing.T) {
 	models := []any{
 		&partners.Partner{}, &menus.Menu{}, &menus.Item{}, &products.Product{}, &products.Variant{}, &qrcodes.QRCode{},
 		&categories.Category{}, &categories.ProductCategory{},
+		&toppings.Topping{}, &toppings.ProductTopping{},
 		&orders.Order{}, &orders.Event{}, &reports.Adjustment{}, &menu.PageView{}, &sales.Sale{},
 		&campaigns.Campaign{}, &campaigns.CampaignPartner{},
 		&settings.Settings{}, &notifications.Outbox{}, &notifications.Heartbeat{}, &zalo.Account{},
