@@ -1,0 +1,1076 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup · Topping cho món</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23233c65'/%3E%3Cpath d='M9 16h14M16 9v14' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Token chép từ apps/web/src/index.css để mockup trùng với app thật. */
+:root {
+  --navy-900: #0a0d53; --navy-700: #233c65;
+  --accent-orange: #f45d29; --accent-crimson: #f2295b;
+  --gray-600: #555555; --gray-200: #d8d8d8; --surface-100: #f2f2f2; --surface-blue-50: #e8edf7;
+  --background: #ffffff; --foreground: var(--navy-900);
+  --primary: var(--navy-700); --primary-foreground: #ffffff;
+  --secondary: var(--surface-blue-50); --muted: var(--surface-100); --muted-foreground: var(--gray-600);
+  --destructive: oklch(0.577 0.245 27.325); --success: oklch(0.55 0.14 150);
+  --border: var(--gray-200); --input: #8a8a8a; --ring: var(--navy-700);
+  --temp-cold: #1d4ed8; --temp-cold-bg: #eef3ff; --temp-hot: #c2410c; --temp-hot-bg: #fff3ec;
+  --gradient-accent: linear-gradient(260deg, var(--accent-orange) 0%, var(--accent-crimson) 100%);
+  --scrim: color-mix(in srgb, var(--primary) 70%, transparent);
+  --page: color-mix(in srgb, var(--muted) 40%, var(--background));
+  --stage: color-mix(in srgb, var(--primary) 70%, var(--page));
+  --hover: color-mix(in srgb, var(--primary) 12%, var(--background));
+  --on-primary-soft: color-mix(in srgb, var(--primary-foreground) 80%, transparent);
+  --on-primary-tint: color-mix(in srgb, var(--primary-foreground) 15%, transparent);
+  --success-bg: color-mix(in srgb, var(--success) 10%, var(--background));
+  --destructive-bg: color-mix(in srgb, var(--destructive) 10%, var(--background));
+  /* Màu của hình vẽ đứng thay ảnh topping thật. */
+  --art-cream: #f3e6d3; --art-pearl: #2b1b14; --art-tea: #d9b98f; --art-milk: #fff8ec;
+  --art-leaf-bg: #e6f3e1; --art-leaf: #9bcf8d;
+
+  --radius-xs: 4px; --radius-sm: 6px; --radius-md: 10px; --radius-lg: 14px; --radius-xl: 18px; --radius-2xl: 24px;
+  --radius-pill: 999px;
+  --shadow-card: 0 0 7px 0 rgb(0 0 0 / 0.15); --shadow-float: 0 5px 15px 0 rgb(0 0 0 / 0.15);
+  --duration-fast: 150ms; --duration-base: 220ms; --ease-out: cubic-bezier(0.2, 0, 0, 1);
+
+  --s-1: 4px; --s-1h: 6px; --s-2: 8px; --s-3: 12px; --s-3h: 14px; --s-4: 16px; --s-6: 24px;
+  --s-8: 32px; --s-10: 40px; --s-16: 64px;
+  --t-xs: 12px; --t-13: 13px; --t-sm: 14px; --t-15: 15px; --t-base: 16px; --t-lg: 18px; --t-xl: 20px; --t-2xl: 24px;
+  --hit: 44px;
+  --font: "Inter Tight", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--page); color: var(--foreground);
+  font: 400 var(--t-base)/1.5 var(--font); letter-spacing: 0.5px; -webkit-font-smoothing: antialiased;
+}
+button, input { font: inherit; color: inherit; letter-spacing: inherit; }
+button { cursor: pointer; }
+h1, h2, h3, h4, p, ul, figure, fieldset, pre { margin: 0; padding: 0; }
+ul { list-style: none; }
+fieldset { border: 0; min-width: 0; }
+legend { padding: 0; }
+img, svg { display: block; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- Khung trình bày mockup ---------- */
+.board { max-width: 1280px; margin: 0 auto; padding: var(--s-8) var(--s-3) var(--s-16); }
+.board-head { display: grid; gap: var(--s-3); max-width: 72ch; }
+.eyebrow { font-size: var(--t-sm); font-weight: 600; color: var(--primary); }
+h1 { font-size: var(--t-2xl); font-weight: 600; line-height: 1.25; text-wrap: balance; }
+.lead { color: var(--muted-foreground); }
+.jump { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.jump a {
+  display: inline-flex; align-items: center; min-height: var(--hit); padding: 0 var(--s-4);
+  border-radius: var(--radius-pill); background: var(--secondary); color: var(--primary);
+  font-size: var(--t-sm); font-weight: 600; text-decoration: none;
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+.jump a:hover { background: var(--hover); }
+.legend { font-size: var(--t-sm); color: var(--muted-foreground); border-left: 3px solid var(--border); padding-left: var(--s-3); }
+.part { margin-top: var(--s-16); scroll-margin-top: var(--s-4); }
+.part-head { display: grid; gap: var(--s-1); margin-bottom: var(--s-6); max-width: 72ch; }
+h2 { font-size: var(--t-xl); font-weight: 600; line-height: 1.3; }
+.part-head p { color: var(--muted-foreground); font-size: var(--t-sm); }
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 352px), 1fr)); gap: var(--s-10) var(--s-6); }
+/* Mỗi khung chiếm hai hàng chung (chú thích, màn hình) để các màn hình cùng hàng bắt đầu thẳng nhau. */
+.shot { display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: var(--s-3); align-items: start; min-width: 0; }
+.shot.full { grid-column: 1 / -1; }
+.shot figcaption { display: grid; gap: var(--s-1); max-width: 68ch; }
+.shot h3 { font-size: var(--t-base); font-weight: 600; line-height: 1.35; }
+.shot figcaption p { font-size: var(--t-sm); color: var(--muted-foreground); }
+.tag {
+  display: inline-block; margin-right: var(--s-1h); padding: 1px var(--s-1h); border-radius: var(--radius-xs);
+  background: var(--secondary); color: var(--primary); font-size: var(--t-xs); font-weight: 700; vertical-align: 2px;
+}
+.tag.try { background: var(--primary); color: var(--primary-foreground); }
+.live-ctl { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+@media (min-width: 768px) { .board { padding-inline: var(--s-4); } }
+@media (min-width: 1024px) { .board { padding-inline: var(--s-8); } }
+@media (max-width: 719px) { .wide-only { display: none; } }
+
+/* ---------- Nút dùng chung ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2);
+  min-height: var(--hit); padding: 0 var(--s-4); border: 1px solid transparent; border-radius: var(--radius-pill);
+  background: var(--primary); color: var(--primary-foreground); font-size: var(--t-sm); font-weight: 500; white-space: nowrap;
+  transition: background-color var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
+}
+.btn:hover { background: color-mix(in srgb, var(--primary) 88%, var(--background)); }
+.btn:active:not(:disabled) { transform: scale(0.98); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn.outline { background: var(--background); border-color: var(--border); color: var(--foreground); }
+.btn.ghost { background: transparent; color: var(--foreground); padding: 0 var(--s-3); }
+.btn.outline:hover, .btn.ghost:hover { background: var(--secondary); }
+.btn.danger { color: var(--destructive); }
+.btn.ghost.danger:hover { background: var(--destructive-bg); }
+.btn.destructive { background: var(--destructive); }
+.btn.destructive:hover { background: color-mix(in srgb, var(--destructive) 88%, var(--foreground)); }
+.btn.cta { width: 100%; min-height: 48px; padding: 0 var(--s-6); background: var(--gradient-accent); font-size: var(--t-base); font-weight: 600; }
+.btn.cta:hover { filter: brightness(1.05); }
+
+/* ---------- Khung điện thoại ---------- */
+.phone {
+  position: relative; width: 100%; max-width: 390px; height: 780px; overflow: hidden; isolation: isolate;
+  border: 1px solid var(--border); border-radius: var(--radius-2xl); background: var(--background);
+}
+.phone.auto { height: auto; }
+.view { position: relative; height: 100%; display: flex; flex-direction: column; }
+.screen { flex: 1; min-height: 0; overflow-y: auto; }
+.mhead { display: grid; gap: var(--s-1); padding: var(--s-4) var(--s-4) var(--s-3); }
+.mtitle { font-size: var(--t-2xl); font-weight: 600; line-height: 1.25; }
+.minfo { font-size: var(--t-sm); color: var(--muted-foreground); }
+
+/* Thẻ món và dòng loại món (theo product-card.tsx, variant-row.tsx). */
+.pcard { display: flex; gap: var(--s-3h); padding: var(--s-4); border-top: 1px solid var(--border); }
+.pimg {
+  width: 96px; height: 96px; flex: none; display: grid; place-items: center; border-radius: var(--radius-xl);
+  background: var(--secondary); color: var(--primary); font-size: var(--t-2xl); font-weight: 600;
+}
+.pbody { flex: 1; min-width: 0; }
+.pname { font-weight: 600; line-height: 1.35; }
+.vrow {
+  --tone: var(--primary);
+  display: flex; align-items: center; gap: var(--s-1h); min-height: 52px; margin-top: var(--s-2);
+  padding: 2px var(--s-1) 2px 10px; border-radius: var(--radius-lg); background: var(--secondary); color: var(--tone);
+}
+.vrow.cold { --tone: var(--temp-cold); background: var(--temp-cold-bg); }
+.vrow.hot { --tone: var(--temp-hot); background: var(--temp-hot-bg); }
+.vlabel { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: var(--t-sm); font-weight: 600; line-height: 1.25; white-space: nowrap; }
+.vlabel small { font-size: var(--t-13); font-weight: 500; }
+.vprice { font-size: var(--t-15); font-weight: 700; }
+.vstep { display: inline-flex; align-items: center; }
+.vqty, .tqty { min-width: 28px; text-align: center; font-weight: 700; }
+.rbtn {
+  width: var(--hit); height: var(--hit); flex: none; display: grid; place-items: center; padding: 0;
+  border: 0; border-radius: var(--radius-pill);
+  transition: transform var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out);
+}
+.rbtn .ic { width: 20px; height: 20px; }
+.rbtn.plus { background: var(--tone, var(--primary)); color: var(--primary-foreground); }
+.rbtn.plus:hover:not(:disabled) { background: color-mix(in srgb, var(--tone, var(--primary)) 85%, var(--foreground)); }
+.rbtn.minus { background: var(--background); border: 1.5px solid var(--tone, var(--primary)); color: var(--tone, var(--primary)); }
+.rbtn.minus:hover { background: var(--secondary); }
+.rbtn:active:not(:disabled) { transform: scale(0.95); }
+.rbtn:disabled { background: var(--muted); color: var(--input); cursor: not-allowed; }
+.gap-hit { width: var(--hit); height: var(--hit); flex: none; }
+.hide { visibility: hidden; }
+
+/* Thanh giỏ (theo cart-bar.tsx). */
+.cbar { border-top: 1px solid var(--border); background: var(--background); padding: var(--s-3); }
+.cbar .btn { justify-content: space-between; }
+.cbar .btn span { display: inline-flex; align-items: center; gap: var(--s-2); }
+
+/* Bottom sheet (theo bottom-sheet.tsx): bo 24px góc trên, nền mờ navy 70%. */
+.scrim { position: absolute; inset: 0; z-index: 2; background: var(--scrim); }
+.sheet {
+  position: absolute; inset: auto 0 0 0; z-index: 3; max-height: 92%; display: flex; flex-direction: column;
+  background: var(--background); border-radius: var(--radius-2xl) var(--radius-2xl) 0 0; box-shadow: var(--shadow-float);
+}
+.sheet.enter { animation: sheet-up var(--duration-base) var(--ease-out); }
+@keyframes sheet-up { from { transform: translateY(100%); } }
+.sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-2); padding: var(--s-4) var(--s-2) var(--s-2) var(--s-4); }
+.sheet-head h4 { font-size: var(--t-lg); font-weight: 600; line-height: 1.35; text-wrap: balance; }
+.desc { font-size: var(--t-sm); color: var(--muted-foreground); }
+.xbtn { width: var(--hit); height: var(--hit); flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-pill); background: transparent; transition: background-color var(--duration-fast) var(--ease-out); }
+.xbtn:hover { background: var(--secondary); }
+.xbtn .ic { width: 20px; height: 20px; }
+.sheet-body { min-height: 0; overflow-y: auto; padding: var(--s-1) var(--s-4) var(--s-4); display: grid; gap: var(--s-4); align-content: start; }
+.sheet-foot { padding: var(--s-3) var(--s-4); border-top: 1px solid var(--border); display: grid; gap: var(--s-2); }
+
+/* Dòng topping trong bảng chọn. */
+.tlist { min-height: 0; overflow-y: auto; display: grid; gap: var(--s-1); padding: 0 var(--s-2) var(--s-3); }
+.trow { display: flex; align-items: center; gap: var(--s-3); min-height: 64px; padding: var(--s-2); border-radius: var(--radius-lg); transition: background-color var(--duration-fast) var(--ease-out); }
+.trow.on { background: var(--secondary); }
+.timg { width: 48px; height: 48px; flex: none; border-radius: var(--radius-md); overflow: hidden; object-fit: cover; }
+.timg svg { width: 100%; height: 100%; }
+.timg.tile { display: grid; place-items: center; background: var(--secondary); color: var(--primary); font-size: var(--t-lg); font-weight: 600; }
+.trow.on .timg.tile { background: var(--background); }
+.tmain { flex: 1; min-width: 0; display: grid; }
+.tname { font-weight: 500; line-height: 1.35; }
+.tprice { font-size: var(--t-sm); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.tstep { display: inline-flex; align-items: center; }
+.none-left { padding: var(--s-2) var(--s-2) var(--s-4); font-size: var(--t-sm); color: var(--muted-foreground); }
+
+/* Giỏ (theo cart-sheet.tsx). */
+.clines { border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.cline { display: grid; gap: var(--s-3); padding: var(--s-3); }
+.cline + .cline { border-top: 1px solid var(--border); }
+.chead { display: grid; }
+.ctop { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-2); }
+.cid { min-width: 0; }
+.cname { font-weight: 500; }
+.cbadge { font-size: var(--t-sm); font-weight: 600; }
+.cbadge.cold { color: var(--temp-cold); } .cbadge.hot { color: var(--temp-hot); }
+.ctops { font-size: var(--t-sm); color: var(--muted-foreground); }
+.amt { text-align: right; }
+.amt s { color: var(--muted-foreground); }
+.disc { display: block; font-size: var(--t-sm); font-weight: 600; color: var(--success); }
+.cctl { display: flex; align-items: center; justify-content: space-between; }
+.qstep { display: inline-flex; align-items: center; gap: var(--s-1); }
+.sbtn { width: var(--hit); height: var(--hit); display: grid; place-items: center; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--background); transition: background-color var(--duration-fast) var(--ease-out); }
+.sbtn:hover:not(:disabled) { background: var(--secondary); }
+.sbtn:disabled { opacity: 0.5; cursor: not-allowed; }
+.qval { width: 32px; text-align: center; }
+.choice legend { margin-bottom: var(--s-1h); font-size: var(--t-sm); font-weight: 500; }
+.choice div { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.choice button {
+  flex: auto; height: var(--hit); display: inline-flex; align-items: center; justify-content: center; gap: var(--s-1);
+  padding: 0 var(--s-2); border: 1px solid var(--input); border-radius: var(--radius-lg); background: var(--background);
+  font-size: var(--t-sm); white-space: nowrap; transition: background-color var(--duration-fast) var(--ease-out);
+}
+.choice button[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); font-weight: 600; }
+.choice button:hover:not([aria-pressed="true"]) { background: var(--secondary); }
+.split { min-height: var(--hit); display: inline-flex; align-items: center; font-size: var(--t-sm); font-weight: 600; color: var(--primary); }
+.applied { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-radius: var(--radius-md); background: var(--success-bg); color: var(--success); font-size: var(--t-sm); font-weight: 600; }
+.applied .ic { width: 18px; height: 18px; }
+.frow { display: flex; justify-content: space-between; gap: var(--s-3); font-size: var(--t-sm); }
+.frow.total { font-size: var(--t-base); font-weight: 600; }
+.frow .disc { display: inline; }
+
+/* Toast một dòng (theo added-toast.tsx). */
+.toast {
+  position: absolute; inset: var(--s-3) var(--s-4) auto; z-index: 5; padding: var(--s-2) var(--s-3);
+  border-radius: var(--radius-md); background: var(--navy-900); color: var(--primary-foreground);
+  font-size: var(--t-sm); box-shadow: var(--shadow-float); pointer-events: none;
+  opacity: 0; transform: translateY(-8px);
+  transition: opacity var(--duration-base) var(--ease-out), transform var(--duration-base) var(--ease-out);
+}
+.toast.show { opacity: 1; transform: none; }
+
+/* Trang đơn của khách (theo order-items.tsx). */
+.opage { padding: var(--s-4); }
+.obox { border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.obox li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0 var(--s-3); padding: var(--s-3); border-bottom: 1px solid var(--border); }
+.line-tops { grid-column: 1 / -1; }
+.obox .frow { padding: var(--s-3); }
+
+/* ---------- Người bán ---------- */
+.desk { container-type: inline-size; border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; background: var(--page); }
+.sbar { display: flex; align-items: center; gap: var(--s-4); min-height: 52px; padding: var(--s-1) var(--s-4); background: var(--primary); color: var(--primary-foreground); box-shadow: var(--shadow-card); }
+.sbrand { font-weight: 600; }
+.sburger { margin-left: calc(-1 * var(--s-2)); width: var(--hit); height: var(--hit); display: grid; place-items: center; }
+.sburger .ic { width: 20px; height: 20px; }
+.snav { display: none; gap: var(--s-1); }
+.snav span { padding: var(--s-1h) var(--s-3); border-radius: var(--radius-sm); font-size: var(--t-sm); font-weight: 500; color: var(--on-primary-soft); }
+.snav [aria-current] { background: var(--on-primary-tint); color: var(--primary-foreground); }
+@container (min-width: 960px) { .snav { display: flex; } .sburger { display: none; } }
+.spage { max-width: 1024px; margin: 0 auto; padding: var(--s-4); display: grid; gap: var(--s-4); }
+.shead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s-3); }
+.shead h4 { font-size: var(--t-xl); font-weight: 600; line-height: 1.3; }
+.status { min-height: 21px; font-size: var(--t-sm); font-weight: 600; color: var(--success); }
+.status:empty { display: none; }
+
+.tbl { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--background); overflow: hidden; }
+.thead, .trw { display: grid; grid-template-columns: 48px minmax(0, 1fr) 88px 136px 76px 184px; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-3); }
+.thead > :first-child { grid-column: 2; }
+.thead { min-height: 40px; border-bottom: 1px solid var(--border); font-size: var(--t-sm); font-weight: 500; color: var(--muted-foreground); }
+.trw { min-height: 64px; font-size: var(--t-sm); transition: background-color var(--duration-fast) var(--ease-out); }
+.trw + .trw { border-top: 1px solid var(--border); }
+.trw:hover { background: color-mix(in srgb, var(--muted) 50%, var(--background)); }
+.r-meta { display: contents; }
+.r-name { font-size: var(--t-base); font-weight: 500; overflow-wrap: anywhere; }
+.r-price { text-align: right; }
+.r-links { color: var(--muted-foreground); }
+.r-on { display: inline-flex; align-items: center; gap: var(--s-2); }
+.r-state { display: none; font-size: var(--t-13); font-weight: 600; color: var(--muted-foreground); white-space: nowrap; }
+.r-act { display: flex; justify-content: flex-end; gap: var(--s-1); }
+.trw.off .r-name, .trw.off .r-price { color: var(--muted-foreground); }
+.trw.off .timg { opacity: 0.45; }
+.switch { width: var(--hit); height: var(--hit); display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-pill); background: transparent; }
+.switch span { position: relative; width: 40px; height: 24px; border-radius: var(--radius-pill); background: var(--input); transition: background-color var(--duration-fast) var(--ease-out); }
+.switch span::after { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--background); transition: transform var(--duration-fast) var(--ease-out); }
+.switch[aria-checked="true"] span { background: var(--primary); }
+.switch[aria-checked="true"] span::after { transform: translateX(16px); }
+.switch:hover span { box-shadow: 0 0 0 4px var(--secondary); }
+/* Hẹp hơn 860px (điện thoại, máy tính bảng dọc): mỗi topping thành thẻ, công tắc ở góc phải, hai nút ở hàng dưới. */
+@container (max-width: 859px) {
+  .thead { display: none; }
+  .trw { grid-template-columns: 48px minmax(0, 1fr) auto; grid-template-areas: "img name on" "img meta on" ". act state"; gap: 0 var(--s-3); padding: var(--s-3) var(--s-2) var(--s-1) var(--s-3); }
+  .trw > .timg { grid-area: img; }
+  .r-name { grid-area: name; align-self: end; }
+  .r-meta { grid-area: meta; align-self: start; display: flex; flex-wrap: wrap; gap: 0 var(--s-2); }
+  .r-price { text-align: left; }
+  .r-links::before { content: "· "; }
+  .r-state { display: block; grid-area: state; justify-self: end; align-self: center; padding-right: var(--s-1); }
+  .r-on { grid-area: on; justify-self: end; }
+  .r-act { grid-area: act; justify-content: flex-start; margin-left: calc(-1 * var(--s-3)); }
+}
+
+/* Ba trạng thái của danh sách. */
+.states { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: var(--s-4); }
+.panel { min-height: 208px; display: grid; grid-template-rows: auto 1fr; gap: var(--s-3); padding: var(--s-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--background); }
+.panel.solo { grid-template-rows: 1fr; }
+.panel-body { align-self: center; display: grid; justify-items: start; gap: var(--s-3); }
+.panel-name { font-size: var(--t-xs); font-weight: 700; color: var(--muted-foreground); }
+.skel { width: 100%; display: grid; justify-items: stretch; gap: var(--s-3); }
+.skel li { display: flex; align-items: center; gap: var(--s-3); }
+.skel i { display: block; height: 12px; border-radius: var(--radius-xs); background: var(--muted); animation: pulse 1.4s ease-in-out infinite; }
+.skel i:first-child { width: 48px; height: 48px; border-radius: var(--radius-md); }
+@keyframes pulse { 50% { opacity: 0.5; } }
+.panel .err { font-size: var(--t-base); }
+
+/* Hộp thoại. */
+.stage { display: grid; place-items: center; padding: var(--s-6) var(--s-3); border-radius: var(--radius-lg); background: var(--stage); }
+.dlg { width: 100%; max-width: 448px; display: grid; gap: var(--s-4); padding: var(--s-6); border-radius: var(--radius-lg); background: var(--background); box-shadow: var(--shadow-float); }
+.dlg.wide { max-width: 544px; }
+.modal { width: 100%; max-width: min(448px, calc(100vw - 2 * var(--s-4))); padding: 0; border: 0; background: transparent; color: inherit; overflow: visible; }
+.modal::backdrop { background: var(--scrim); }
+.dhead { display: grid; gap: var(--s-1); }
+.dhead h4 { font-size: var(--t-lg); font-weight: 600; line-height: 1.35; text-wrap: balance; }
+.field { display: grid; gap: var(--s-1h); align-content: start; }
+label, .lbl, legend { font-size: var(--t-sm); font-weight: 500; }
+.input { width: 100%; height: var(--hit); padding: 0 var(--s-3); border: 1px solid var(--input); border-radius: var(--radius-md); background: var(--background); }
+.input:hover { border-color: var(--primary); }
+.input[aria-invalid="true"] { border-color: var(--destructive); }
+.hint { font-size: var(--t-xs); color: var(--muted-foreground); }
+.err { font-size: var(--t-sm); color: var(--destructive); }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3); }
+.imgf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
+.imgbox { width: 96px; height: 96px; flex: none; display: grid; place-items: center; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--muted); color: var(--muted-foreground); }
+.imgbox > svg:not(.ic), .imgbox img { width: 100%; height: 100%; object-fit: cover; }
+.imgbox .ic { width: 24px; height: 24px; }
+.imgbtns { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.dfoot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-2); }
+.dfoot.spread { justify-content: space-between; }
+.summary { padding: var(--s-2) var(--s-3); border-radius: var(--radius-md); background: var(--muted); font-size: var(--t-sm); }
+.kept { padding: var(--s-2) var(--s-3); border: 1px dashed var(--input); border-radius: var(--radius-md); font-size: var(--t-sm); color: var(--muted-foreground); }
+.checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 0 var(--s-4); }
+.check { display: flex; align-items: center; gap: var(--s-2); min-height: var(--hit); font-weight: 400; }
+.check input { appearance: none; width: 16px; height: 16px; flex: none; margin: 0; display: grid; place-items: center; border: 1px solid var(--input); border-radius: var(--radius-xs); background: var(--background); }
+.check input:checked { background: var(--primary); border-color: var(--primary); }
+.check input:checked::after { content: ""; width: 9px; height: 5px; margin-top: -2px; border: solid var(--primary-foreground); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+.off-note { color: var(--muted-foreground); }
+.link { color: var(--primary); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+.stack { display: grid; gap: var(--s-4); width: 100%; justify-items: center; }
+
+/* Thẻ đơn của người bán (theo order-card.tsx) và tin Zalo. */
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: var(--s-4); align-items: start; }
+.ocard { display: grid; gap: var(--s-3); padding: var(--s-4); border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--background); }
+.ohead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.ocode { font: 600 var(--t-lg)/1.3 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0; }
+.pill { padding: 1px var(--s-2); border-radius: var(--radius-pill); background: var(--secondary); color: var(--primary); font-size: var(--t-xs); font-weight: 600; }
+.owhere { font-size: var(--t-sm); color: var(--muted-foreground); }
+.otime { margin-left: auto; font-size: var(--t-sm); color: var(--muted-foreground); }
+.oitems { display: grid; gap: var(--s-2); }
+.oitems li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0 var(--s-3); }
+.oopt { font-size: var(--t-sm); color: var(--muted-foreground); }
+.otops { font-size: var(--t-sm); font-weight: 500; }
+.ototal { display: flex; align-items: baseline; justify-content: space-between; padding-top: var(--s-3); border-top: 1px solid var(--border); font-size: var(--t-lg); font-weight: 600; }
+.zalo { padding: var(--s-4); border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--background); display: grid; gap: var(--s-2); }
+.zalo pre { font: 400 var(--t-sm)/1.6 var(--font); letter-spacing: 0.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.noscript { margin-top: var(--s-6); padding: var(--s-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--background); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497zM15 5l4 4"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4ZM3 6h18M16 10a4 4 0 0 1-8 0"/></symbol>
+</svg>
+
+<div class="board">
+  <header class="board-head">
+    <p class="eyebrow">Mockup theo plan 261215-0934-product-toppings</p>
+    <h1>Topping cho món</h1>
+    <p class="lead">Khách chọn topping ngay sau khi bấm + ở món. Người bán tạo topping một lần ở trang riêng, rồi gắn vào từng món; bật/tắt và lưu trữ có hiệu lực ở mọi món đang gắn.</p>
+    <nav class="jump" aria-label="Các phần">
+      <a href="#khach">Khách · 7 màn</a>
+      <a href="#nguoi-ban">Người bán · 8 màn</a>
+    </nav>
+    <p class="legend">Số thật: tên và giá topping, Trà sữa 25.000đ. Số minh hoạ: giá Nước suối, Cơm bò kho, Nem nướng Nha Trang; số món gắn của topping đồ uống; tên ưu đãi; mã đơn. Ảnh topping là hình vẽ đứng thay ảnh thật.</p>
+  </header>
+  <noscript><p class="noscript">Mockup này dựng màn hình bằng JavaScript. Hãy bật JavaScript để xem.</p></noscript>
+
+  <section class="part" id="khach" aria-labelledby="khach-h">
+    <div class="part-head">
+      <h2 id="khach-h">Khách</h2>
+      <p>Khung đầu bấm thử được. Các khung còn lại là ảnh tĩnh của từng trạng thái.</p>
+    </div>
+    <div class="shots">
+      <figure class="shot" id="k1">
+        <figcaption>
+          <h3><span class="tag try">K1 · Bấm thử</span>Chọn topping ngay sau khi bấm +</h3>
+          <p>Bấm + ở món có topping để mở bảng chọn. Nước suối chưa gắn topping nên vào giỏ ngay như hiện tại.</p>
+          <div class="live-ctl">
+            <button class="btn outline" id="sim-nd" type="button">Quán tắt Nha đam</button>
+            <button class="btn ghost" id="sim-reset" type="button">Làm lại</button>
+          </div>
+        </figcaption>
+        <div class="phone" id="live"><div class="view"></div><div class="toast" role="status"></div></div>
+      </figure>
+
+      <figure class="shot" id="k2">
+        <figcaption>
+          <h3><span class="tag">K2</span>Bảng chọn topping</h3>
+          <p>Ví dụ nghiệm thu: Trà sữa 25.000đ, Trân châu đen ×2, Nha đam ×1, nút ghi giá một ly là 44.000đ. Nút − chỉ hiện ở topping đã chọn.</p>
+        </figcaption>
+        <div class="phone" inert><div class="view"></div></div>
+      </figure>
+
+      <figure class="shot" id="k3">
+        <figcaption>
+          <h3><span class="tag">K3</span>Chạm mức tối đa 10</h3>
+          <p>Nem +1 cái đã đủ 10 nên nút + bị khoá và ghi lý do. Ram đang tắt nên không có trong bảng. Topping chưa có ảnh hiện chữ cái đầu.</p>
+        </figcaption>
+        <div class="phone" inert><div class="view"></div></div>
+      </figure>
+
+      <figure class="shot" id="k4">
+        <figcaption>
+          <h3><span class="tag">K4</span>Giỏ: topping tính cho mỗi món</h3>
+          <p>Dòng có từ 2 món ghi "mỗi món:". (25.000 + 14.000 + 5.000) × 2 = 88.000đ. Dòng 1 món không ghi tiền tố; topping 0đ vẫn hiện tên. Phần ưu đãi, ghi chú, tên, số điện thoại bên dưới giữ nguyên.</p>
+        </figcaption>
+        <div class="phone" inert><div class="view"></div></div>
+      </figure>
+
+      <figure class="shot" id="k5">
+        <figcaption>
+          <h3><span class="tag">K5</span>Ưu đãi chỉ trừ vào tiền món</h3>
+          <p>Ưu đãi giảm hết 50.000đ tiền trà sữa; 38.000đ tiền topping vẫn thu đủ. Giỏ không thêm câu giải thích nào.</p>
+        </figcaption>
+        <div class="phone" inert><div class="view"></div></div>
+      </figure>
+
+      <figure class="shot" id="k6">
+        <figcaption>
+          <h3><span class="tag">K6</span>Quán vừa tắt một topping</h3>
+          <p>Nha đam bị bỏ khỏi dòng trong giỏ, tổng tính lại từ 183.000đ còn 173.000đ, khách được báo đúng một dòng.</p>
+        </figcaption>
+        <div class="phone" inert><div class="view"></div></div>
+      </figure>
+
+      <figure class="shot" id="k7">
+        <figcaption>
+          <h3><span class="tag">K7</span>Trang đơn của khách</h3>
+          <p>Dòng topping nằm dưới tuỳ chọn của món, thành tiền đã gồm topping.</p>
+        </figcaption>
+        <div class="phone auto" inert>
+          <div class="opage">
+            <section class="obox">
+              <ul>
+                <li>
+                  <div>
+                    <p class="cname">2 × Trà sữa</p>
+                    <p class="desc">Lạnh · 500ml · Ngọt vừa · Đá bình thường</p>
+                  </div>
+                  <span class="num">88.000đ</span>
+                  <p class="desc line-tops">mỗi món: Trân châu đen ×2 + Nha đam</p>
+                </li>
+                <li>
+                  <div>
+                    <p class="cname">1 × Cơm bò kho</p>
+                  </div>
+                  <span class="num">95.000đ</span>
+                  <p class="desc line-tops">Cơm + Bò kho +80gr</p>
+                </li>
+              </ul>
+              <div class="frow total"><span>Tổng</span><span class="num">183.000đ</span></div>
+            </section>
+          </div>
+        </div>
+      </figure>
+    </div>
+  </section>
+
+  <section class="part" id="nguoi-ban" aria-labelledby="nb-h">
+    <div class="part-head">
+      <h2 id="nb-h">Người bán</h2>
+      <p>Trang Topping bấm thử được và nối với khung K1: tắt Nha đam ở đây thì bản của khách cũng mất Nha đam.</p>
+    </div>
+    <div class="shots">
+      <figure class="shot full" id="s1">
+        <figcaption>
+          <h3><span class="tag try">S1 · Bấm thử</span>Trang Topping</h3>
+          <p>Mục "Topping" đứng ngay sau "Danh mục"; trên điện thoại nó nằm trong ngăn kéo. Bật/tắt đổi ngay, Sửa và Thêm mở hộp thoại, Lưu trữ hỏi lại trước khi làm. "Cơm" tạo một lần, gắn cho cả Cơm bò kho và Cơm gà.</p>
+        </figcaption>
+        <div class="desk">
+          <div class="sbar">
+            <span class="sburger" aria-hidden="true"><svg class="ic"><use href="#i-menu"/></svg></span>
+            <span class="sbrand">Gọi nước</span>
+            <div class="snav" aria-label="Menu người bán (ảnh tĩnh)">
+              <span>Đơn</span><span>Bảng giá</span><span>Danh mục</span><span aria-current="page">Topping</span><span>Menu</span><span>Quán</span><span>Sale</span><span>Ưu đãi</span><span>Cài đặt</span><span>Báo cáo</span>
+            </div>
+          </div>
+          <div class="spage">
+            <div class="shead">
+              <div>
+                <h4>Topping</h4>
+                <p class="desc">Tạo topping ở đây, rồi vào Bảng giá để gắn vào từng món.</p>
+              </div>
+              <button class="btn" type="button" id="s-add" data-k="add"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> Thêm topping</button>
+            </div>
+            <p class="status" role="status" id="s-status"></p>
+            <div id="s-list"></div>
+          </div>
+        </div>
+      </figure>
+
+      <figure class="shot wide-only" id="s2">
+        <figcaption>
+          <h3><span class="tag">S2</span>Trang Topping trên điện thoại</h3>
+          <p>Mỗi topping thành một thẻ: công tắc bật/tắt ở góc phải, Sửa và Lưu trữ ở hàng dưới. Topping đang tắt ghi "Đang tắt" ngay dưới công tắc.</p>
+        </figcaption>
+        <div class="phone auto" inert>
+          <div class="desk" style="border:0;border-radius:0">
+            <div class="sbar"><span class="sburger" aria-hidden="true"><svg class="ic"><use href="#i-menu"/></svg></span><span class="sbrand">Gọi nước</span></div>
+            <div class="spage">
+              <div class="shead">
+                <div><h4>Topping</h4><p class="desc">Tạo topping ở đây, rồi vào Bảng giá để gắn vào từng món.</p></div>
+                <button class="btn" type="button"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> Thêm topping</button>
+              </div>
+              <div id="s2-list"></div>
+            </div>
+          </div>
+        </div>
+      </figure>
+
+      <figure class="shot" id="s3">
+        <figcaption>
+          <h3><span class="tag">S3</span>Sửa topping</h3>
+          <p>Bốn ô: tên, giá, thứ tự, ảnh. Ô ảnh dùng lại ô ảnh của món, đổi chữ thành "topping".</p>
+        </figcaption>
+        <div class="stage" inert id="s3-stage"></div>
+      </figure>
+
+      <figure class="shot" id="s4">
+        <figcaption>
+          <h3><span class="tag">S4</span>Thêm topping khi nhập sai</h3>
+          <p>Lỗi nằm ngay dưới ô sai. Ví dụ gõ "7k" thay vì 7000.</p>
+        </figcaption>
+        <div class="stage" inert id="s4-stage"></div>
+      </figure>
+
+      <figure class="shot" id="s5">
+        <figcaption>
+          <h3><span class="tag">S5</span>Xác nhận lưu trữ</h3>
+          <p>Nói rõ topping mất khỏi bao nhiêu món và không khôi phục được. Nút mặc định là "Giữ lại".</p>
+        </figcaption>
+        <div class="stage" inert id="s5-stage"></div>
+      </figure>
+
+      <figure class="shot full" id="s6">
+        <figcaption>
+          <h3><span class="tag">S6</span>Ba trạng thái của danh sách</h3>
+          <p>Đang tải, tải lỗi có nút thử lại, và chưa có topping nào.</p>
+        </figcaption>
+        <div class="states" inert>
+          <div class="panel">
+            <span class="panel-name">Đang tải</span>
+            <ul class="skel panel-body" aria-label="Đang tải danh sách topping">
+              <li><i></i><i style="width:45%"></i></li>
+              <li><i></i><i style="width:60%"></i></li>
+              <li><i></i><i style="width:35%"></i></li>
+            </ul>
+          </div>
+          <div class="panel">
+            <span class="panel-name">Tải lỗi</span>
+            <div class="panel-body">
+              <p class="err">Không tải được danh sách topping.</p>
+              <button class="btn outline" type="button">Thử lại</button>
+            </div>
+          </div>
+          <div class="panel">
+            <span class="panel-name">Chưa có topping</span>
+            <div class="panel-body">
+              <div>
+                <p class="cname">Chưa có topping nào</p>
+                <p class="desc">Tạo topping trước, rồi gắn vào từng món ở Bảng giá.</p>
+              </div>
+              <button class="btn" type="button"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> Thêm topping</button>
+            </div>
+          </div>
+        </div>
+      </figure>
+
+      <figure class="shot full" id="s7">
+        <figcaption>
+          <h3><span class="tag">S7</span>Form món: mục Topping</h3>
+          <p>Mục mới nằm dưới "Danh mục", cùng kiểu ô đánh dấu. Mỗi ô ghi "tên · giá"; topping đang tắt có thêm "(đang tắt)". Hộp nhỏ bên dưới là lúc quán chưa tạo topping nào.</p>
+        </figcaption>
+        <div class="stage" inert>
+          <div class="stack">
+            <div class="dlg wide">
+              <div class="dhead"><h4>Chi tiết món</h4><p class="desc">Ảnh, loại món, độ ngọt, danh mục, topping và menu của món.</p></div>
+              <p class="kept">Tên món, Thứ tự, Ảnh, Loại món, Khách chọn độ ngọt, Có trong menu, Danh mục: giữ nguyên như hiện tại.</p>
+              <fieldset>
+                <legend>Topping</legend>
+                <p class="hint">Khách chọn thêm được các topping này khi gọi món.</p>
+                <ul class="checks" id="s7-checks"></ul>
+              </fieldset>
+              <div class="dfoot spread">
+                <button class="btn outline danger" type="button">Xoá món</button>
+                <span class="dfoot"><button class="btn outline" type="button">Huỷ</button><button class="btn" type="button">Lưu</button></span>
+              </div>
+            </div>
+            <div class="dlg wide">
+              <fieldset>
+                <legend>Topping</legend>
+                <p class="desc">Chưa có topping. <span class="link">Thêm topping</span></p>
+              </fieldset>
+            </div>
+          </div>
+        </div>
+      </figure>
+
+      <figure class="shot full" id="s8">
+        <figcaption>
+          <h3><span class="tag">S8</span>Thẻ đơn và tin Zalo</h3>
+          <p>Thẻ đơn thêm một dòng topping dưới tên món, chữ đậm hơn phần tuỳ chọn để bếp không bỏ sót. Tin Zalo đặt topping trong ngoặc vuông, nối bằng dấu " + ".</p>
+        </figcaption>
+        <div class="pair" inert>
+          <article class="ocard">
+            <div class="ohead"><span class="ocode">#K7M2</span><span class="pill">Mới</span><span class="owhere">Bàn 4</span><span class="otime">2 phút</span></div>
+            <ul class="oitems">
+              <li>
+                <div>
+                  <p><b>2 ×</b> Trà sữa <span class="oopt">— Lạnh · 500ml · Ngọt vừa · Đá bình thường</span></p>
+                </div>
+                <span class="num">88.000đ</span>
+                <p class="otops line-tops">mỗi món: Trân châu đen ×2 + Nha đam</p>
+              </li>
+              <li>
+                <div>
+                  <p><b>1 ×</b> Cơm bò kho</p>
+                </div>
+                <span class="num">95.000đ</span>
+                <p class="otops line-tops">Cơm + Bò kho +80gr</p>
+              </li>
+            </ul>
+            <div class="ototal"><span>Tổng</span><span class="num">183.000đ</span></div>
+          </article>
+          <div class="zalo">
+            <span class="panel-name">Các dòng món trong tin Zalo</span>
+            <pre>2 Trà sữa (lạnh, 500ml) [mỗi món: Trân châu đen ×2 + Nha đam]: 88.000đ
+1 Cơm bò kho [Cơm + Bò kho +80gr]: 95.000đ</pre>
+          </div>
+        </div>
+      </figure>
+    </div>
+  </section>
+</div>
+
+<dialog class="modal" id="modal"></dialog>
+
+<script>
+// ---------- Dữ liệu ----------
+const fmt = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "đ";
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const ic = (n) => `<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+
+// Hình vẽ đứng thay ảnh topping thật.
+const dots = (fill, bg) =>
+  `<svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" fill="var(${bg})"/><g fill="var(${fill})"><circle cx="14" cy="15" r="7"/><circle cx="31" cy="12" r="7"/><circle cx="23" cy="27" r="7"/><circle cx="38" cy="29" r="7"/><circle cx="11" cy="35" r="7"/><circle cx="29" cy="42" r="7"/></g></svg>`;
+const ART = {
+  dark: dots("--art-pearl", "--art-cream"),
+  white: dots("--art-milk", "--art-tea"),
+  aloe: `<svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" fill="var(--art-leaf-bg)"/><g fill="var(--art-leaf)"><rect x="7" y="9" width="13" height="13" rx="3"/><rect x="26" y="6" width="13" height="13" rx="3" transform="rotate(12 32 12)"/><rect x="16" y="26" width="13" height="13" rx="3" transform="rotate(-10 22 32)"/><rect x="33" y="27" width="11" height="11" rx="3"/></g></svg>`,
+};
+
+const T = {
+  tcd: { name: "Trân châu đen", price: 7000, art: "dark", links: 8 },
+  tct: { name: "Trân châu trắng", price: 7000, art: "white", links: 8 },
+  nd: { name: "Nha đam", price: 5000, art: "aloe", links: 8 },
+  hn: { name: "Hạt nổ củ năng", price: 10000, links: 8 },
+  db: { name: "Dăm bông", price: 7000, links: 2 },
+  pm: { name: "Phô mai", price: 10000, links: 2 },
+  rau: { name: "Rau", price: 3000, links: 1 },
+  sot: { name: "Sốt chấm", price: 3000, links: 1 },
+  ram: { name: "Ram", price: 3000, links: 1, active: false },
+  nem: { name: "Nem +1 cái", price: 3000, links: 1 },
+  com: { name: "Cơm", price: 0, links: 2 },
+  bk: { name: "Bò kho +80gr", price: 40000, links: 1 },
+  dg: { name: "1 đùi góc tư", price: 40000, links: 1 },
+  bm: { name: "Bánh mì", price: 5000, links: 1 },
+};
+const ORDER = Object.keys(T);
+ORDER.forEach((id, i) => Object.assign(T[id], { id, sort: i + 1, active: T[id].active !== false }));
+
+const P = {
+  ts: { name: "Trà sữa", vars: [{ t: "cold", ml: 500, price: 25000 }, { t: "hot", ml: 360, price: 25000 }], tops: ["tcd", "tct", "nd", "hn"], sweet: true },
+  ns: { name: "Nước suối", vars: [{ t: "cold", ml: 500, price: 10000 }], tops: [] },
+  cbk: { name: "Cơm bò kho", vars: [{ t: "none", price: 55000 }], tops: ["com", "bk"] },
+  nn: { name: "Nem nướng Nha Trang", vars: [{ t: "none", price: 45000 }], tops: ["rau", "sot", "ram", "nem"] },
+};
+const TEMP = { cold: { icon: "❄️", text: "Lạnh" }, hot: { icon: "🔥", text: "Nóng" } };
+const SWEET = { less: "Ít ngọt", medium: "Vừa", sweet: "Ngọt" };
+const ICE = { none: "Không đá", less: "Ít đá", normal: "Đá bình thường" };
+const MAX_TOPPING_QTY = 10;
+
+// ---------- Tính tiền và nhãn (cùng quy tắc với plan) ----------
+const variant = (p, t) => P[p].vars.find((v) => v.t === t);
+const avail = (p) => P[p].tops.filter((id) => T[id].active && !T[id].archived);
+const lineUnit = (l) => variant(l.p, l.t).price + l.tops.reduce((s, x) => s + T[x.id].price * x.qty, 0);
+const cartTotal = (c) => c.reduce((s, l) => s + lineUnit(l) * l.qty, 0);
+const cartCount = (c) => c.reduce((s, l) => s + l.qty, 0);
+const lineKey = (l) => [l.p, l.t, l.tops.map((x) => x.id + ":" + x.qty).sort().join(","), l.sweet, l.ice].join("|");
+const merge = (c) => {
+  const out = [];
+  for (const l of c) {
+    const m = out.find((o) => lineKey(o) === lineKey(l));
+    if (m) m.qty += l.qty; else out.push({ ...l });
+  }
+  return out;
+};
+const toppingsText = (tops, qty) => {
+  const s = tops.map((x) => T[x.id].name + (x.qty > 1 ? " ×" + x.qty : "")).join(" + ");
+  return s ? (qty >= 2 ? "mỗi món: " : "") + s : "";
+};
+const badge = (v) => [TEMP[v.t] && TEMP[v.t].text, v.ml && v.ml + "ml"].filter(Boolean).join(" · ");
+const who = (p, t) => P[p].name + (TEMP[t] ? " " + TEMP[t].text.toLowerCase() : "");
+const thumb = (t) =>
+  t.img ? `<img class="timg" src="${t.img}" alt="">`
+  : t.art ? `<span class="timg">${ART[t.art]}</span>`
+  : `<span class="timg tile" aria-hidden="true">${esc(t.name.trim()[0] || "?")}</span>`;
+
+// ---------- Màn hình của khách ----------
+function vrowHTML(st, p, v) {
+  const q = st.cart.filter((l) => l.p === p && l.t === v.t).reduce((s, l) => s + l.qty, 0);
+  const price = `<span class="vprice num">${fmt(v.price)}</span>`;
+  const label = TEMP[v.t]
+    ? `<span class="vlabel"><span><span aria-hidden="true">${TEMP[v.t].icon} </span>${TEMP[v.t].text}</span>${v.ml ? `<small>${v.ml}ml</small>` : ""}</span>${price}`
+    : `<span class="vlabel">${price}</span>`;
+  const d = `data-p="${p}" data-t="${v.t}"`;
+  return `<div class="vrow ${v.t}">${label}<span class="vstep">${
+    q ? `<button type="button" class="rbtn minus" data-act="dec" ${d} data-k="dec-${p}-${v.t}" aria-label="Bớt 1 ${who(p, v.t)}">${ic("minus")}</button><span class="vqty num" aria-live="polite">${q}</span>` : ""
+  }<button type="button" class="rbtn plus" data-act="inc" ${d} data-k="inc-${p}-${v.t}" aria-label="Thêm 1 ${who(p, v.t)}">${ic("plus")}</button></span></div>`;
+}
+function menuHTML(st, ids) {
+  const cards = ids.map((p) =>
+    `<li class="pcard"><span class="pimg" aria-hidden="true">${P[p].name[0]}</span><div class="pbody"><p class="pname">${P[p].name}</p>${P[p].vars.map((v) => vrowHTML(st, p, v)).join("")}</div></li>`).join("");
+  return `<div class="screen"${st.sheet || st.cartOpen ? " inert" : ""}>
+    <div class="mhead"><p class="mtitle">Bàn 4</p><p class="minfo">Chế biến khi bạn gọi - Phục vụ ngay khi món vừa xong</p></div>
+    <ul>${cards}</ul></div>`;
+}
+function barHTML(st) {
+  return `<div class="cbar"${st.sheet || st.cartOpen ? " inert" : ""}><button type="button" class="btn cta" data-act="open" data-k="bar"><span>${ic("bag")} Xem giỏ · ${cartCount(st.cart)} món</span><span class="num">${fmt(cartTotal(st.cart))}</span></button></div>`;
+}
+function sheetHTML(st) {
+  const { p, t, sel } = st.sheet;
+  const v = variant(p, t), ids = avail(p);
+  const unit = v.price + ids.reduce((s, id) => s + (sel[id] || 0) * T[id].price, 0);
+  const title = P[p].name + (badge(v) ? " · " + badge(v).replace(" · ", " ") : "");
+  const rows = ids.map((id) => {
+    const x = T[id], q = sel[id] || 0, max = q >= MAX_TOPPING_QTY, name = esc(x.name);
+    return `<li class="trow${q ? " on" : ""}">${thumb(x)}
+      <span class="tmain"><span class="tname">${name}</span><span class="tprice">${x.price ? "+" + fmt(x.price) : "0đ"}${max ? " · tối đa " + MAX_TOPPING_QTY : ""}</span></span>
+      <span class="tstep">${q
+        ? `<button type="button" class="rbtn minus" data-act="tdec" data-id="${id}" data-k="tm-${id}" aria-label="Bớt 1 ${name}">${ic("minus")}</button>`
+        : `<span class="gap-hit"></span>`}<span class="tqty num${q ? "" : " hide"}" aria-live="polite">${q}</span><button type="button" class="rbtn plus" data-act="tinc" data-id="${id}" data-k="tp-${id}" aria-label="Thêm 1 ${name}"${max ? " disabled" : ""}>${ic("plus")}</button></span></li>`;
+  }).join("");
+  return `<section class="sheet" role="dialog" aria-modal="true" aria-labelledby="${st.uid}-st">
+    <div class="sheet-head"><div><h4 id="${st.uid}-st">${title}</h4><p class="desc">Topping cho 1 món, mỗi loại tối đa ${MAX_TOPPING_QTY}.</p></div>
+      <button type="button" class="xbtn" data-act="close" data-k="sheet-x" aria-label="Đóng">${ic("x")}</button></div>
+    ${ids.length ? `<ul class="tlist">${rows}</ul>` : `<p class="none-left">Quán vừa hết topping của món này. Bạn vẫn thêm món vào giỏ được.</p>`}
+    <div class="sheet-foot"><button type="button" class="btn cta" data-act="add" data-k="add">Thêm vào giỏ · ${fmt(unit)}</button></div>
+  </section>`;
+}
+function choiceHTML(label, group, options, value, i) {
+  return `<fieldset class="choice"><legend>${label}</legend><div>${Object.keys(options).map((k) =>
+    `<button type="button" aria-pressed="${value === k}" data-act="opt" data-i="${i}" data-g="${group}" data-val="${k}" data-k="o-${i}-${group}-${k}">${value === k ? ic("check") : ""}${options[k]}</button>`).join("")}</div></fieldset>`;
+}
+function cartHTML(st) {
+  const c = st.cart, off = st.offer ? st.offer.discount : 0, sub = cartTotal(c);
+  const verb = c.some((l) => l.t === "none") ? "Đặt món" : "Đặt nước";
+  const lines = c.map((l, i) => {
+    const v = variant(l.p, l.t), amount = lineUnit(l) * l.qty, dc = (st.offer && st.offer.lines[i]) || 0, tt = toppingsText(l.tops, l.qty);
+    return `<li class="cline">
+      <div class="chead"><div class="ctop"><div class="cid"><p class="cname">${P[l.p].name}</p>
+        ${TEMP[l.t] ? `<p class="cbadge ${l.t}"><span aria-hidden="true">${TEMP[l.t].icon} </span>${badge(v)}</p>` : ""}</div>
+        ${dc ? `<span class="amt num"><s>${fmt(amount)}</s> <b>${fmt(amount - dc)}</b><span class="disc">−${fmt(dc)}</span></span>` : `<span class="amt num">${fmt(amount)}</span>`}</div>
+        ${tt ? `<p class="ctops">${esc(tt)}</p>` : ""}</div>
+      <div class="cctl"><span class="qstep">
+        <button type="button" class="sbtn" data-act="ldec" data-i="${i}" data-k="ld-${i}" aria-label="Giảm số món ${who(l.p, l.t)}"${l.qty <= 1 ? " disabled" : ""}>${ic("minus")}</button>
+        <span class="qval num" aria-live="polite">${l.qty}</span>
+        <button type="button" class="sbtn" data-act="linc" data-i="${i}" data-k="li-${i}" aria-label="Tăng số món ${who(l.p, l.t)}">${ic("plus")}</button></span>
+        <button type="button" class="btn ghost" data-act="lrm" data-i="${i}" data-k="rm-${i}">${ic("trash")} Bỏ</button></div>
+      ${l.sweet ? choiceHTML("Độ ngọt", "sweet", SWEET, l.sweet, i) : ""}${l.ice ? choiceHTML("Đá", "ice", ICE, l.ice, i) : ""}
+      ${st.still && l.qty > 1 && (l.sweet || l.ice) ? `<span class="split">Tách 1 món để chọn khác</span>` : ""}</li>`;
+  }).join("");
+  return `<section class="sheet" role="dialog" aria-modal="true" aria-labelledby="${st.uid}-ct">
+    <div class="sheet-head"><div><h4 id="${st.uid}-ct">Giỏ của bạn</h4><p class="desc">${c.some((l) => l.sweet || l.ice) ? 'Chỉnh độ ngọt, đá cho từng dòng. Mặc định là "Vừa".' : "Kiểm tra món rồi bấm " + verb}</p></div>
+      <button type="button" class="xbtn" data-act="close" data-k="cart-x" aria-label="Đóng">${ic("x")}</button></div>
+    <div class="sheet-body">
+      ${st.offer ? `<p class="applied">${ic("check")}Đã áp dụng "${st.offer.name}" · tiết kiệm −${fmt(off)}</p>` : ""}
+      <ul class="clines">${lines}</ul></div>
+    <div class="sheet-foot">
+      ${st.offer ? `<div class="frow"><span>Tạm tính</span><span class="num">${fmt(sub)}</span></div><div class="frow"><span>Ưu đãi ${st.offer.name}</span><span class="num disc">−${fmt(off)}</span></div>` : ""}
+      <div class="frow total"><span>Tổng</span><span class="num">${fmt(sub - off)}</span></div>
+      <button type="button" class="btn cta" data-act="order" data-k="order">${verb}</button></div>
+  </section>`;
+}
+function viewHTML(st, ids) {
+  const scrim = `<div class="scrim" data-act="close"></div>`;
+  return menuHTML(st, ids) + (st.cart.length ? barHTML(st) : "")
+    + (st.sheet ? scrim + sheetHTML(st) : "") + (st.cartOpen ? scrim + cartHTML(st) : "")
+    + (st.toast ? `<div class="toast show">${esc(st.toast)}</div>` : "");
+}
+
+// ---------- Ảnh tĩnh của khách ----------
+const line = (p, t, tops, qty, sweet = null, ice = null) => ({ p, t, tops, qty, sweet, ice });
+const teaLine = (tops) => line("ts", "cold", tops, 2, "medium", "normal");
+const riceLine = line("cbk", "none", [{ id: "com", qty: 1 }, { id: "bk", qty: 1 }], 1);
+const accept = [{ id: "tcd", qty: 2 }, { id: "nd", qty: 1 }];
+const still = (id, st, ids = ["ts", "ns", "cbk"]) => {
+  document.querySelector(`#${id} .view`).innerHTML = viewHTML({ cart: [], uid: id, still: true, ...st }, ids);
+};
+still("k2", { sheet: { p: "ts", t: "cold", sel: { tcd: 2, nd: 1 } } });
+still("k3", { sheet: { p: "nn", t: "none", sel: { rau: 1, nem: 10 } } }, ["nn", "cbk"]);
+still("k4", { cart: [teaLine(accept), riceLine], cartOpen: true });
+still("k5", { cart: [teaLine(accept)], cartOpen: true, offer: { name: "Trà sữa 0đ", discount: 50000, lines: { 0: 50000 } } });
+still("k6", { cart: [teaLine([{ id: "tcd", qty: 2 }]), riceLine], cartOpen: true, toast: "Quán vừa hết Nha đam, đã bỏ khỏi giỏ" });
+
+// ---------- Bản bấm thử của khách ----------
+const live = { uid: "live", cart: [], sheet: null, cartOpen: false, enter: false, focus: null };
+const liveRoot = document.getElementById("live");
+const liveView = liveRoot.querySelector(".view");
+const toastEl = liveRoot.querySelector(".toast");
+const simBtn = document.getElementById("sim-nd");
+let toastTimer;
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove("show"), 3500);
+}
+function renderLive() {
+  liveView.innerHTML = viewHTML(live, ["ts", "ns", "cbk", "nn"]);
+  if (live.enter) liveView.querySelector(".sheet")?.classList.add("enter");
+  if (live.focus) liveView.querySelector(`[data-k="${live.focus}"]`)?.focus({ preventScroll: true });
+  live.enter = false;
+  live.focus = null;
+  simBtn.textContent = T.nd.archived ? "Nha đam đã lưu trữ" : T.nd.active ? "Quán tắt Nha đam" : "Quán bật lại Nha đam";
+  simBtn.disabled = !!T.nd.archived;
+}
+function addLine(p, t, tops) {
+  const sweet = P[p].sweet ? "medium" : null, ice = P[p].sweet && t === "cold" ? "normal" : null;
+  live.cart = merge([...live.cart, line(p, t, tops, 1, sweet, ice)]);
+  toast(`Đã thêm 1 ${who(p, t)}`);
+}
+const ACT = {
+  inc(d) {
+    if (avail(d.p).length) Object.assign(live, { sheet: { p: d.p, t: d.t, sel: {} }, enter: true, focus: "sheet-x" });
+    else addLine(d.p, d.t, []);
+  },
+  dec(d) {
+    const i = live.cart.findLastIndex((l) => l.p === d.p && l.t === d.t);
+    if (i < 0) return;
+    if (--live.cart[i].qty <= 0) live.cart.splice(i, 1);
+    if (!live.cart.some((l) => l.p === d.p && l.t === d.t)) live.focus = `inc-${d.p}-${d.t}`;
+  },
+  tinc(d) { live.sheet.sel[d.id] = Math.min(MAX_TOPPING_QTY, (live.sheet.sel[d.id] || 0) + 1); },
+  tdec(d) {
+    live.sheet.sel[d.id] = Math.max(0, (live.sheet.sel[d.id] || 0) - 1);
+    if (!live.sheet.sel[d.id]) live.focus = "tp-" + d.id;
+  },
+  add() {
+    const { p, t, sel } = live.sheet;
+    addLine(p, t, avail(p).filter((id) => sel[id] > 0).map((id) => ({ id, qty: sel[id] })));
+    Object.assign(live, { sheet: null, focus: `inc-${p}-${t}` });
+  },
+  close() {
+    if (live.sheet) Object.assign(live, { focus: `inc-${live.sheet.p}-${live.sheet.t}`, sheet: null });
+    else if (live.cartOpen) Object.assign(live, { cartOpen: false, focus: "bar" });
+  },
+  open() { Object.assign(live, { cartOpen: true, enter: true, focus: "cart-x" }); },
+  linc(d) { live.cart[d.i].qty++; },
+  ldec(d) { if (live.cart[d.i].qty > 1) live.cart[d.i].qty--; },
+  lrm(d) {
+    live.cart.splice(d.i, 1);
+    live.focus = "cart-x";
+    if (!live.cart.length) live.cartOpen = false;
+  },
+  opt(d) { live.cart[d.i][d.g] = d.val; live.cart = merge(live.cart); },
+  order() { toast("Bước đặt đơn không đổi, mockup dừng ở đây."); },
+};
+liveView.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]");
+  if (!b || b.disabled) return;
+  const d = { ...b.dataset };
+  if (d.i != null) d.i = Number(d.i);
+  live.focus = d.k || null;
+  ACT[d.act](d);
+  renderLive();
+});
+liveRoot.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && (live.sheet || live.cartOpen)) { ACT.close(); renderLive(); }
+});
+// Menu đổi (topping tắt, lưu trữ, sửa giá): bỏ topping không còn bán khỏi giỏ và bảng đang mở, báo khách một dòng.
+function syncCustomer() {
+  const gone = new Set();
+  for (const l of live.cart) {
+    const ok = avail(l.p);
+    l.tops = l.tops.filter((x) => ok.includes(x.id) || (gone.add(T[x.id].name), false));
+  }
+  live.cart = merge(live.cart);
+  if (live.sheet) {
+    const ok = avail(live.sheet.p);
+    for (const id of Object.keys(live.sheet.sel)) {
+      if (ok.includes(id)) continue;
+      if (live.sheet.sel[id] > 0) gone.add(T[id].name);
+      delete live.sheet.sel[id];
+    }
+  }
+  if (gone.size) toast(`Quán vừa hết ${[...gone].join(", ")}, đã bỏ khỏi giỏ`);
+  renderLive();
+}
+simBtn.addEventListener("click", () => setActive("nd", !T.nd.active));
+document.getElementById("sim-reset").addEventListener("click", () => {
+  Object.assign(live, { cart: [], sheet: null, cartOpen: false });
+  toastEl.classList.remove("show");
+  renderLive();
+});
+
+// ---------- Trang Topping của người bán ----------
+const sorted = () => ORDER.filter((id) => !T[id].archived).sort((a, b) => T[a].sort - T[b].sort);
+function rowHTML(t) {
+  const name = esc(t.name);
+  return `<li class="trw${t.active ? "" : " off"}">${thumb(t)}<span class="r-name">${name}</span>
+    <span class="r-meta"><span class="r-price num">${fmt(t.price)}</span><span class="r-links">${t.links ? `Gắn với ${t.links} món` : "Chưa gắn món nào"}</span></span>
+    ${t.active ? "" : `<span class="r-state">Đang tắt</span>`}<span class="r-on"><button type="button" class="switch" role="switch" aria-checked="${t.active}" aria-label="Đang bán ${name}" data-act="toggle" data-id="${t.id}" data-k="sw-${t.id}"><span></span></button></span>
+    <span class="r-act"><button type="button" class="btn ghost" data-act="edit" data-id="${t.id}" data-k="ed-${t.id}">${ic("pencil")} Sửa<span class="sr"> ${name}</span></button><button type="button" class="btn ghost danger" data-act="archive" data-id="${t.id}" data-k="ar-${t.id}">${ic("archive")} Lưu trữ<span class="sr"> ${name}</span></button></span></li>`;
+}
+const listHTML = (ids) => ids.length
+  ? `<div class="tbl"><div class="thead" aria-hidden="true"><span>Topping</span><span class="r-price">Giá</span><span>Món</span><span>Đang bán</span></div><ul>${ids.map((id) => rowHTML(T[id])).join("")}</ul></div>`
+  : `<div class="panel solo"><div class="panel-body"><div><p class="cname">Chưa có topping nào</p><p class="desc">Tạo topping trước, rồi gắn vào từng món ở Bảng giá.</p></div><button type="button" class="btn" data-act="new">${ic("plus")} Thêm topping</button></div></div>`;
+const sList = document.getElementById("s-list"), sStatus = document.getElementById("s-status");
+const modal = document.getElementById("modal");
+let sFocus = null, draft = null;
+function renderSeller() {
+  sList.innerHTML = listHTML(sorted());
+  if (sFocus) (document.querySelector(`#s1 [data-k="${sFocus}"]`) || document.getElementById("s-add")).focus({ preventScroll: true });
+  sFocus = null;
+}
+function setActive(id, on) {
+  T[id].active = on;
+  renderSeller();
+  syncCustomer();
+}
+
+function formHTML(title, v, errs = {}, uid = "f") {
+  const has = v.img || v.art;
+  const field = (key, label, attrs, hint) =>
+    `<div class="field"><label for="${uid}-${key}">${label}</label><input class="input" id="${uid}-${key}" name="${key}" value="${esc(v[key])}" ${attrs} ${errs[key] ? `aria-invalid="true" aria-describedby="${uid}-${key}-e"` : ""}>${
+      errs[key] ? `<p class="err" id="${uid}-${key}-e">${errs[key]}</p>` : hint ? `<p class="hint">${hint}</p>` : ""}</div>`;
+  return `<form class="dlg" novalidate>
+    <div class="dhead"><h4 id="${uid}-h">${title}</h4><p class="desc">Khách thấy tên, giá và ảnh này trong bảng chọn topping.</p></div>
+    ${field("name", "Tên topping", 'maxlength="60" autocomplete="off"')}
+    <div class="row2">${field("price", "Giá (đ)", 'inputmode="numeric" autocomplete="off"', "Nhập 0 nếu không tính thêm tiền")}${field("sort", "Thứ tự", 'inputmode="numeric" autocomplete="off"', "Số nhỏ hiện trước")}</div>
+    <div class="field"><span class="lbl">Ảnh (không bắt buộc)</span><div class="imgf">
+      <span class="imgbox">${v.img ? `<img src="${v.img}" alt="Ảnh topping hiện tại">` : v.art ? ART[v.art] : ic("image")}</span>
+      <span class="imgbtns"><button type="button" class="btn outline" data-act="pick">${has ? "Đổi ảnh" : "Chọn ảnh"}</button>${has ? `<button type="button" class="btn ghost danger" data-act="unimg">Xoá ảnh</button>` : ""}</span>
+      <input type="file" accept="image/*" hidden></div></div>
+    <div class="dfoot"><button type="button" class="btn outline" data-act="cancel">Huỷ</button><button type="submit" class="btn">Lưu</button></div>
+  </form>`;
+}
+const archiveHTML = (t) => `<div class="dlg">
+  <div class="dhead"><h4 id="f-h">Lưu trữ ${esc(t.name)}?</h4><p class="desc">Topping sẽ mất khỏi ${t.links} món và không khôi phục được. Đơn cũ không đổi.</p></div>
+  <div class="dfoot"><button type="button" class="btn outline" data-act="cancel" autofocus>Giữ lại</button><button type="button" class="btn destructive" data-act="do-archive">Lưu trữ</button></div></div>`;
+
+// Ảnh tĩnh của hộp thoại và form món.
+document.getElementById("s3-stage").innerHTML = formHTML("Sửa topping", { name: "Trân châu đen", price: "7000", sort: "1", art: "dark" }, {}, "s3");
+document.getElementById("s4-stage").innerHTML = formHTML("Thêm topping", { name: "", price: "7k", sort: "14" }, { name: "Nhập tên topping", price: "Giá là số từ 0 trở lên, ví dụ 7000" }, "s4");
+document.getElementById("s5-stage").innerHTML = archiveHTML(T.nd).replace('id="f-h"', "").replace(" autofocus", "");
+document.getElementById("s2-list").innerHTML = listHTML(["tcd", "nd", "hn", "ram", "com"]);
+document.getElementById("s7-checks").innerHTML = sorted().map((id) =>
+  `<li><label class="check"><input type="checkbox"${P.ts.tops.includes(id) ? " checked" : ""}><span>${esc(T[id].name)} · ${fmt(T[id].price)}${T[id].active ? "" : ` <span class="off-note">(đang tắt)</span>`}</span></label></li>`).join("");
+
+// Hộp thoại thật của trang bấm thử.
+function readForm() {
+  const f = modal.querySelector("form");
+  if (f) for (const k of ["name", "price", "sort"]) draft[k] = f.elements[k].value;
+}
+function showForm(errs = {}) {
+  modal.innerHTML = formHTML(draft.id ? "Sửa topping" : "Thêm topping", draft, errs);
+  modal.setAttribute("aria-labelledby", "f-h");
+  modal.querySelector('input[type="file"]').addEventListener("change", (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    readForm();
+    Object.assign(draft, { img: URL.createObjectURL(file), art: null });
+    showForm();
+  });
+  if (!modal.open) modal.showModal();
+  (modal.querySelector('[aria-invalid="true"]') || modal.querySelector("input")).focus();
+}
+function openEdit(id) {
+  const t = id ? T[id] : null;
+  draft = t
+    ? { id, name: t.name, price: String(t.price), sort: String(t.sort), img: t.img || null, art: t.art || null }
+    : { id: null, name: "", price: "", sort: String(sorted().length + 1), img: null, art: null };
+  showForm();
+}
+function closeModal(focusKey, status) {
+  modal.close();
+  modal.innerHTML = "";
+  sFocus = focusKey;
+  if (status) sStatus.textContent = status;
+  renderSeller();
+  syncCustomer();
+}
+modal.addEventListener("submit", (e) => {
+  e.preventDefault();
+  readForm();
+  const name = draft.name.trim(), errs = {};
+  if (!name) errs.name = "Nhập tên topping";
+  if (!/^\d+$/.test(draft.price.trim())) errs.price = "Giá là số từ 0 trở lên, ví dụ 7000";
+  if (!/^\d+$/.test(draft.sort.trim())) errs.sort = "Thứ tự là số từ 0 trở lên";
+  if (Object.keys(errs).length) return showForm(errs);
+  const id = draft.id || "n" + Date.now();
+  if (!draft.id) { T[id] = { id, active: true, links: 0 }; ORDER.push(id); }
+  Object.assign(T[id], { name, price: Number(draft.price), sort: Number(draft.sort), img: draft.img, art: draft.art });
+  closeModal(draft.id ? "ed-" + id : "add", `Đã lưu ${name}.`);
+});
+modal.addEventListener("click", (e) => {
+  const act = e.target.closest("[data-act]")?.dataset.act;
+  if (act === "cancel") closeModal(draft.id ? (draft.archive ? "ar-" : "ed-") + draft.id : "add");
+  else if (act === "pick") modal.querySelector('input[type="file"]').click();
+  else if (act === "unimg") { readForm(); Object.assign(draft, { img: null, art: null }); showForm(); }
+  else if (act === "do-archive") {
+    T[draft.id].archived = true;
+    closeModal("add", `Đã lưu trữ ${T[draft.id].name}.`);
+  }
+});
+modal.addEventListener("cancel", (e) => { e.preventDefault(); closeModal(draft.id ? (draft.archive ? "ar-" : "ed-") + draft.id : "add"); });
+sList.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]");
+  if (!b) return;
+  const { act, id } = b.dataset;
+  if (act === "toggle") { sFocus = "sw-" + id; sStatus.textContent = ""; setActive(id, !T[id].active); }
+  else if (act === "edit") openEdit(id);
+  else if (act === "new") openEdit(null);
+  else if (act === "archive") {
+    draft = { id, archive: true };
+    modal.innerHTML = archiveHTML(T[id]);
+    modal.setAttribute("aria-labelledby", "f-h");
+    modal.showModal();
+  }
+});
+document.getElementById("s-add").addEventListener("click", () => openEdit(null));
+
+renderSeller();
+renderLive();
+</script>
+</body>
+</html>
