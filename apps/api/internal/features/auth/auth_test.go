@@ -118,3 +118,26 @@ func TestLoginRateLimitedAfterFiveAttempts(t *testing.T) {
 	w := do(r, http.MethodPost, "/api/seller/login", `{"password":"password"}`)
 	assert.Equal(t, http.StatusTooManyRequests, w.Code, "lần 6 trong một phút bị chặn kể cả đúng mật khẩu")
 }
+
+func TestSessionIDStablePerLoginAndHidesCookie(t *testing.T) {
+	now := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
+	raw, sess := Sign(now, time.Hour, secret)
+	svc := NewService(passwordMD5, string(secret), clock.NewFake(now, time.UTC))
+
+	id, err := svc.VerifyCookie(raw)
+	require.NoError(t, err)
+	assert.Equal(t, sess.ID(), id)
+	assert.Len(t, id, 12)
+	assert.NotContains(t, raw, id, "mã phiên không phải một phần của cookie")
+	assert.NotContains(t, id, sess.Nonce)
+
+	again, err := svc.VerifyCookie(raw)
+	require.NoError(t, err)
+	assert.Equal(t, id, again, "cùng cookie cho cùng mã")
+
+	_, other := Sign(now, time.Hour, secret)
+	assert.NotEqual(t, id, other.ID(), "mỗi lần đăng nhập một mã")
+
+	_, err = svc.VerifyCookie(raw + "x")
+	assert.Error(t, err)
+}

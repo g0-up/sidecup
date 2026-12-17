@@ -34,8 +34,11 @@ func (s *Service) Verify(raw string) (Session, error) {
 	return Verify(raw, s.clock.Now(), s.secret)
 }
 
-// VerifyCookie khớp chữ ký của middleware.SellerAuth.
-func (s *Service) VerifyCookie(raw string) error {
-	_, err := s.Verify(raw)
-	return err
+// VerifyCookie khớp chữ ký của middleware.SellerAuth: trả mã ngắn của phiên để ghi log.
+func (s *Service) VerifyCookie(raw string) (string, error) {
+	sess, err := s.Verify(raw)
+	if err != nil {
+		return "", err
+	}
+	return sess.ID(), nil
 }

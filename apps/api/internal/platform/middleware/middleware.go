@@ -103,16 +103,27 @@ func ClientID() gin.HandlerFunc {
 	}
 }
 
-// SellerAuth chặn request không có cookie phiên hợp lệ. verify nhận giá trị cookie thô.
-func SellerAuth(cookieName string, verify func(raw string) error) gin.HandlerFunc {
+// SellerAuth chặn request không có cookie phiên hợp lệ. verify nhận giá trị cookie thô và trả mã ngắn của phiên
+// (không lộ cookie), đặt vào context dưới httpx.SessionIDKey để log biết thao tác đến từ phiên nào.
+func SellerAuth(cookieName string, verify func(raw string) (sessionID string, err error)) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		raw, err := c.Cookie(cookieName)
-		if err != nil || verify(raw) != nil {
-			httpx.Fail(c, apperr.New(http.StatusUnauthorized, "UNAUTHENTICATED", "Phiên đăng nhập đã hết, vui lòng đăng nhập lại"))
+		if err != nil {
+			httpx.Fail(c, unauthenticated())
 			return
 		}
+		sid, err := verify(raw)
+		if err != nil {
+			httpx.Fail(c, unauthenticated())
+			return
+		}
+		c.Set(httpx.SessionIDKey, sid)
 		c.Next()
 	}
+}
+
+func unauthenticated() error {
+	return apperr.New(http.StatusUnauthorized, "UNAUTHENTICATED", "Phiên đăng nhập đã hết, vui lòng đăng nhập lại")
 }
 
 // NotifierAuth so bearer token bằng constant-time để không lộ token qua thời gian phản hồi.

@@ -9,6 +9,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
+
+	"sidecup/api/internal/platform/httpx"
 )
 
 func init() { gin.SetMode(gin.TestMode) }
@@ -90,13 +92,13 @@ func TestNotifierAuth(t *testing.T) {
 
 func TestSellerAuth(t *testing.T) {
 	r := gin.New()
-	r.Use(SellerAuth("sc_session", func(raw string) error {
+	r.Use(SellerAuth("sc_session", func(raw string) (string, error) {
 		if raw == "good" {
-			return nil
+			return "a1b2c3", nil
 		}
-		return errors.New("bad")
+		return "", errors.New("bad")
 	}))
-	r.GET("/", func(c *gin.Context) { c.Status(http.StatusOK) })
+	r.GET("/", func(c *gin.Context) { c.String(http.StatusOK, c.GetString(httpx.SessionIDKey)) })
 
 	assert.Equal(t, http.StatusUnauthorized, serve(r, httptest.NewRequest(http.MethodGet, "/", nil)).Code)
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -107,7 +109,9 @@ func TestSellerAuth(t *testing.T) {
 
 	req = httptest.NewRequest(http.MethodGet, "/", nil)
 	req.AddCookie(&http.Cookie{Name: "sc_session", Value: "good"})
-	assert.Equal(t, http.StatusOK, serve(r, req).Code)
+	w = serve(r, req)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "a1b2c3", w.Body.String(), "mã phiên nằm trong context cho handler ghi log")
 }
 
 func TestRecoverReturnsEnvelope(t *testing.T) {

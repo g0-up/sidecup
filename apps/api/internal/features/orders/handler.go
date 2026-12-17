@@ -1,6 +1,7 @@
 package orders
 
 import (
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -228,9 +229,27 @@ func (h *Handler) transition(c *gin.Context) {
 		opts.EtaMinutes = *req.EtaMinutes
 	}
 	v, err := h.svc.Transition(c.Request.Context(), id, ActorSeller, req.ExpectedFrom, req.To, opts)
+	logTransition(c, id, v.Code, req, err)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
 	httpx.OK(c, sellerResp{SellerView: v, ServerTime: h.clock.Now()})
+}
+
+// logTransition ghi mỗi lệnh chuyển trạng thái của người bán, thành công hay không, kèm phiên đăng nhập, IP và
+// trình duyệt, để biết máy nào đã bấm khi đơn "tự" đổi trạng thái.
+func logTransition(c *gin.Context, id uuid.UUID, code string, req TransitionReq, err error) {
+	attrs := []any{
+		"order_id", id.String(),
+		"code", code,
+		"from", req.ExpectedFrom,
+		"to", req.To,
+		"request_id", c.GetString(httpx.RequestIDKey),
+	}
+	attrs = append(attrs, httpx.RequestOrigin(c)...)
+	if err != nil {
+		attrs = append(attrs, "error", err.Error())
+	}
+	slog.InfoContext(c.Request.Context(), "seller transition", attrs...)
 }
