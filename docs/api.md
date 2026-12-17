@@ -246,7 +246,7 @@ Tin `customer_status` do worker chạy **trong process API** gửi qua tài kho�
 | POST | `/internal/notifications/{id}/ack` | `{ok: true}` → `sent`. `{ok: false, error}` → `attempts+1`, thử lại sau 30s·2^(attempts−1); lần thứ 3 lỗi → `failed`. Tin báo người bán `failed` bật cảnh báo đỏ trên màn người bán (P0-5); tin gửi khách `failed` chỉ ghi log (P0-11). Ack tin đã xử lý là no-op |
 | POST | `/internal/notifier/heartbeat` | `{session_ok, message?}` mỗi 30 giây. Quá 90 giây không có heartbeat → `healthy=false` |
 
-`kind = seller_new_order` (recipient `seller`, khi tạo đơn) hoặc `customer_status` (recipient = SĐT khách, khi tới `accepted`, `delivering`, `paid`, `rejected`, `cancelled` do quá hạn). Payload:
+`kind = seller_new_order` (recipient `seller`, khi tạo đơn) hoặc `customer_status` (recipient = SĐT khách, khi tới `accepted`, `delivering`, `rejected`, `cancelled` do quá hạn; `paid` không gửi). Payload:
 
 ```json
 { "order_id": "…", "code": "AB12CD", "partner_name": "Quán test", "table_label": "Bàn 1", "status": "accepted",
@@ -257,7 +257,7 @@ Tin `customer_status` do worker chạy **trong process API** gửi qua tài kho�
 
 `items_summary`: mỗi dòng `qty tên (loại món, dung tích, độ ngọt, đá)`, bỏ phần không có hoặc là mặc định (ngọt vừa, đá bình thường). Món lạnh cũng ghi `lạnh`; đơn cũ không chụp loại món thì in như trước. Đồ ăn chỉ ghi `qty tên`. Dòng có topping thêm ngoặc vuông ở cuối, topping nối bằng ` + `, số lượng 1 không ghi: `1 Trà sữa (lạnh, 500ml) [Trân châu đen ×2 + Nha đam]`; dòng từ 2 món ghi `[mỗi món: …]` vì số lượng topping tính cho một món.
 
-`item_lines`: từng dòng như trên kèm thành tiền (`"1 Bánh mì: 30.000đ"`). Tin Zalo gửi khách in các dòng này giữa "Trạng thái" và "Tổng"; tin tạo trước khi có trường này không có nó và in như cũ.
+`item_lines`: từng dòng như trên kèm thành tiền (`"1 Bánh mì: 30.000đ"`). Tin Zalo gửi khách in các dòng này giữa "Trạng thái" và "Tổng"; tin tạo trước khi có trường này không có nó và in như cũ. Tin `delivering` chỉ in mã đơn, trạng thái và link xem đơn (không dòng món, ưu đãi, tổng).
 
 ## WebSocket
 

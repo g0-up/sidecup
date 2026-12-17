@@ -85,6 +85,9 @@ func TestCommissionRounding(t *testing.T) {
 
 func TestNotifiesCustomer(t *testing.T) {
 	assert.True(t, notifiesCustomer(StatusAccepted, ""))
+	assert.True(t, notifiesCustomer(StatusDelivering, ""))
+	assert.True(t, notifiesCustomer(StatusRejected, ""))
+	assert.False(t, notifiesCustomer(StatusPaid, ""), "đã giao thì không nhắn khách nữa")
 	assert.True(t, notifiesCustomer(StatusCancelled, ReasonTimeout))
 	assert.False(t, notifiesCustomer(StatusCancelled, ReasonCustomer))
 	assert.False(t, notifiesCustomer(StatusFailed, ReasonCustomerMissing))

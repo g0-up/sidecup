@@ -328,7 +328,7 @@ func TestSellerFlowToPaidStoresCommissionAndIsImmutable(t *testing.T) {
 	var kinds []string
 	h.DB.Table("notification_outbox").Where("order_id = ? AND kind = 'customer_status'", id).Order("id").
 		Pluck("payload->>'status'", &kinds)
-	assert.Equal(t, []string{"accepted", "delivering", "paid"}, kinds)
+	assert.Equal(t, []string{"accepted", "delivering"}, kinds, "đã giao thì không nhắn khách")
 
 	r = s.get("/api/seller/orders?updated_after=" + url.QueryEscape(list.ServerTime.Format(time.RFC3339Nano)))
 	require.Equal(t, http.StatusOK, r.Code, string(r.Body))

@@ -21,19 +21,32 @@ func TestRenderCustomerStatusUsesTheCustomerLabels(t *testing.T) {
 
 func TestRenderCustomerStatusLayout(t *testing.T) {
 	got := RenderCustomerStatus(Payload{
-		Code: "A1B2", PartnerName: "Văn phòng ABC", TableLabel: "3", Status: "delivering",
+		Code: "A1B2", PartnerName: "Văn phòng ABC", TableLabel: "3", Status: "accepted",
 		Total: 1035000, OrderURL: "https://sidecup.vn/o/abc",
 	})
-	assert.Equal(t, "TienDoUong – đơn #A1B2\nVăn phòng ABC · Bàn 3\nTrạng thái: Đang mang ra\nTổng: 1.035.000đ\nXem đơn: https://sidecup.vn/o/abc", got)
+	assert.Equal(t, "TienDoUong – đơn #A1B2\nVăn phòng ABC · Bàn 3\nTrạng thái: Quán đã nhận, đang pha\nTổng: 1.035.000đ\nXem đơn: https://sidecup.vn/o/abc", got)
+}
+
+func TestRenderDeliveringIsShort(t *testing.T) {
+	p := Payload{
+		Code: "A1B2", PartnerName: "Văn phòng ABC", TableLabel: "3", Status: "delivering", Total: 55000,
+		ItemLines:     []string{"1 Bánh mì: 30.000đ", "1 Cà phê sữa (lạnh, 500ml): 25.000đ"},
+		DiscountTotal: 5000, CampaignName: "Giờ vàng",
+		OrderURL: "https://sidecup.vn/o/abc",
+	}
+	assert.Equal(t, "TienDoUong – đơn #A1B2\nTrạng thái: Đang mang ra\nXem đơn: https://sidecup.vn/o/abc", RenderCustomerStatus(p),
+		"tin mang ra không nhắc lại món, ưu đãi và tổng đã có ở tin quán nhận đơn")
+	p.OrderURL = ""
+	assert.Equal(t, "TienDoUong – đơn #A1B2\nTrạng thái: Đang mang ra", RenderCustomerStatus(p))
 }
 
 func TestRenderCustomerStatusListsLinesBeforeTotal(t *testing.T) {
 	got := RenderCustomerStatus(Payload{
-		Code: "A1B2", PartnerName: "Văn phòng ABC", TableLabel: "3", Status: "delivering", Total: 55000,
+		Code: "A1B2", PartnerName: "Văn phòng ABC", TableLabel: "3", Status: "accepted", Total: 55000,
 		ItemLines: []string{"1 Bánh mì: 30.000đ", "1 Cà phê sữa (lạnh, 500ml): 25.000đ"},
 		OrderURL:  "https://sidecup.vn/o/abc",
 	})
-	assert.Equal(t, "TienDoUong – đơn #A1B2\nVăn phòng ABC · Bàn 3\nTrạng thái: Đang mang ra\n"+
+	assert.Equal(t, "TienDoUong – đơn #A1B2\nVăn phòng ABC · Bàn 3\nTrạng thái: Quán đã nhận, đang pha\n"+
 		"1 Bánh mì: 30.000đ\n1 Cà phê sữa (lạnh, 500ml): 25.000đ\nTổng: 55.000đ\nXem đơn: https://sidecup.vn/o/abc", got)
 }
 

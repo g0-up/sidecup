@@ -73,10 +73,11 @@ func Commission(total int64, rate decimal.Decimal) int64 {
 	return decimal.NewFromInt(total).Mul(rate).Round(0).IntPart()
 }
 
-// notifiesCustomer: khách huỷ và không gặp khách thì không gửi tin (PRD P0-11).
+// notifiesCustomer: khách huỷ và không gặp khách thì không gửi tin (PRD P0-11). Đã giao (paid) cũng
+// không gửi: khách vừa cầm nước trên tay, thêm một tin nữa chỉ làm phiền.
 func notifiesCustomer(to Status, reason string) bool {
 	switch to {
-	case StatusAccepted, StatusDelivering, StatusPaid, StatusRejected:
+	case StatusAccepted, StatusDelivering, StatusRejected:
 		return true
 	case StatusCancelled:
 		return reason == ReasonTimeout

@@ -244,7 +244,7 @@ Database **không có trigger** (architecture A14). Bất biến "đơn `paid` k
 
 ## Zalo gửi tin cho khách
 
-Khi người bán đổi trạng thái đơn (Đang pha, Đang mang ra, Đã thu tiền, Món đang tạm hết khi quán từ chối, Huỷ do quá hạn), worker trong process `api` gửi tin Zalo tới khách có nhập SĐT, từ tài khoản Zalo cá nhân mà người bán kết nối trong **Cài đặt → Gửi trạng thái đơn qua Zalo**. Đây là cách không chính thức (PRD P0-5, rủi ro đã chấp nhận).
+Khi người bán đổi trạng thái đơn (Đang pha, Đang mang ra, Món đang tạm hết khi quán từ chối, Huỷ do quá hạn; bấm Đã giao thì không gửi), worker trong process `api` gửi tin Zalo tới khách có nhập SĐT, từ tài khoản Zalo cá nhân mà người bán kết nối trong **Cài đặt → Gửi trạng thái đơn qua Zalo**. Đây là cách không chính thức (PRD P0-5, rủi ro đã chấp nhận).
 
 - **Khoá `ZALO_CREDENTIAL_KEY`**: mã hoá (AES-GCM) cookie/phiên Zalo lưu trong bảng `zalo_account`; credentials không bao giờ nằm trong log hay response. Tạo bằng `openssl rand -base64 48`, đặt trong `infra/.env`, `make prod-up`. Thiếu key thì API vẫn chạy, worker không gửi tin, thẻ Zalo hiện "Chưa cấu hình Zalo trên máy chủ".
 - **Đổi key**: phiên đã lưu không giải mã được nữa → tài khoản chuyển `expired`, banner đỏ bật; người bán vào Cài đặt quét lại mã QR. Làm khi nghi lộ `infra/.env` hoặc bản sao lưu DB.

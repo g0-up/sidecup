@@ -87,7 +87,7 @@ Khách dùng **trang web** mở thẳng từ mã QR, nhập số điện thoại
 | ------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Mã QR trên bàn                  | Khách     | Chứa link cố định `https://<tên miền>/t/<mã>`; mã ngẫu nhiên gắn với một quán và một bàn                                                  |
 | Trang đặt nước (web)            | Khách     | Menu theo quán, giỏ, nhập số điện thoại, đặt đơn, theo dõi trạng thái. Chạy trong Safari, Chrome và trình duyệt nhúng của Zalo            |
-| Tin trạng thái qua Zalo cá nhân | Khách     | Báo khi quán nhận đơn, đang mang ra, đã thanh toán hoặc đơn bị huỷ; gửi từ cùng tài khoản Zalo gửi tin của người bán                      |
+| Tin trạng thái qua Zalo cá nhân | Khách     | Báo khi quán nhận đơn, đang mang ra, quán từ chối hoặc đơn tự huỷ (không báo khi đã giao); gửi từ cùng tài khoản Zalo gửi tin của người bán |
 | Tin báo đơn qua Zalo cá nhân    | Người bán | Báo đơn mới kèm link mở đúng đơn; gửi qua phần kết nối Zalo cá nhân tự xây (không chính thức), chấp nhận rủi ro tài khoản gửi tin bị khoá |
 | Màn người bán (web)             | Người bán | Xử lý đơn có chuông báo (nhận, từ chối, mang ra, thu tiền); bật/tắt món, quản lý menu, tạm ngưng nhận đơn, quản lý quán, bàn, mã QR, báo cáo hoa hồng |
 | Báo cáo cho chủ quán            | Chủ quán  | Bản tóm tắt theo ngày, người bán gửi qua Zalo (bản đầu gửi tay)                                                                           |
@@ -200,7 +200,7 @@ Thêm:
 - \[ \] Giỏ có ô số điện thoại bắt buộc, đúng định dạng số di động Việt Nam (10 chữ số, bắt đầu bằng 0). Bỏ trống hoặc sai thì báo lỗi ngay dưới ô và không cho đặt. Số dùng để quán gọi khách khi mang nước tới và gửi tin trạng thái đơn qua Zalo. (Đổi ngày 2026-12-14: trước đó ô này tuỳ chọn; khách dùng thử phản hồi người giao cần số để gọi khi tới nơi.)
 - \[ \] Dưới ô ghi rõ: "Để quán gọi khi mang nước tới và nhắn Zalo báo trạng thái đơn." Nhập số và bấm "Đặt nước" là đồng ý với mục đích này.
 - \[ \] Trình duyệt nhớ số đã nhập để lần sau điền sẵn; khách sửa được.
-- \[ \] Khi đơn chuyển sang Đang pha, Đang mang ra, Đã thu tiền, Quán từ chối hoặc Đã huỷ do quá hạn, hệ thống gửi tin Zalo tới số này từ tài khoản gửi tin. Tin gồm: mã đơn, quán, bàn, trạng thái mới, tổng tiền.
+- \[ \] Khi đơn chuyển sang Đang pha, Đang mang ra, Quán từ chối hoặc Đã huỷ do quá hạn, hệ thống gửi tin Zalo tới số này từ tài khoản gửi tin. Tin gồm: mã đơn, quán, bàn, trạng thái mới, từng món, tổng tiền. Riêng tin Đang mang ra chỉ có mã đơn, trạng thái và link xem đơn, vì khách đã nhận đủ món ở tin trước. Đã giao (đã thu tiền) thì không gửi tin.
 - \[ \] Người bán kết nối tài khoản gửi tin bằng cách quét mã QR trong trang Cài đặt (đồng ý rủi ro trước khi quét), xem trạng thái kết nối, ngắt kết nối và quét lại khi phiên hết hạn.
 - \[ \] Gửi lỗi (số không dùng Zalo, khách chặn tin người lạ, tài khoản gửi tin bị hạn chế) thì ghi log và bỏ qua; đơn vẫn chạy bình thường, trang trạng thái trên web vẫn là kênh chính.
 - \[ \] Màn người bán hiện số điện thoại của khách trên từng đơn, để gọi khi đến bàn mà không tìm thấy khách.
