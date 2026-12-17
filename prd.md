@@ -121,7 +121,7 @@ Mỗi bàn có một mã QR chứa link cố định trên tên miền riêng c�
 
 ### P0-2. Trang menu theo quán
 
-- \[ \] Quét mã hợp lệ thì mở trang có tên bàn, tên quán, thời gian giao dự kiến và dòng "Trả tiền khi nhận, tiền mặt hoặc chuyển khoản".
+- \[ \] Quét mã hợp lệ thì mở trang có tên bàn, tên quán, thời gian giao dự kiến.
 - \[ \] Chỉ món trong menu gắn với quán xuất hiện, với giá của menu đó (menu không đặt giá riêng thì dùng giá gốc).
 - \[ \] Món đang hết hiện mờ kèm chữ "Hết món", không chọn được.
 - \[ \] Ngoài giờ bán của quán, hoặc khi người bán tạm ngưng nhận đơn: vẫn xem được menu, nút đặt bị khoá kèm lý do.
