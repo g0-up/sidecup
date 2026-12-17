@@ -235,12 +235,13 @@ Database **không có trigger** (architecture A14). Bất biến "đơn `paid` k
 - `subtotal`, `discount_total`, `campaign_id`, `campaign_snapshot` và `total` ràng buộc lẫn nhau bằng CHECK (`total = subtotal − discount_total`, có ưu đãi ⇔ có giảm, đơn có ưu đãi trả ≥ 10.000đ): sửa một cột lẻ sẽ bị DB từ chối.
 - Sai số tiền sau khi đã thu → tạo **điều chỉnh** (trang Báo cáo → Điều chỉnh, hoặc `POST /api/seller/adjustments`) với số âm/dương và lý do. Báo cáo hiện điều chỉnh riêng và trừ/cộng vào "Phải trả".
 - `order_events` là dấu vết kiểm toán: mọi chuyển trạng thái có thời điểm và người bấm (`customer`, `seller`, `system`).
+- Biết máy nào đã bấm: mỗi lệnh chuyển trạng thái của người bán (thành công hay bị từ chối) có một dòng log `"msg":"seller transition"` gồm `code`, `from`, `to`, `session_id` (mã ngắn của lần đăng nhập, giữ nguyên tới khi máy đó đăng nhập lại), `cf_ip` (IP thật do Cloudflare gắn; trống khi không qua Cloudflare), `ip` (IP Gin thấy; ở homelab là IP của cloudflared) và `user_agent`. Tìm theo mã đơn: `docker logs sidecup-<khách>-api-1 2>&1 | grep '"seller transition"' | grep '"code":"<MÃ>"'`. Hai `session_id` khác nhau là hai lần đăng nhập khác nhau, thường là hai máy hoặc hai trình duyệt. Muốn đá mọi máy ra: [xoay `SESSION_SECRET`](#xoay-session_secret-đăng-xuất-mọi-máy).
 - Nếu cần chốt chặn ở DB, thêm một migration mới tạo trigger chặn `UPDATE/DELETE` khi `OLD.status = 'paid'` (ngoại lệ cột `customer_phone`, `updated_at`); không phải sửa code ứng dụng.
 
 ## Dữ liệu cá nhân
 
 - SĐT khách chỉ lưu ở `orders.customer_phone` và `notification_outbox.recipient`; tên và địa chỉ khách (không bắt buộc) chỉ lưu ở `orders.customer_name`, `orders.customer_address`. Mỗi ngày lúc 03:00 (giờ Việt Nam) scheduler xoá SĐT, tên, địa chỉ của đơn quá 90 ngày và SĐT của tin đã xử lý quá 90 ngày.
-- SĐT, tên và địa chỉ không có trong view công khai, tin Zalo, báo cáo, bản export cho chủ quán, log HTTP (logger không ghi body, cookie, header `Authorization`, và GORM không in giá trị tham số).
+- SĐT, tên và địa chỉ không có trong view công khai, tin Zalo, báo cáo, bản export cho chủ quán, log HTTP (logger không ghi body, cookie, header `Authorization`, và GORM không in giá trị tham số). Riêng dòng log `seller transition` có IP và User-Agent của **người bán**, không có của khách.
 
 ## Zalo gửi tin cho khách
 
