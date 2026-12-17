@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -25,6 +26,13 @@ type Session struct {
 }
 
 func (s Session) ExpiresAt() time.Time { return time.Unix(s.Exp, 0) }
+
+// ID là mã ngắn của phiên để ghi log: mỗi lần đăng nhập ra một mã, cùng một máy giữ nguyên mã tới khi đăng nhập lại.
+// Băm nonce nên không dựng lại được cookie (cookie còn cần chữ ký HMAC).
+func (s Session) ID() string {
+	sum := sha256.Sum256([]byte(s.Nonce))
+	return hex.EncodeToString(sum[:6])
+}
 
 var b64 = base64.RawURLEncoding
 
