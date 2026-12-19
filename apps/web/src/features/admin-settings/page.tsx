@@ -41,7 +41,7 @@ export function Component() {
           </Card>
           <Card>
             <CardHeader>
-              <CardTitle>Giao hàng và chuyển khoản</CardTitle>
+              <CardTitle>Chuyển khoản</CardTitle>
               <CardDescription>Thông tin ngân hàng dùng để tạo mã VietQR khi thu tiền.</CardDescription>
             </CardHeader>
             <CardContent>
