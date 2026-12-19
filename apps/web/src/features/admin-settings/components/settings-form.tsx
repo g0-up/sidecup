@@ -12,11 +12,6 @@ import { BankPicker } from "./bank-picker";
 
 const schema = z
   .object({
-    eta_minutes: z
-      .number({ error: "Nhập số phút" })
-      .int("Số phút là số nguyên")
-      .min(1, "Thời gian giao từ 1 tới 60 phút")
-      .max(60, "Thời gian giao từ 1 tới 60 phút"),
     bank_bin: z
       .string()
       .trim()
@@ -38,9 +33,10 @@ const schema = z
   });
 
 type FormValues = z.output<typeof schema>;
-const FIELDS = ["eta_minutes", "bank_bin", "bank_account", "bank_account_name"] as const;
+const FIELDS = ["bank_bin", "bank_account", "bank_account_name"] as const;
 
 // Form không gửi accepting_orders: công tắc nhận đơn lưu riêng ngay khi bấm (API cập nhật từng phần).
+// Cũng không gửi eta_minutes: trang không còn ô này, giá trị đã lưu chỉ điền sẵn số phút trong hộp "Nhận đơn".
 export function SettingsForm({ settings }: { settings: Settings }) {
   const qc = useQueryClient();
   const {
@@ -53,7 +49,6 @@ export function SettingsForm({ settings }: { settings: Settings }) {
   } = useForm({
     resolver: zodResolver(schema),
     defaultValues: {
-      eta_minutes: settings.eta_minutes,
       bank_bin: settings.bank_bin,
       bank_account: settings.bank_account,
       bank_account_name: settings.bank_account_name,
@@ -65,7 +60,6 @@ export function SettingsForm({ settings }: { settings: Settings }) {
     onSuccess: (data) => {
       qc.setQueryData(settingsKey, data);
       reset({
-        eta_minutes: data.eta_minutes,
         bank_bin: data.bank_bin,
         bank_account: data.bank_account,
         bank_account_name: data.bank_account_name,
@@ -77,24 +71,6 @@ export function SettingsForm({ settings }: { settings: Settings }) {
 
   return (
     <form onSubmit={handleSubmit((v) => save.mutate(v))} noValidate className="space-y-4">
-      <FormField
-        id="settings-eta"
-        label="Thời gian giao dự kiến (phút)"
-        error={errors.eta_minutes?.message}
-        hint="Khách thấy “khoảng N phút” sau khi đặt."
-      >
-        <Input
-          id="settings-eta"
-          type="number"
-          inputMode="numeric"
-          min={1}
-          max={60}
-          className="w-full sm:w-32"
-          aria-invalid={!!errors.eta_minutes}
-          {...register("eta_minutes", { valueAsNumber: true })}
-        />
-      </FormField>
-
       <Controller
         control={control}
         name="bank_bin"
