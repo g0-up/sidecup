@@ -42,8 +42,6 @@ export type CartAction =
   | { type: "add"; line: CartLine }
   | { type: "setQty"; index: number; qty: number }
   | { type: "remove"; index: number }
-  | { type: "setOptions"; index: number; sweet: Sweet | null; ice: Ice | null }
-  | { type: "split"; index: number }
   | { type: "decrementVariant"; productId: string; temperature: VariantKey }
   | { type: "removeVariants"; items: VariantRef[] }
   | { type: "replace"; state: CartState }
@@ -100,26 +98,7 @@ export function lineFor(product: MenuProduct, variant: MenuVariant, choice: Part
   };
 }
 
-// withOptions: đổi ngọt/đá của dòng `index`; trùng hẳn một dòng khác thì gộp vào dòng đó (tổng giỏ không đổi).
-// Trả kèm vị trí của dòng còn lại sau khi gộp để giỏ đưa focus về đúng chỗ.
-export function withOptions(
-  state: CartState,
-  index: number,
-  sweet: Sweet | null,
-  ice: Ice | null,
-): { state: CartState; index: number } {
-  const line = state[index];
-  if (!line) return { state, index };
-  const changed = { ...line, sweet, ice };
-  const into = state.findIndex((l, j) => j !== index && sameKey(l, changed));
-  if (into === -1) return { state: state.map((l, j) => (j === index ? changed : l)), index };
-  const rest = state.filter((_, j) => j !== index);
-  const at = into > index ? into - 1 : into;
-  return { state: rest.map((l, j) => (j === at ? { ...l, qty: l.qty + line.qty } : l)), index: at };
-}
-
 // Gộp dòng cùng (món, loại, ngọt, đá, bộ topping) giống API; tổng cả giỏ tối đa 50 món, không tính topping.
-// Riêng "Tách 1 món" được để hai dòng giống nhau cho tới khi khách đổi tuỳ chọn của bản tách.
 export function cartReducer(state: CartState, action: CartAction): CartState {
   switch (action.type) {
     case "add": {
@@ -141,18 +120,6 @@ export function cartReducer(state: CartState, action: CartAction): CartState {
     }
     case "remove":
       return state.filter((_, j) => j !== action.index);
-    case "setOptions":
-      return withOptions(state, action.index, action.sweet, action.ice).state;
-    case "split": {
-      const line = state[action.index];
-      if (!line || line.qty < 2) return state;
-      return [
-        ...state.slice(0, action.index),
-        { ...line, qty: line.qty - 1 },
-        { ...line, qty: 1 },
-        ...state.slice(action.index + 1),
-      ];
-    }
     case "decrementVariant": {
       let i = state.length - 1;
       while (i >= 0 && !sameVariant(state[i], action)) i--;
@@ -229,7 +196,7 @@ const sameToppings = (a: CartTopping[], b: CartTopping[]) =>
 
 // mergeChanged: dòng vừa đổi khoá gộp (keyChanged) mà trùng hẳn một dòng khác, đứng trước hay sau, thì hai dòng
 // gộp làm một ở vị trí dòng đứng trước; tổng số món của giỏ không đổi. Hai dòng cùng không đổi khoá thì giữ nguyên,
-// kể cả hai dòng giống nhau vừa "Tách 1 món".
+// kể cả hai dòng giống nhau trong giỏ lưu từ bản cũ.
 function mergeChanged(lines: CartState, keyChanged: boolean[]): CartState {
   const out: CartState = [];
   const moved: boolean[] = [];
@@ -244,7 +211,7 @@ function mergeChanged(lines: CartState, keyChanged: boolean[]): CartState {
 // refreshPrices: giá, tên, ml và topping theo menu mới nhất; số tiền server trả về sau khi đặt mới là chân lý.
 // Tuỳ chọn ngọt/đá theo món hiện tại (người bán vừa tắt đá của loại thì dòng bỏ đá), và topping vừa tắt, lưu trữ
 // hoặc gỡ khỏi món thì bị bỏ khỏi dòng, để API không từ chối đơn.
-// Dòng vì thế trùng hẳn một dòng khác thì gộp vào dòng đó (tổng giỏ không đổi), như khi khách tự đổi tuỳ chọn.
+// Dòng vì thế trùng hẳn một dòng khác thì gộp vào dòng đó (tổng giỏ không đổi).
 // Không có gì đổi thì trả lại đúng mảng cũ.
 export function refreshPrices(state: CartState, products: MenuProduct[], toppings: MenuTopping[]): CartState {
   let changed = false;

@@ -94,7 +94,7 @@ export function checkout(subtotal: number, selected: string | null, q: QuoteStat
 }
 
 // lineDiscounts: phần giảm cho từng dòng giỏ. Server gộp dòng cùng (món, loại, ngọt, đá, bộ topping) theo lần
-// xuất hiện đầu và trả index sau gộp; giỏ có thể giữ hai dòng giống hệt (vừa "Tách 1 món"), nên chia phần giảm
+// xuất hiện đầu và trả index sau gộp; giỏ lưu từ bản cũ có thể giữ hai dòng giống hệt, nên chia phần giảm
 // của dòng gộp lần lượt cho các dòng giỏ cùng nhóm, mỗi dòng tối đa bằng `amounts` của nó.
 // `amounts` là tiền món (giá món × số lượng), không gồm topping: ưu đãi không giảm vào tiền topping.
 export function lineDiscounts(items: CreateOrderLine[], amounts: number[], lines: QuoteLine[]): number[] {

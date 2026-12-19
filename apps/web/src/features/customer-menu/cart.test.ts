@@ -18,7 +18,6 @@ import {
   toppingSignature,
   toppingsFor,
   unavailableVariants,
-  withOptions,
   type CartLine,
   type CartTopping,
 } from "./cart";
@@ -145,40 +144,8 @@ describe("cartReducer", () => {
     expect(maxQtyAt(s, 0)).toBe(25);
   });
 
-  it("setOptions trùng dòng khác thì gộp vào dòng đó và trả vị trí dòng còn lại", () => {
-    const s: CartLine[] = [{ ...cold, sweet: "less", qty: 2 }, hot, { ...cold, qty: 19 }];
-    const r = withOptions(s, 2, "less", "normal");
-    expect(r.state).toEqual([{ ...cold, sweet: "less", qty: 21 }, hot]);
-    expect(r.index).toBe(0);
-    // Dòng bị đổi nằm trước dòng gộp vào: vị trí dòng còn lại lùi một.
-    const r2 = withOptions(s, 0, "medium", "normal");
-    expect(r2.state).toEqual([hot, { ...cold, qty: 21 }]);
-    expect(r2.index).toBe(1);
-    expect(cartReducer(s, { type: "setOptions", index: 2, sweet: "less", ice: "normal" })).toEqual(r.state);
-  });
-
-  it("setOptions không trùng dòng nào thì chỉ đổi dòng đó", () => {
-    const r = withOptions([cold, hot], 0, "sweet", "less");
-    expect(r.state).toEqual([{ ...cold, sweet: "sweet", ice: "less" }, hot]);
-    expect(r.index).toBe(0);
-  });
-
-  it("split tách 1 món ngay sau dòng; đổi tuỳ chọn bản tách thành dòng riêng", () => {
-    let s = cartReducer([{ ...cold, qty: 3 }, hot], { type: "split", index: 0 });
-    expect(s.map((l) => [l.temperature, l.qty])).toEqual([
-      ["cold", 2],
-      ["cold", 1],
-      ["hot", 1],
-    ]);
-    s = cartReducer(s, { type: "setOptions", index: 1, sweet: "less", ice: "none" });
-    expect(s).toEqual([{ ...cold, qty: 2 }, { ...cold, sweet: "less", ice: "none" }, hot]);
-    // Dòng 1 ly không tách được.
-    expect(cartReducer(s, { type: "split", index: 1 })).toBe(s);
-  });
-
-  it("giỏ đủ 50 món sau khi tách: không thêm được, dòng nào cũng chỉ tăng khi dòng khác giảm", () => {
-    const s = cartReducer([{ ...cold, qty: 50 }], { type: "split", index: 0 });
-    expect(s.map((l) => l.qty)).toEqual([49, 1]);
+  it("giỏ đủ 50 món: không thêm được, dòng nào cũng chỉ tăng khi dòng khác giảm", () => {
+    const s: CartLine[] = [{ ...cold, qty: 49 }, hot];
     expect(canAdd(s)).toBe(false);
     expect(cartReducer(s, { type: "add", line: cold })).toBe(s);
     expect(maxQtyAt(s, 1)).toBe(1);
@@ -351,16 +318,6 @@ describe("giỏ có topping", () => {
     expect(toppingSignature([top(aloe, 1), top(pearl, 2)])).toBe(want);
     expect(toppingSignature([])).toBe("");
     expect(toppingSignature([top(pearl, 1), top(aloe, 2)])).not.toBe(want);
-  });
-
-  it("đổi ngọt đá chỉ gộp vào dòng cùng bộ topping", () => {
-    const s = [{ ...line(1, top(pearl, 1)), sweet: "less" as const }, { ...line(1), sweet: "less" as const }, line(1, top(pearl, 1))];
-    const next = withOptions(s, 2, "less", "normal");
-    expect(next.state.map((l) => [l.qty, l.toppings.length])).toEqual([
-      [2, 1],
-      [1, 0],
-    ]);
-    expect(next.index).toBe(0);
   });
 
   describe("refreshPrices", () => {

@@ -1,4 +1,4 @@
-import { addToCart, card, expect, openCartAndFillPhone, test, uniq } from "./fixtures";
+import { addToCart, card, expect, openCartAndFillPhone, optionsSheet, test, tick, uniq } from "./fixtures";
 
 test("món có loại lạnh và nóng: tạo ở Bảng giá, khách thêm từng loại, đơn ghi đúng loại và tuỳ chọn", async ({
   sellerPage,
@@ -34,14 +34,21 @@ test("món có loại lạnh và nóng: tạo ở Bảng giá, khách thêm từ
   await expect(drink).toContainText("22.000đ");
   await addToCart(customerPage, name, "cold");
   await expect(customerPage.getByText(`Đã thêm 1 ${name} (lạnh · 500ml)`, { exact: true })).toBeVisible();
-  await addToCart(customerPage, name, "hot");
 
-  // Ly nóng: chọn Ít ngọt ngay trong giỏ; ly nóng không có lựa chọn đá.
+  // Ly nóng: chọn Ít ngọt ở bảng chọn khi bấm +; ly nóng không có lựa chọn đá.
+  const picker = optionsSheet(customerPage, name);
+  await customerPage.getByRole("button", { name: `Thêm 1 ${name} nóng`, exact: true }).click();
+  await expect(picker).toBeVisible();
+  await expect(picker.getByRole("group", { name: "Đá" })).toHaveCount(0);
+  await tick(picker, "Ít ngọt");
+  await picker.getByRole("button", { name: /^Thêm vào giỏ/ }).click();
+  await expect(picker).toBeHidden();
+
+  // Giỏ chỉ ghi lại ngọt, đá đã chọn, không cho đổi.
   const cart = await openCartAndFillPhone(customerPage);
-  const sweet = cart.getByRole("group", { name: `Độ ngọt ${name} Nóng · 360ml` });
-  await sweet.getByRole("button", { name: "Ít ngọt" }).click();
-  await expect(sweet.getByRole("button", { name: "Ít ngọt" })).toHaveAttribute("aria-pressed", "true");
-  await expect(cart.getByRole("group", { name: `Đá ${name} Nóng · 360ml` })).toHaveCount(0);
+  await expect(cart.getByText("Ít ngọt", { exact: true })).toBeVisible();
+  await expect(cart.getByText("Ngọt vừa · Đá bình thường", { exact: true })).toBeVisible();
+  await expect(cart.getByRole("group", { name: /^Độ ngọt|^Đá/ })).toHaveCount(0);
   await cart.getByRole("button", { name: "Đặt nước" }).click();
   await customerPage.waitForURL(/\/o\/[0-9a-f-]{36}$/);
 

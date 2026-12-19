@@ -14,7 +14,7 @@ interface ChoiceProps<T extends string> {
   disabled?: boolean;
 }
 
-// OptionChoice: nhóm Độ ngọt / Đá của khách, Đồ uống / Đồ ăn của người bán. Ô rộng theo chữ và giãn cho đầy hàng; hết chỗ thì cả ô xuống hàng,
+// OptionChoice: nhóm chọn một của người bán (Đồ uống / Đồ ăn, cách giảm của ưu đãi...). Ô rộng theo chữ và giãn cho đầy hàng; hết chỗ thì cả ô xuống hàng,
 // chữ không bao giờ gãy hay bị cắt.
 export function OptionChoice<T extends string>({
   label,
