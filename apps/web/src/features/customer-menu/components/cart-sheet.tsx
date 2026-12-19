@@ -1,5 +1,5 @@
 import { Trash2 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { toppingsText } from "@/shared/api/orders";
 import { formatDiscount, formatVND } from "@/shared/lib/money";
 import { isTemperature, TEMP_COLOR, TEMP_ICON } from "@/shared/lib/product-badge";
@@ -10,29 +10,24 @@ import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { BottomSheet } from "@/shared/ui/bottom-sheet";
 import { Textarea } from "@/shared/ui/textarea";
-import type { Ice, Sweet } from "../api";
 import {
   canAdd,
   cartCount,
   cartTotal,
-  ICE_LABEL,
   lineBadge,
   lineUnit,
   MAX_ITEMS_PER_ORDER,
   maxQtyAt,
+  optionsLabel,
   orderVerb,
-  SWEET_LABEL,
   toppingSignature,
   variantKey,
-  withOptions,
   type CartAction,
-  type CartLine,
   type CartState,
   type VariantRef,
 } from "../cart";
 import type { Checkout } from "../offers";
 import type { SubmitState } from "../submit";
-import { OptionChoice } from "@/shared/ui/option-choice";
 import { QtyStepper } from "./qty-stepper";
 
 export const NOTE_MAX = 200;
@@ -66,10 +61,7 @@ interface Props {
   lineDiscounts: number[];
 }
 
-type Group = "sweet" | "ice";
-const optionId = (index: number, group: Group, value: string) => `cart-opt-${index}-${group}-${value}`;
-
-// lineKeys: key ổn định cho từng dòng; "Tách 1 món" tạo hai dòng giống hệt nên đánh số lần xuất hiện.
+// lineKeys: key ổn định cho từng dòng; giỏ lưu từ bản cũ có thể giữ hai dòng giống hệt nên đánh số lần xuất hiện.
 function lineKeys(cart: CartState): string[] {
   const seen = new Map<string, number>();
   return cart.map((l) => {
@@ -114,34 +106,8 @@ export function CartSheet(p: Props) {
                 : null;
   const submitting = p.submit.status === "submitting";
   const waiting = co.kind === "waiting";
-  const hasOptions = p.cart.some((l) => l.sweet || l.ice);
   const verb = orderVerb(p.cart);
   const keys = lineKeys(p.cart);
-
-  // Đổi tuỳ chọn hay tách dòng làm dòng dựng lại (gộp còn dời vị trí): ghi nút cần focus rồi focus sau khi giỏ vẽ lại.
-  const focusNext = useRef<string | null>(null);
-  useEffect(() => {
-    const id = focusNext.current;
-    if (!id) return;
-    focusNext.current = null;
-    document.getElementById(id)?.focus();
-  }, [p.cart]);
-
-  const setOptions = (index: number, line: CartLine, group: Group, value: string) => {
-    const sweet = group === "sweet" ? (value as Sweet) : line.sweet;
-    const ice = group === "ice" ? (value as Ice) : line.ice;
-    focusNext.current = optionId(withOptions(p.cart, index, sweet, ice).index, group, value);
-    p.dispatch({ type: "setOptions", index, sweet, ice });
-  };
-
-  const split = (index: number, line: CartLine) => {
-    focusNext.current = line.sweet
-      ? optionId(index + 1, "sweet", line.sweet)
-      : line.ice
-        ? optionId(index + 1, "ice", line.ice)
-        : null;
-    p.dispatch({ type: "split", index });
-  };
 
   return (
     <BottomSheet
@@ -149,7 +115,7 @@ export function CartSheet(p: Props) {
       onOpenChange={p.onOpenChange}
       title="Giỏ của bạn"
       notice={p.notice}
-      description={hasOptions ? 'Chỉnh độ ngọt, đá cho từng dòng. Mặc định là "Vừa".' : `Kiểm tra món rồi bấm ${verb}`}
+      description={`Kiểm tra món rồi bấm ${verb}`}
     >
       <form
         className="space-y-4 px-4"
@@ -163,6 +129,8 @@ export function CartSheet(p: Props) {
             const out = p.unavailable.some((r) => r.productId === l.productId && r.temperature === l.temperature);
             const badge = lineBadge(l);
             const who = badge ? `${l.name} ${badge}` : l.name;
+            // Độ ngọt, đá đã chọn ở bảng chọn khi bấm +; giỏ chỉ ghi lại để khách xem.
+            const options = optionsLabel(l.sweet, l.ice);
             return (
               <li key={keys[i]} className={cn("space-y-3 p-3", out && "bg-destructive/5")}>
                 <div className="flex items-start justify-between gap-2">
@@ -196,36 +164,8 @@ export function CartSheet(p: Props) {
                     <Trash2 /> Bỏ
                   </Button>
                 </div>
-                {l.sweet && (
-                  <OptionChoice<Sweet>
-                    label="Độ ngọt"
-                    srSuffix={who}
-                    value={l.sweet}
-                    options={SWEET_LABEL}
-                    idOf={(v) => optionId(i, "sweet", v)}
-                    onChange={(v) => setOptions(i, l, "sweet", v)}
-                  />
-                )}
-                {l.ice && (
-                  <OptionChoice<Ice>
-                    label="Đá"
-                    srSuffix={who}
-                    value={l.ice}
-                    options={ICE_LABEL}
-                    idOf={(v) => optionId(i, "ice", v)}
-                    onChange={(v) => setOptions(i, l, "ice", v)}
-                  />
-                )}
+                {options && <p className="text-sm text-muted-foreground">{options}</p>}
                 {l.toppings.length > 0 && <p className="text-sm text-muted-foreground">{toppingsText(l.toppings, l.qty)}</p>}
-                {l.qty > 1 && (l.sweet || l.ice) && (
-                  <button
-                    type="button"
-                    onClick={() => split(i, l)}
-                    className="min-h-11 text-sm font-semibold text-primary underline-offset-4 hover:underline"
-                  >
-                    Tách 1 món để chọn khác<span className="sr-only"> ({who})</span>
-                  </button>
-                )}
               </li>
             );
           })}
