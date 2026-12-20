@@ -1,8 +1,8 @@
 import { http, HttpResponse } from "msw";
 import type { CreateOrderBody } from "@/features/customer-menu/api";
-import type { PublicOrder, SellerOrder } from "@/shared/api/orders";
+import { menuLineDiscount, type PublicOrder, type SellerOrder } from "@/shared/api/orders";
 import { MAX_TOPPING_QTY, toppingSignature } from "@/features/customer-menu/cart";
-import { choosableToppings, db, mockMenu, MOCK_TOKEN, vietqrView, type MockCampaign } from "./db";
+import { choosableToppings, db, mockMenu, MOCK_TOKEN, pricedVariant, vietqrView, type MockCampaign } from "./db";
 
 const err = (status: number, code: string, message: string, details?: Record<string, unknown>) =>
   HttpResponse.json({ error: { code, message, details } }, { status });
@@ -37,7 +37,7 @@ function priceLines(lines: Line[]): { items: Item[]; subtotal: number } | { erro
       : p?.variants.length === 1
         ? p.variants[0]
         : undefined;
-    return p && v?.available ? { p, v } : null;
+    return p && v?.available ? { p, v: pricedVariant(v) } : null;
   };
   const rejected = lines.filter((l) => !resolve(l));
   if (rejected.length > 0) {
@@ -81,6 +81,7 @@ function priceLines(lines: Line[]): { items: Item[]; subtotal: number } | { erro
       product_id: p.id,
       name: p.name,
       unit_price: v.price,
+      ...(v.list_price && { list_price: v.list_price }),
       qty: l.qty,
       sweet,
       ice,
@@ -114,6 +115,12 @@ const campaignLines = (c: MockCampaign, items: Item[]) =>
     .map((it, index) => ({ index, discount: Math.round((it.unit_price * it.qty * c.percent) / 100) }))
     .filter((l) => l.discount > 0);
 
+// Phần giảm toàn menu của các dòng đã tính giá; null khi không dòng nào được giảm, như API.
+function menuDiscountOf(items: Item[]) {
+  const amount = items.reduce((s, it) => s + menuLineDiscount(it), 0);
+  return db.menuDiscount && amount > 0 ? { name: db.menuDiscount.name, percent: db.menuDiscount.percent, amount } : null;
+}
+
 export const customerHandlers = [
   http.get("/api/t/:token", ({ params, request }) => {
     if (params.token !== MOCK_TOKEN) return err(404, "QR_NOT_FOUND", "Không tìm thấy mã này");
@@ -131,7 +138,13 @@ export const customerHandlers = [
       const discount = lines.reduce((s, l) => s + l.discount, 0);
       return { id: c.id, name: c.name, description: c.description, eligible: true, discount, total: priced.subtotal - discount, lines };
     });
-    return HttpResponse.json({ subtotal: priced.subtotal, offers });
+    const md = menuDiscountOf(priced.items);
+    return HttpResponse.json({
+      subtotal: priced.subtotal,
+      list_subtotal: priced.subtotal + (md?.amount ?? 0),
+      ...(md && { menu_discount: md }),
+      offers,
+    });
   }),
 
   http.post("/api/t/:token/orders", async ({ params, request }) => {
@@ -167,6 +180,13 @@ export const customerHandlers = [
     if (campaign && body.expected_total !== priced.subtotal - discountTotal) {
       return err(409, "CAMPAIGN_UNAVAILABLE", "Ưu đãi không còn áp dụng cho đơn này");
     }
+    // Như API: không có ưu đãi mà vẫn gửi expected_total thì vẫn so, lệch là giá vừa đổi.
+    if (!body.campaign_id && body.expected_total !== undefined && body.expected_total !== priced.subtotal) {
+      return err(409, "CAMPAIGN_UNAVAILABLE", "Giá vừa thay đổi, vui lòng xem lại giỏ hàng", {
+        reason: "total_changed",
+        hint: "Giá vừa thay đổi, vui lòng xem lại giỏ hàng",
+      });
+    }
     const items = priced.items.map((it, i) => {
       const d = discounts.find((l) => l.index === i);
       return d ? { ...it, discount: d.discount } : it;
@@ -182,6 +202,7 @@ export const customerHandlers = [
       subtotal: priced.subtotal,
       discount_total: discountTotal,
       campaign_name: campaign?.name ?? null,
+      menu_discount: menuDiscountOf(priced.items),
       partner_name: "Quán test",
       table_label: "Bàn 1",
       cancel_reason: null,

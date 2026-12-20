@@ -3,6 +3,7 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
+import { MenuDiscountSection } from "@/features/admin-menu-discounts/components/menu-discount-section";
 import { errorMessage } from "@/shared/api/errors";
 import { useDocumentHead } from "@/shared/hooks/use-document-head";
 import {
@@ -59,12 +60,16 @@ export function Component() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-5 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <h1 className="text-xl font-semibold">Ưu đãi</h1>
+
+      <MenuDiscountSection />
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-5">
         <div>
-          <h1 className="text-xl font-semibold">Ưu đãi</h1>
+          <h2 className="text-lg font-semibold">Ưu đãi khách chọn</h2>
           <p className="text-sm text-muted-foreground">Khách chọn tối đa một ưu đãi mỗi đơn, giỏ hàng gợi ý ưu đãi tiết kiệm nhất.</p>
         </div>
-        <Button onClick={create}>
+        <Button className="min-h-11" onClick={create}>
           <Plus /> Tạo ưu đãi
         </Button>
       </div>

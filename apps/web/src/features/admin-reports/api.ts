@@ -10,6 +10,9 @@ export interface CommissionLine {
   to: string;
   paid_count: number;
   revenue: number;
+  // Tổng giảm toàn menu của các đơn đã thu (đã trừ sẵn trong doanh thu) và số đơn được giảm.
+  menu_discount_total: number;
+  menu_discount_count: number;
   failed_count: number;
   commission: number;
   adjustments_total: number;
@@ -20,6 +23,8 @@ export interface CommissionLine {
 export interface CommissionTotal {
   paid_count: number;
   revenue: number;
+  menu_discount_total: number;
+  menu_discount_count: number;
   failed_count: number;
   commission: number;
   adjustments_total: number;
@@ -61,7 +66,7 @@ export interface SaleCommissionLine {
 
 export interface SaleCommissionReport {
   rows: SaleCommissionLine[];
-  total: Omit<CommissionTotal, "failed_count">;
+  total: Omit<CommissionTotal, "failed_count" | "menu_discount_total" | "menu_discount_count">;
 }
 
 export interface FunnelLine {

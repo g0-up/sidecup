@@ -11,8 +11,17 @@ export interface MenuVariant {
   temperature: VariantKey;
   volume_ml: number | null;
   price: number;
+  // Giá gốc khi đợt giảm toàn menu làm đổi giá loại này; price lúc đó là giá bán sau giảm.
+  list_price?: number;
   available: boolean;
   has_ice: boolean;
+}
+
+// Đợt giảm toàn menu đang chạy của quán.
+export interface MenuDiscount {
+  name: string;
+  percent: number;
+  ends_at: string;
 }
 
 export interface MenuProduct {
@@ -70,6 +79,9 @@ export interface Menu {
   toppings: MenuTopping[];
   my_orders: MyOrder[];
   campaigns: CampaignSummary[];
+  menu_discount: MenuDiscount | null;
+  // Mốc sớm nhất giá menu đổi (đợt giảm bắt đầu hoặc hết); trang tự tải lại lúc đó.
+  price_changes_at: string | null;
   server_time: string;
 }
 
@@ -80,6 +92,8 @@ export interface MenuUpdate {
   toppings?: MenuTopping[];
   ordering?: Ordering;
   campaigns?: CampaignSummary[];
+  menu_discount?: MenuDiscount | null;
+  price_changes_at?: string | null;
   revoked?: boolean;
 }
 
@@ -102,7 +116,8 @@ export interface CreateOrderBody {
   // Không bắt buộc; chỉ người bán thấy.
   name?: string;
   address?: string;
-  // Đi cùng nhau: server tính lại, lệch expected_total thì trả 409 CAMPAIGN_UNAVAILABLE.
+  // Tổng khách đang thấy, luôn gửi: server tính lại, lệch thì trả 409 CAMPAIGN_UNAVAILABLE (reason total_changed).
+  // Bắt buộc khi có campaign_id.
   campaign_id?: string;
   expected_total?: number;
 }
@@ -127,7 +142,10 @@ export interface QuoteOffer {
 }
 
 export interface Quote {
+  // subtotal theo giá bán; list_subtotal theo giá gốc, chênh nhau đúng menu_discount.amount.
   subtotal: number;
+  list_subtotal: number;
+  menu_discount?: { name: string; percent: number; amount: number };
   offers: QuoteOffer[];
 }
 

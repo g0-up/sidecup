@@ -1,6 +1,7 @@
 import type { RouteObject } from "react-router";
 import { campaignsRoutes } from "@/features/admin-campaigns/routes";
 import { categoriesRoutes } from "@/features/admin-categories/routes";
+import { menuDiscountsRoutes } from "@/features/admin-menu-discounts/routes";
 import { menusRoutes } from "@/features/admin-menus/routes";
 import { partnersRoutes } from "@/features/admin-partners/routes";
 import { productsRoutes } from "@/features/admin-products/routes";
@@ -25,6 +26,7 @@ export const sellerRoutes: RouteObject[] = [
       ...partnersRoutes,
       ...salesRoutes,
       ...campaignsRoutes,
+      ...menuDiscountsRoutes,
       ...settingsRoutes,
       ...reportsRoutes,
     ],

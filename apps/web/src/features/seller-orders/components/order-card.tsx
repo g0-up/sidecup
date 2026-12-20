@@ -1,6 +1,6 @@
 import { Landmark, MapPin, Phone, User } from "lucide-react";
 import { Link } from "react-router";
-import { itemOptions, toppingsText, type SellerOrder } from "@/shared/api/orders";
+import { itemOptions, menuLineDiscount, toppingsText, type SellerOrder } from "@/shared/api/orders";
 import { useNow } from "@/shared/hooks/use-now";
 import { formatDiscount, formatVND } from "@/shared/lib/money";
 import { cancelReasonLabel, isOpen, SELLER_STATUS_LABEL } from "@/shared/lib/order-status";
@@ -72,7 +72,12 @@ export function OrderCard({ order, clock, unseen, onSeen, linkToDetail = true }:
                 <span className="block text-sm text-muted-foreground">{toppingsText(it.toppings, it.qty)}</span>
               )}
             </span>
-            <span className="shrink-0 tabular-nums">{formatVND(it.line_total)}</span>
+            <span className="shrink-0 text-right tabular-nums">
+              {it.list_price ? (
+                <s className="mr-1 text-sm text-muted-foreground">{formatVND(it.line_total + menuLineDiscount(it))}</s>
+              ) : null}
+              {formatVND(it.line_total)}
+            </span>
           </li>
         ))}
       </ul>
@@ -103,6 +108,14 @@ export function OrderCard({ order, clock, unseen, onSeen, linkToDetail = true }:
       <div className="flex items-center justify-between">
         <span className="flex items-center gap-2">
           <span className="text-lg font-semibold tabular-nums">{formatVND(order.total)}</span>
+          {order.menu_discount && (
+            <span
+              title={`${order.menu_discount.name} −${order.menu_discount.percent}%: ${formatDiscount(order.menu_discount.amount)}`}
+              className="rounded-full bg-success/10 px-2 py-0.5 text-xs font-semibold text-success"
+            >
+              {order.menu_discount.name} −{order.menu_discount.percent}%: {formatDiscount(order.menu_discount.amount)}
+            </span>
+          )}
           {order.discount_total > 0 && (
             <span
               title={`Ưu đãi ${order.campaign_name ?? ""}: ${formatDiscount(order.discount_total)} · Tạm tính ${formatVND(order.subtotal)}`}

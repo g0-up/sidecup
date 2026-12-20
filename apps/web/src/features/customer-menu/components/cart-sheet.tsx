@@ -58,6 +58,8 @@ interface Props {
   // Ưu đãi: danh sách thẻ, tổng theo ưu đãi đang chọn và phần giảm từng dòng (cùng thứ tự với giỏ).
   offers?: ReactNode;
   checkout: Checkout;
+  // Đợt giảm toàn menu và số tiền giỏ được giảm theo giá gốc; null khi không có đợt hoặc giỏ không món nào được giảm.
+  menuDiscount: { name: string; percent: number; amount: number } | null;
   lineDiscounts: number[];
 }
 
@@ -75,6 +77,7 @@ function lineKeys(cart: CartState): string[] {
 export function CartSheet(p: Props) {
   const subtotal = cartTotal(p.cart);
   const co = p.checkout;
+  const md = p.menuDiscount;
   // SĐT bắt buộc: quán gọi khách khi mang nước tới.
   const phoneEmpty = p.phone.trim() === "";
   const phoneValid = isVNMobile(p.phone);
@@ -264,17 +267,32 @@ export function CartSheet(p: Props) {
               {p.submit.message}
             </p>
           )}
-          {co.kind === "campaign" && (
+          {md ? (
             <>
+              <div className="flex justify-between gap-3 text-sm">
+                <span>Giá gốc</span>
+                <span className="tabular-nums">{formatVND(subtotal + md.amount)}</span>
+              </div>
+              <div className="flex justify-between gap-3 text-sm">
+                <span>
+                  {md.name} −{md.percent}%
+                </span>
+                <span className="font-semibold whitespace-nowrap text-success tabular-nums">{formatDiscount(md.amount)}</span>
+              </div>
+            </>
+          ) : (
+            co.kind === "campaign" && (
               <div className="flex justify-between gap-3 text-sm">
                 <span>Tạm tính</span>
                 <span className="tabular-nums">{formatVND(subtotal)}</span>
               </div>
-              <div className="flex justify-between gap-3 text-sm">
-                <span>Ưu đãi {co.name}</span>
-                <span className="font-semibold whitespace-nowrap text-success tabular-nums">{formatDiscount(co.discount)}</span>
-              </div>
-            </>
+            )
+          )}
+          {co.kind === "campaign" && (
+            <div className="flex justify-between gap-3 text-sm">
+              <span>Ưu đãi {co.name}</span>
+              <span className="font-semibold whitespace-nowrap text-success tabular-nums">{formatDiscount(co.discount)}</span>
+            </div>
           )}
           <div className="flex items-center justify-between text-base font-semibold">
             <span>Tổng</span>
@@ -284,6 +302,11 @@ export function CartSheet(p: Props) {
               <span className="tabular-nums">{formatVND(co.total)}</span>
             )}
           </div>
+          {md && !waiting && (
+            <p className="text-right text-sm font-semibold text-success">
+              Bạn tiết kiệm {formatVND(md.amount + (co.kind === "campaign" ? co.discount : 0))}
+            </p>
+          )}
           <Button type="submit" variant="cta" className="w-full" disabled={!!blockedReason || submitting || waiting}>
             {submitting ? "Đang gửi…" : waiting ? "Đang tính ưu đãi…" : verb}
           </Button>

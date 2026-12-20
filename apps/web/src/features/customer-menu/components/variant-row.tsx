@@ -46,7 +46,15 @@ export function VariantRow({ name, variant: v, qty, canAdd, onAdd, onRemove }: P
   const temp = isTemperature(t) ? t : null;
   // Nhãn đọc màn hình: "Thêm 1 Cà phê sữa lạnh", đồ ăn chỉ "Thêm 1 Bánh mì".
   const who = temp ? `${name} ${TEMP_TEXT[temp].toLowerCase()}` : name;
-  const price = <span className="text-[15px] font-bold tabular-nums">{formatVND(v.price)}</span>;
+  // Có đợt giảm toàn menu: giá gốc gạch ngang nhỏ nằm trên giá bán, để dòng không rộng thêm trên máy 360px.
+  const price = v.list_price ? (
+    <span className={cn("flex flex-col leading-tight", temp && "items-end")}>
+      <s className="text-xs font-medium text-muted-foreground tabular-nums">{formatVND(v.list_price)}</s>
+      <span className="text-[15px] font-bold tabular-nums">{formatVND(v.price)}</span>
+    </span>
+  ) : (
+    <span className="text-[15px] font-bold tabular-nums">{formatVND(v.price)}</span>
+  );
   const label = temp ? (
     <span className="flex min-w-0 flex-1 flex-col text-sm leading-tight font-semibold whitespace-nowrap">
       <span>

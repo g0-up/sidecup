@@ -5,6 +5,8 @@ export interface OrderItem {
   product_id: string;
   name: string;
   unit_price: number;
+  // Giá gốc của loại món khi đơn đặt lúc có đợt giảm toàn menu; unit_price lúc đó là giá đã giảm.
+  list_price?: number;
   qty: number;
   sweet: string | null;
   ice: string | null;
@@ -27,6 +29,17 @@ export interface OrderTopping {
   qty: number;
 }
 
+export interface OrderMenuDiscount {
+  name: string;
+  percent: number;
+  amount: number;
+}
+
+// menuLineDiscount: phần giảm toàn menu của một dòng (giá gốc − giá bán) × số lượng; 0 khi dòng không có giá gốc.
+export function menuLineDiscount(it: OrderItem): number {
+  return it.list_price ? (it.list_price - it.unit_price) * it.qty : 0;
+}
+
 export type PaymentPreference = "cod" | "transfer";
 
 // OrderBase là phần đơn khách và người bán đều thấy: không SĐT, không client_id.
@@ -41,6 +54,8 @@ interface OrderBase {
   subtotal: number;
   discount_total: number;
   campaign_name: string | null;
+  // Đợt giảm toàn menu đơn được hưởng; null khi không có. Phần giảm đã trừ sẵn trong subtotal.
+  menu_discount?: OrderMenuDiscount | null;
   partner_name: string;
   table_label: string;
   cancel_reason: string | null;

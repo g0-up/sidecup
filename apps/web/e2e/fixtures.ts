@@ -269,6 +269,41 @@ export class SellerApi {
     }>(await this.req.get(`/api/seller/reports/sale-commission?sale_id=${saleId}&period=current`));
   }
 
+  // createPercentCampaign: ưu đãi giảm % cả đơn, đang chạy, chỉ gán cho một quán.
+  async createPercentCampaign(name: string, percent: number, partnerId: string) {
+    const now = Date.now();
+    return ok<{ id: string }>(
+      await this.req.post("/api/seller/campaigns", {
+        data: {
+          name,
+          description: "",
+          active: true,
+          kind: "order_discount",
+          config: { type: "percent", value: percent },
+          conditions: [],
+          limits: [],
+          starts_at: new Date(now - 60_000).toISOString(),
+          ends_at: new Date(now + 86_400_000).toISOString(),
+          schedule: [],
+          partner_ids: [partnerId],
+        },
+      }),
+    );
+  }
+
+  // Trả nguyên response: spec gọi lúc dọn sau test, kể cả khi test đã đỏ giữa chừng.
+  async deleteCampaign(id: string) {
+    return this.req.delete(`/api/seller/campaigns/${id}`);
+  }
+
+  async menuDiscounts() {
+    return (await ok<{ menu_discounts: { id: string; name: string }[] }>(await this.req.get("/api/seller/menu-discounts"))).menu_discounts;
+  }
+
+  async deleteMenuDiscount(id: string) {
+    return this.req.delete(`/api/seller/menu-discounts/${id}`);
+  }
+
   async commission(partnerId: string) {
     return ok<{ rows: { paid_count: number; revenue: number; commission: number }[] }>(
       await this.req.get(`/api/seller/reports/commission?partner_id=${partnerId}&period=current`),

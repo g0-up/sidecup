@@ -1,5 +1,13 @@
 // Dữ liệu giả trong bộ nhớ cho MSW (dev khi chưa chạy API, và test). Hình dạng khớp hợp đồng API.
-import type { CampaignSummary, Menu, MenuCategory, MenuProduct, MenuTopping, MenuVariant } from "@/features/customer-menu/api";
+import type {
+  CampaignSummary,
+  Menu,
+  MenuCategory,
+  MenuDiscount,
+  MenuProduct,
+  MenuTopping,
+  MenuVariant,
+} from "@/features/customer-menu/api";
 import type { SellerOrder } from "@/shared/api/orders";
 import type { Settings } from "@/shared/api/settings";
 import type { ZaloLinkState, ZaloStatus } from "@/shared/api/zalo";
@@ -18,6 +26,8 @@ export interface MockDb {
   toppings: MenuTopping[];
   // Ưu đãi đang chạy; mặc định không có, test cần báo giá có ưu đãi thì thêm vào.
   campaigns: MockCampaign[];
+  // Đợt giảm toàn menu đang chạy; mặc định không có. price_changes_at của menu là ends_at của đợt.
+  menuDiscount: MenuDiscount | null;
   // Danh mục toàn cục theo thứ tự người bán đặt (sort tăng dần).
   categories: (MenuCategory & { sort: number })[];
   orders: SellerOrder[];
@@ -98,6 +108,7 @@ function fresh(): MockDb {
       { id: MOCK_TOPPING_POPPING, name: "Hạt nổ củ năng", price: 10000, image_url: null },
     ],
     campaigns: [],
+    menuDiscount: null,
     categories: [
       { id: CAT_HOT_PICK, name: "Bán chạy", sort: 0 },
       { id: CAT_COFFEE, name: "Cà phê", sort: 1 },
@@ -131,10 +142,27 @@ export function choosableToppings(p: MenuProduct): MenuTopping[] {
   return db.toppings.filter((t) => p.topping_ids.includes(t.id));
 }
 
+// Như SoldPrice của API: giảm percent%, làm tròn lên bội số 500đ, không vượt giá gốc.
+export function soldPrice(list: number, percent: number): number {
+  return Math.min(Math.ceil((list * (100 - percent)) / 50000) * 500, list);
+}
+
+// pricedVariant: giá loại món theo đợt giảm đang chạy; list_price chỉ có khi giá thật sự đổi, như API.
+export function pricedVariant(v: MenuVariant): MenuVariant {
+  const md = db.menuDiscount;
+  if (!md) return v;
+  const sold = soldPrice(v.price, md.percent);
+  return sold === v.price ? v : { ...v, price: sold, list_price: v.price };
+}
+
 export function mockMenu(clientId: string): Menu {
   const today = new Date().toDateString();
   // Như API: món chỉ kèm mã topping đang bật, và menu chỉ trả topping của ít nhất một món.
-  const products = db.products.map((p) => ({ ...p, topping_ids: choosableToppings(p).map((t) => t.id) }));
+  const products = db.products.map((p) => ({
+    ...p,
+    topping_ids: choosableToppings(p).map((t) => t.id),
+    variants: p.variants.map(pricedVariant),
+  }));
   const used = new Set(products.flatMap((p) => p.topping_ids));
   return {
     partner: { name: "Quán test" },
@@ -147,6 +175,8 @@ export function mockMenu(clientId: string): Menu {
     categories: menuCategories(db.products),
     toppings: db.toppings.filter((t) => used.has(t.id)),
     campaigns: db.campaigns.map(({ id, name, description }) => ({ id, name, description })),
+    menu_discount: db.menuDiscount,
+    price_changes_at: db.menuDiscount?.ends_at ?? null,
     my_orders: db.orders
       .filter((o) => (o as SellerOrder & { client_id?: string }).client_id === clientId && new Date(o.created_at).toDateString() === today)
       .slice(-5)

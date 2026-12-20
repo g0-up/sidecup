@@ -102,6 +102,20 @@ describe("bảng đơn người bán", () => {
     expect(card).toHaveTextContent(/Cacao bạc hà.*Nóng · 360ml · Ít ngọt/);
   });
 
+  it("đơn có giảm toàn menu: dòng món gạch giá gốc và có nhãn tên đợt kèm số tiền giảm; đơn cũ thì không", async () => {
+    const o = seed("m", "sent", "MENU10");
+    Object.assign(o.items[0], { unit_price: 22500, list_price: 25000, line_total: 45000 });
+    Object.assign(o, { subtotal: 45000, total: 45000, menu_discount: { name: "Khai trương", percent: 10, amount: 5000 } });
+    seed("n", "sent", "PLAIN1");
+    renderBoard();
+    const card = await screen.findByRole("article", { name: "Đơn MENU10" });
+    expect(card.querySelector("li s")).toHaveTextContent("50.000đ");
+    expect(within(card).getByText("Khai trương −10%: \u22125.000đ")).toBeInTheDocument();
+    const plain = screen.getByRole("article", { name: "Đơn PLAIN1" });
+    expect(plain.querySelector("s")).toBeNull();
+    expect(plain).not.toHaveTextContent("Khai trương");
+  });
+
   it("mỗi dòng món ghi thành tiền; dòng đồ ăn không ghi loại hay ml", async () => {
     const o = seed("f", "sent", "FOOD01");
     o.items.push({ product_id: "p-banhmi", name: "Bánh mì", unit_price: 30000, qty: 3, sweet: null, ice: null, line_total: 90000 });
