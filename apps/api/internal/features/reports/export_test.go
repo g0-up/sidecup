@@ -36,3 +36,11 @@ func TestExportTextMatchesSample(t *testing.T) {
 	assert.Equal(t, want, got)
 	assert.False(t, regexp.MustCompile(`0\d{9}`).MatchString(got), "không có chuỗi giống SĐT")
 }
+
+func TestExportTextShowsMenuDiscount(t *testing.T) {
+	got := ExportText(CommissionLine{
+		PartnerName: "Quán test", PayoutPeriod: "week", From: "2026-09-29", To: "2026-10-05", CommissionRate: 0.15,
+		PaidCount: 23, Revenue: 1035000, MenuDiscountTotal: 54500, MenuDiscountCount: 12, Commission: 155250, Net: 155250,
+	}, false)
+	assert.Contains(t, got, "Doanh thu: 1.035.000đ\nGiảm giá toàn menu: −54.500đ (12 đơn)\nĐơn không giao được: 0\n")
+}

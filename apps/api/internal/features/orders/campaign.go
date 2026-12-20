@@ -11,6 +11,7 @@ import (
 	"sidecup/api/internal/features/campaigns"
 	"sidecup/api/internal/features/campaigns/promo"
 	"sidecup/api/internal/features/menu"
+	"sidecup/api/internal/features/menudiscounts"
 	"sidecup/api/internal/platform/apperr"
 )
 
@@ -106,16 +107,24 @@ func (s *Service) Quote(ctx context.Context, token string, req QuoteReq) (QuoteV
 	if err != nil {
 		return QuoteView{}, err
 	}
-	items, subtotal, err := MergeLines(req.Items, catalogOf(table))
+	now := s.clock.Now()
+	md, err := menudiscounts.ActiveForPartner(ctx, tx, table.Partner.ID, now)
 	if err != nil {
 		return QuoteView{}, err
 	}
-	now := s.clock.Now()
+	items, subtotal, err := MergeLines(req.Items, catalogOf(table, md))
+	if err != nil {
+		return QuoteView{}, err
+	}
 	list, err := campaigns.ForPartner(ctx, tx, table.Partner.ID)
 	if err != nil {
 		return QuoteView{}, err
 	}
-	view := QuoteView{Subtotal: subtotal, Offers: make([]QuoteOffer, 0, len(list))}
+	menuDiscount := MenuDiscountOf(items)
+	view := QuoteView{Subtotal: subtotal, ListSubtotal: subtotal + menuDiscount, Offers: make([]QuoteOffer, 0, len(list))}
+	if menuDiscount > 0 {
+		view.MenuDiscount = &MenuDiscountView{Name: md.Name, Percent: md.Percent, Amount: menuDiscount}
+	}
 	for i := range list {
 		c := &list[i]
 		res, err := s.evaluateCampaign(ctx, tx, c, table.Partner.ID, items, now)

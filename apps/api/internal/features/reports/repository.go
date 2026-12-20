@@ -12,30 +12,36 @@ import (
 // Báo cáo dùng SQL tường minh: chỉ SUM cột đã ghi cứng lúc `paid` (commission_amount), không tính lại từ tỷ lệ.
 
 type commissionRow struct {
-	PartnerID        uuid.UUID
-	PartnerName      string
-	CommissionRate   decimal.Decimal
-	PayoutPeriod     string
-	Active           bool
-	PaidCount        int64
-	Revenue          int64
-	Commission       int64
-	FailedCount      int64
-	AdjustmentsTotal int64
-	AdjustmentsCount int64
+	PartnerID         uuid.UUID
+	PartnerName       string
+	CommissionRate    decimal.Decimal
+	PayoutPeriod      string
+	Active            bool
+	PaidCount         int64
+	Revenue           int64
+	MenuDiscountTotal int64
+	MenuDiscountCount int64
+	Commission        int64
+	FailedCount       int64
+	AdjustmentsTotal  int64
+	AdjustmentsCount  int64
 }
 
 const commissionSQL = `
 SELECT p.id AS partner_id, p.name AS partner_name, p.commission_rate, p.payout_period, p.active,
        COALESCE(paid.paid_count, 0)  AS paid_count,
        COALESCE(paid.revenue, 0)     AS revenue,
+       COALESCE(paid.menu_discount_total, 0) AS menu_discount_total,
+       COALESCE(paid.menu_discount_count, 0) AS menu_discount_count,
        COALESCE(paid.commission, 0)  AS commission,
        COALESCE(f.failed_count, 0)   AS failed_count,
        COALESCE(a.total, 0)          AS adjustments_total,
        COALESCE(a.cnt, 0)            AS adjustments_count
 FROM partners p
 LEFT JOIN (
-    SELECT partner_id, count(*) AS paid_count, sum(total)::bigint AS revenue, sum(commission_amount)::bigint AS commission
+    SELECT partner_id, count(*) AS paid_count, sum(total)::bigint AS revenue, sum(commission_amount)::bigint AS commission,
+           sum(menu_discount_total)::bigint AS menu_discount_total,
+           count(*) FILTER (WHERE menu_discount_total > 0) AS menu_discount_count
     FROM orders WHERE status = 'paid' AND paid_at >= @from AND paid_at < @to
     GROUP BY partner_id
 ) paid ON paid.partner_id = p.id

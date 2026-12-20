@@ -15,6 +15,17 @@ function Label({ children }: { children: string }) {
   return <span className="block text-xs font-normal text-muted-foreground sm:hidden">{children}</span>;
 }
 
+// Giảm toàn menu đã nằm sẵn trong doanh thu, chỉ để chủ quán thấy mình đã giảm bao nhiêu.
+function MenuDiscount({ total, count }: { total: number; count: number }) {
+  if (total === 0) return "—";
+  return (
+    <>
+      <span className="text-success">−{formatVND(total)}</span>
+      <span className="block text-xs text-muted-foreground">{count} đơn</span>
+    </>
+  );
+}
+
 export function CommissionTable({ report }: { report: CommissionReport }) {
   if (report.rows.length === 0) {
     return <p className="text-muted-foreground">Chưa có số liệu trong khoảng thời gian này.</p>;
@@ -29,6 +40,7 @@ export function CommissionTable({ report }: { report: CommissionReport }) {
             <TableHead>Kỳ</TableHead>
             <TableHead className="text-right">Đơn thu tiền</TableHead>
             <TableHead className="text-right">Doanh thu</TableHead>
+            <TableHead className="text-right">Giảm toàn menu</TableHead>
             <TableHead className="text-right">Không giao</TableHead>
             <TableHead className="text-right">Hoa hồng</TableHead>
             <TableHead className="text-right">Điều chỉnh</TableHead>
@@ -49,6 +61,10 @@ export function CommissionTable({ report }: { report: CommissionReport }) {
               <TableCell className={num}>
                 <Label>Doanh thu</Label>
                 {formatVND(r.revenue)}
+              </TableCell>
+              <TableCell className={num}>
+                <Label>Giảm toàn menu</Label>
+                <MenuDiscount total={r.menu_discount_total} count={r.menu_discount_count} />
               </TableCell>
               <TableCell className={num}>
                 <Label>Không giao</Label>
@@ -82,6 +98,10 @@ export function CommissionTable({ report }: { report: CommissionReport }) {
             <TableCell className={num}>
               <Label>Doanh thu</Label>
               {formatVND(total.revenue)}
+            </TableCell>
+            <TableCell className={num} data-testid="commission-total-menu-discount">
+              <Label>Giảm toàn menu</Label>
+              <MenuDiscount total={total.menu_discount_total} count={total.menu_discount_count} />
             </TableCell>
             <TableCell className={num}>
               <Label>Không giao</Label>

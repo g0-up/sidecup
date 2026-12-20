@@ -13,6 +13,7 @@ import (
 	"sidecup/api/internal/features/campaigns"
 	"sidecup/api/internal/features/categories"
 	"sidecup/api/internal/features/menu"
+	"sidecup/api/internal/features/menudiscounts"
 	"sidecup/api/internal/features/menus"
 	"sidecup/api/internal/features/notifications"
 	"sidecup/api/internal/features/orders"
@@ -89,6 +90,7 @@ func New(d Deps) (*App, error) {
 	partnersH := partners.NewHandler(partners.NewService(d.DB, menuCast))
 	salesH := sales.NewHandler(sales.NewService(d.DB))
 	campaignsH := campaigns.NewHandler(campaigns.NewService(d.DB, d.Clock, menuCast))
+	menuDiscountsH := menudiscounts.NewHandler(menudiscounts.NewService(d.DB, d.Clock, menuCast))
 	menusH := menus.NewHandler(menus.NewService(d.DB, menuCast))
 	categoriesH := categories.NewHandler(categories.NewService(d.DB, menuCast))
 	toppingsH := toppings.NewHandler(toppings.NewService(d.DB, menuCast))
@@ -142,6 +144,7 @@ func New(d Deps) (*App, error) {
 	partnersH.RegisterSeller(seller)
 	salesH.RegisterSeller(seller)
 	campaignsH.RegisterSeller(seller)
+	menuDiscountsH.RegisterSeller(seller)
 	qrH.RegisterSeller(seller)
 	ordersH.RegisterSeller(seller)
 	paymentsH.RegisterSeller(seller)

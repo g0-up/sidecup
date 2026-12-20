@@ -119,6 +119,42 @@ describe("trang đơn khách", () => {
     expect(screen.getByText("Tổng").nextSibling).toHaveTextContent("108.000đ");
   });
 
+  it("đơn có giảm toàn menu và ưu đãi: dòng gạch giá gốc, khối tổng ghi Giá gốc, dòng giảm toàn menu rồi Ưu đãi", async () => {
+    const order = seedOrder("sent");
+    order.items = [
+      { product_id: "p-cfsd", name: "Cà phê sữa đá", unit_price: 22500, list_price: 25000, qty: 2, sweet: "medium", ice: "normal", temperature: "cold", line_total: 45000, discount: 4500 },
+      { product_id: "p-bacxiu", name: "Bạc xỉu", unit_price: 26500, list_price: 29000, qty: 1, sweet: "medium", ice: "normal", temperature: "cold", line_total: 26500 },
+    ];
+    Object.assign(order, {
+      subtotal: 71500,
+      discount_total: 4500,
+      total: 67000,
+      campaign_name: "Giảm 10%",
+      menu_discount: { name: "Khai trương", percent: 10, amount: 7500 },
+    });
+    renderOrder();
+    const coffee = (await screen.findByText("2 × Cà phê sữa đá")).closest("li")!;
+    expect(coffee.querySelector("s")).toHaveTextContent("50.000đ");
+    expect(coffee.querySelector("b")).toHaveTextContent("40.500đ");
+    const bacxiu = screen.getByText("1 × Bạc xỉu").closest("li")!;
+    expect(bacxiu.querySelector("s")).toHaveTextContent("29.000đ");
+    expect(bacxiu.querySelector("b")).toHaveTextContent("26.500đ");
+    expect(screen.getByText("Giá gốc").nextSibling).toHaveTextContent("79.000đ");
+    expect(screen.getByText("Khai trương −10%").nextSibling).toHaveTextContent("\u22127.500đ");
+    expect(screen.getByText("Ưu đãi Giảm 10%").nextSibling).toHaveTextContent("\u22124.500đ");
+    expect(screen.queryByText("Tạm tính")).not.toBeInTheDocument();
+    expect(screen.getByText("Tổng").nextSibling).toHaveTextContent("67.000đ");
+  });
+
+  it("đơn cũ không có giảm toàn menu: không có dòng Giá gốc hay giá gạch", async () => {
+    seedOrder("sent");
+    renderOrder();
+    const coffee = (await screen.findByText("1 × Cà phê sữa đá")).closest("li")!;
+    expect(coffee.querySelector("s")).toBeNull();
+    expect(screen.queryByText("Giá gốc")).not.toBeInTheDocument();
+    expect(screen.queryByText(/toàn menu|−10%/)).not.toBeInTheDocument();
+  });
+
   it("đơn đã nhận nước: gọi thêm là nút chính duy nhất", async () => {
     seedOrder("paid");
     renderOrder();

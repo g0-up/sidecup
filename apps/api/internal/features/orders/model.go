@@ -79,9 +79,11 @@ type OrderItem struct {
 	ProductID uuid.UUID `json:"product_id"`
 	Name      string    `json:"name"`
 	UnitPrice int64     `json:"unit_price"`
-	Qty       int       `json:"qty"`
-	Sweet     *string   `json:"sweet"`
-	Ice       *string   `json:"ice"`
+	// ListPrice là giá gốc của món khi đơn được giảm toàn menu (UnitPrice là giá bán); đơn khác không có khoá này.
+	ListPrice int64   `json:"list_price,omitempty"`
+	Qty       int     `json:"qty"`
+	Sweet     *string `json:"sweet"`
+	Ice       *string `json:"ice"`
 	// Loại món và dung tích lúc đặt; đơn cũ không có khoá này (nil).
 	Temperature *string `json:"temperature,omitempty"`
 	VolumeML    *int    `json:"volume_ml,omitempty"`
@@ -138,11 +140,15 @@ type Order struct {
 	CampaignSnapshot *CampaignSnapshot `gorm:"column:campaign_snapshot;type:jsonb"`
 	// OrderDiscount là phần giảm cấp đơn, chỉ dùng khi ghi; đơn đọc từ DB luôn = 0,
 	// view tính bằng DiscountTotal − Σ Items[i].Discount.
-	OrderDiscount int64   `gorm:"-"`
-	DiscountTotal int64   `gorm:"column:discount_total"`
-	Status        Status  `gorm:"column:status"`
-	CancelReason  *string `gorm:"column:cancel_reason"`
-	PaymentMethod *string `gorm:"column:payment_method"`
+	OrderDiscount int64 `gorm:"-"`
+	DiscountTotal int64 `gorm:"column:discount_total"`
+	// MenuDiscountTotal là tiền giảm toàn menu (đã trừ sẵn vào giá bán của từng dòng, nên không trừ thêm khỏi
+	// Subtotal); snapshot chỉ có khi tổng > 0. Đơn cũ: 0 và NULL.
+	MenuDiscountTotal    int64                 `gorm:"column:menu_discount_total"`
+	MenuDiscountSnapshot *MenuDiscountSnapshot `gorm:"column:menu_discount_snapshot;type:jsonb"`
+	Status               Status                `gorm:"column:status"`
+	CancelReason         *string               `gorm:"column:cancel_reason"`
+	PaymentMethod        *string               `gorm:"column:payment_method"`
 	// PaymentPreference là cách trả khách chọn (cod/transfer), NULL khi chưa chọn; chỉ Writer.ChoosePayment ghi.
 	PaymentPreference *string             `gorm:"column:payment_preference"`
 	CommissionRate    decimal.NullDecimal `gorm:"column:commission_rate;type:numeric(5,4)"`

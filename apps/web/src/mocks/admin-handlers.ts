@@ -1,6 +1,8 @@
 import { http, HttpResponse, type HttpHandler } from "msw";
 import type { Campaign, CampaignInput, CampaignStatus } from "@/features/admin-campaigns/api";
 import type { Category, CategoryInput } from "@/features/admin-categories/api";
+import type { MenuDiscount, MenuDiscountInput, MenuDiscountStatus } from "@/features/admin-menu-discounts/api";
+import { formatVNShort } from "@/features/admin-menu-discounts/draft";
 import { MENU_PRICE_MAX, type MenuDetail, type MenuInput, type MenuItemInput, type MenuSummary } from "@/features/admin-menus/api";
 import type { Partner, PartnerInput, QrCode } from "@/features/admin-partners/api";
 import type { Product, ProductInput, ProductKind, Variant, VariantInput } from "@/features/admin-products/api";
@@ -44,6 +46,8 @@ interface AdminState {
   qrcodes: (QrCode & { partner_id: string })[];
   // status suy ra lúc trả về, như API.
   campaigns: Omit<Campaign, "status">[];
+  // Đợt giảm toàn menu chưa xoá; status suy ra lúc trả về, như API.
+  menuDiscounts: Omit<MenuDiscount, "status">[];
   adjustments: Adjustment[];
   // Đơn đã thu tiền cho báo cáo hoa hồng: số liệu sale chốt lúc thu tiền, không đổi khi quán đổi sale.
   paidOrders: PaidOrder[];
@@ -53,6 +57,7 @@ interface PaidOrder {
   code: string;
   partner_id: string;
   total: number;
+  menu_discount: number; // giảm toàn menu đã trừ trong total
   paid_day: string; // YYYY-MM-DD giờ Việt Nam
   sale_id: string | null;
   sale_commission_rate: number | null;
@@ -63,6 +68,8 @@ export const MOCK_SALE_ID = "00000000-0000-4000-a000-000000000001";
 export const MOCK_SALE_OFF_ID = "00000000-0000-4000-a000-000000000002";
 export const MOCK_MENU_ID = "00000000-0000-4000-9000-000000000001";
 export { MOCK_TOPPING_ALOE, MOCK_TOPPING_PEARL, MOCK_TOPPING_POPPING, MOCK_TOPPING_WHITE_PEARL };
+export const MOCK_MENU_DISCOUNT_ID = "00000000-0000-4000-c000-000000000001";
+export const MOCK_MENU_DISCOUNT_OFF_ID = "00000000-0000-4000-c000-000000000002";
 const MOCK_PARTNER_MAY = "00000000-0000-4000-8000-000000000002";
 const MOCK_PARTNER_SAN = "00000000-0000-4000-8000-000000000003";
 
@@ -125,6 +132,11 @@ function fresh(): AdminState {
         conditions: [{ kind: "min_subtotal", amount: 50000 }],
       }),
     ],
+    // Một đợt đang chạy ở Quán test và một đợt đang tắt trùng giờ với nó (bật lại thì báo trùng).
+    menuDiscounts: [
+      menuDiscountSeed(MOCK_MENU_DISCOUNT_ID, now, { name: "Khai trương", percent: 5, starts: -1, ends: 72 }),
+      menuDiscountSeed(MOCK_MENU_DISCOUNT_OFF_ID, now, { name: "Cuối tuần", percent: 10, starts: 24, ends: 48, active: false }),
+    ],
     qrcodes: [
       {
         partner_id: MOCK_PARTNER_ID,
@@ -139,7 +151,7 @@ function fresh(): AdminState {
     adjustments: [],
     // Hôm nay: Quán test từng thuộc Chị Hạnh (đơn TST-0002) trước khi chuyển sang Anh Tuấn ⇒ "Đã chuyển".
     paidOrders: [
-      paidSeed("MAY-1042", MOCK_PARTNER_MAY, 85_000, MOCK_SALE_ID, 0.04),
+      { ...paidSeed("MAY-1042", MOCK_PARTNER_MAY, 85_000, MOCK_SALE_ID, 0.04), menu_discount: 9_500 },
       paidSeed("MAY-1043", MOCK_PARTNER_MAY, 120_000, MOCK_SALE_ID, 0.04),
       paidSeed("TST-0001", MOCK_PARTNER_ID, 64_000, MOCK_SALE_ID, 0.05),
       paidSeed("TST-0002", MOCK_PARTNER_ID, 45_000, MOCK_SALE_OFF_ID, 0.035),
@@ -154,7 +166,7 @@ function toppingSeed(id: string, name: string, price: number, sort: number): Omi
 }
 
 function paidSeed(code: string, partner_id: string, total: number, sale_id: string | null, rate: number | null): PaidOrder {
-  return { code, partner_id, total, paid_day: todayISO(), sale_id, sale_commission_rate: rate };
+  return { code, partner_id, total, menu_discount: 0, paid_day: todayISO(), sale_id, sale_commission_rate: rate };
 }
 
 function partnerSeed(
@@ -196,6 +208,26 @@ function campaignSeed(id: string, now: string, x: Partial<Omit<Campaign, "status
     created_at: now,
     updated_at: now,
     ...x,
+  };
+}
+
+// menuDiscountSeed: starts/ends tính bằng giờ so với lúc tạo state.
+function menuDiscountSeed(
+  id: string,
+  now: string,
+  x: { name: string; percent: number; starts: number; ends: number; active?: boolean },
+): Omit<MenuDiscount, "status"> {
+  const at = (hours: number) => new Date(Date.parse(now) + hours * 3_600_000).toISOString();
+  return {
+    id,
+    name: x.name,
+    percent: x.percent,
+    starts_at: at(x.starts),
+    ends_at: at(x.ends),
+    active: x.active ?? true,
+    partner_ids: [MOCK_PARTNER_ID],
+    created_at: now,
+    updated_at: now,
   };
 }
 
@@ -486,6 +518,8 @@ function commissionRows(url: URL): CommissionLine[] {
       ...range,
       paid_count: paid.length,
       revenue: paid.reduce((s, o) => s + o.total, 0),
+      menu_discount_total: paid.reduce((s, o) => s + o.menu_discount, 0),
+      menu_discount_count: paid.filter((o) => o.menu_discount > 0).length,
       failed_count: 0,
       commission,
       adjustments_total,
@@ -565,6 +599,55 @@ function checkCampaign(b: CampaignInput): CampaignInput | Response {
   if (!b.partner_ids?.length) fields.partner_ids = "Chọn ít nhất một quán";
   if (b.starts_at && b.ends_at && b.ends_at <= b.starts_at) fields.ends_at = "Phải sau ngày bắt đầu";
   return Object.keys(fields).length > 0 ? invalid(fields) : { ...b, name: b.name.trim() };
+}
+
+type StoredMenuDiscount = AdminState["menuDiscounts"][number];
+
+// menuDiscountStatus: cùng thứ tự với API (tắt đứng trước hết hạn, rồi sắp tới, đang chạy).
+function menuDiscountStatus(d: StoredMenuDiscount, now = Date.now()): MenuDiscountStatus {
+  if (!d.active) return "off";
+  if (now >= Date.parse(d.ends_at)) return "expired";
+  if (now < Date.parse(d.starts_at)) return "scheduled";
+  return "running";
+}
+
+const menuDiscountView = (d: StoredMenuDiscount): MenuDiscount => ({ ...d, status: menuDiscountStatus(d) });
+const menuDiscountNotFound = () => err(404, "MENU_DISCOUNT_NOT_FOUND", "Không tìm thấy đợt giảm giá");
+const MENU_DISCOUNT_RANK: Record<MenuDiscountStatus, number> = { running: 0, scheduled: 1, off: 2, expired: 3 };
+
+// checkMenuDiscount: kiểm như service.validate và checkPartners của API, cùng thứ tự và cùng câu báo lỗi.
+// Hai đợt chạm mốc (một đợt hết đúng lúc đợt kia bắt đầu) không tính là trùng; đợt đang tắt không cần kiểm trùng.
+function checkMenuDiscount(b: MenuDiscountInput, selfId: string | null): MenuDiscountInput | Response {
+  const name = (b.name ?? "").trim();
+  if (!name) return invalid({ name: "Không được để trống" });
+  if ([...name].length > 40) return invalid({ name: "Tên đợt tối đa 40 ký tự" });
+  if (!Number.isInteger(b.percent) || b.percent < 1 || b.percent > 99) return invalid({ percent: "Mức giảm từ 1% đến 99%" });
+  const start = b.starts_at ? Date.parse(b.starts_at) : NaN;
+  const end = b.ends_at ? Date.parse(b.ends_at) : NaN;
+  if (Number.isNaN(start)) return invalid({ starts_at: "Chọn thời gian bắt đầu" });
+  if (Number.isNaN(end)) return invalid({ ends_at: "Chọn thời gian kết thúc" });
+  if (start >= end) return invalid({ ends_at: "Thời gian kết thúc phải sau thời gian bắt đầu" });
+  const partnerIds = [...new Set(b.partner_ids ?? [])];
+  if (partnerIds.length === 0) return invalid({ partner_ids: "Chọn ít nhất một quán" });
+  if (partnerIds.some((id) => !state.partners.some((p) => p.id === id))) return invalid({ partner_ids: "Có quán không còn tồn tại" });
+  const input = { ...b, name, partner_ids: partnerIds };
+  const overlap = b.active ? menuDiscountOverlap(input, selfId) : null;
+  return overlap ?? input;
+}
+
+function menuDiscountOverlap(b: MenuDiscountInput, selfId: string | null): Response | null {
+  const start = Date.parse(b.starts_at);
+  const end = Date.parse(b.ends_at);
+  for (const o of state.menuDiscounts) {
+    if (o.id === selfId || !o.active || !(Date.parse(o.starts_at) < end && start < Date.parse(o.ends_at))) continue;
+    const partnerId = b.partner_ids.find((id) => o.partner_ids.includes(id));
+    if (!partnerId) continue;
+    const partner = state.partners.find((p) => p.id === partnerId)?.name ?? "Quán";
+    return invalid({
+      partner_ids: `${partner} đã có đợt '${o.name}' (${formatVNShort(o.starts_at)}–${formatVNShort(o.ends_at)}) trùng thời gian`,
+    });
+  }
+  return null;
 }
 
 export const adminHandlers: HttpHandler[] = [
@@ -823,6 +906,52 @@ export const adminHandlers: HttpHandler[] = [
     return new HttpResponse(null, { status: 204 });
   }),
 
+  http.get("/api/seller/menu-discounts", () => {
+    const list = state.menuDiscounts
+      .map(menuDiscountView)
+      .sort((a, b) => MENU_DISCOUNT_RANK[a.status] - MENU_DISCOUNT_RANK[b.status] || a.starts_at.localeCompare(b.starts_at));
+    return HttpResponse.json({ menu_discounts: list });
+  }),
+  http.get("/api/seller/menu-discounts/:id", ({ params }) => {
+    const d = state.menuDiscounts.find((x) => x.id === params.id);
+    return d ? HttpResponse.json(menuDiscountView(d)) : menuDiscountNotFound();
+  }),
+  http.post("/api/seller/menu-discounts", async ({ request }) => {
+    const ok = checkMenuDiscount((await request.json()) as MenuDiscountInput, null);
+    if (ok instanceof Response) return ok;
+    const now = new Date().toISOString();
+    const d: StoredMenuDiscount = { ...ok, id: newId(), created_at: now, updated_at: now };
+    state.menuDiscounts.push(d);
+    return HttpResponse.json(menuDiscountView(d), { status: 201 });
+  }),
+  http.put("/api/seller/menu-discounts/:id", async ({ params, request }) => {
+    const d = state.menuDiscounts.find((x) => x.id === params.id);
+    if (!d) return menuDiscountNotFound();
+    const ok = checkMenuDiscount((await request.json()) as MenuDiscountInput, d.id);
+    if (ok instanceof Response) return ok;
+    Object.assign(d, ok, { updated_at: new Date().toISOString() });
+    return HttpResponse.json(menuDiscountView(d));
+  }),
+  http.put("/api/seller/menu-discounts/:id/active", async ({ params, request }) => {
+    const d = state.menuDiscounts.find((x) => x.id === params.id);
+    if (!d) return menuDiscountNotFound();
+    const { active } = (await request.json()) as { active?: unknown };
+    if (typeof active !== "boolean") return invalid({ active: "Bắt buộc" });
+    // Bật lại thì kiểm trùng như khi tạo; tắt thì không cần.
+    if (active && !d.active) {
+      const overlap = menuDiscountOverlap({ ...d, active }, d.id);
+      if (overlap) return overlap;
+    }
+    Object.assign(d, { active, updated_at: new Date().toISOString() });
+    return HttpResponse.json(menuDiscountView(d));
+  }),
+  http.delete("/api/seller/menu-discounts/:id", ({ params }) => {
+    const i = state.menuDiscounts.findIndex((x) => x.id === params.id);
+    if (i < 0) return menuDiscountNotFound();
+    state.menuDiscounts.splice(i, 1);
+    return new HttpResponse(null, { status: 204 });
+  }),
+
   http.get("/api/seller/partners", () => HttpResponse.json({ partners: state.partners.map(partnerView) })),
   http.get("/api/seller/partners/:id", ({ params }) => {
     const p = state.partners.find((x) => x.id === params.id);
@@ -896,12 +1025,14 @@ export const adminHandlers: HttpHandler[] = [
       (t, r) => ({
         paid_count: t.paid_count + r.paid_count,
         revenue: t.revenue + r.revenue,
+        menu_discount_total: t.menu_discount_total + r.menu_discount_total,
+        menu_discount_count: t.menu_discount_count + r.menu_discount_count,
         failed_count: t.failed_count + r.failed_count,
         commission: t.commission + r.commission,
         adjustments_total: t.adjustments_total + r.adjustments_total,
         net: t.net + r.net,
       }),
-      { paid_count: 0, revenue: 0, failed_count: 0, commission: 0, adjustments_total: 0, net: 0 },
+      { paid_count: 0, revenue: 0, menu_discount_total: 0, menu_discount_count: 0, failed_count: 0, commission: 0, adjustments_total: 0, net: 0 },
     );
     return HttpResponse.json({ rows, total });
   }),
@@ -931,6 +1062,7 @@ export const adminHandlers: HttpHandler[] = [
       `Hoa hồng ${r.partner_name}: ${r.from} – ${r.to}`,
       `Đơn thu tiền: ${r.paid_count}`,
       `Doanh thu: ${formatVND(r.revenue)}`,
+      ...(r.menu_discount_total > 0 ? [`Giảm giá toàn menu: −${formatVND(r.menu_discount_total)} (${r.menu_discount_count} đơn)`] : []),
       `Hoa hồng: ${formatVND(r.commission)}`,
       `Điều chỉnh: ${formatVND(r.adjustments_total)}`,
       `Phải trả: ${formatVND(r.net)}`,

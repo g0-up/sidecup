@@ -17,6 +17,7 @@ import {
   lineFor,
   lineUnit,
   MAX_TOPPING_QTY,
+  menuDiscountOf,
   orderVerb,
   qtyOf,
   refreshPrices,
@@ -32,6 +33,7 @@ import { CartBar } from "./components/cart-bar";
 import { CartSheet } from "./components/cart-sheet";
 import { OfferList, TodayOffers } from "./components/offer-list";
 import { LoadError } from "./components/load-error";
+import { MenuDiscountBanner } from "./components/menu-discount-banner";
 import { MenuHeader } from "./components/menu-header";
 import { MyOrders } from "./components/my-orders";
 import { OrderingBanner } from "./components/ordering-banner";
@@ -107,6 +109,20 @@ function MenuPage({ token }: { token: string }) {
     items,
     campaigns.map((c) => c.id),
   );
+  // Giá menu đổi theo đợt giảm toàn menu thì giỏ giữ nguyên món mà tiền đổi: báo giá lại ưu đãi theo giá mới.
+  const pricing = menu ? JSON.stringify(menu.menu_discount) : null;
+  const lastPricing = useRef(pricing);
+  const refreshQuote = quote.refresh;
+  useEffect(() => {
+    if (pricing === lastPricing.current) return;
+    const first = lastPricing.current === null;
+    lastPricing.current = pricing;
+    if (!first) refreshQuote();
+  }, [pricing, refreshQuote]);
+  const menuDiscount =
+    menu?.menu_discount && menuDiscountOf(cart, products) > 0
+      ? { name: menu.menu_discount.name, percent: menu.menu_discount.percent, amount: menuDiscountOf(cart, products) }
+      : null;
   const [selected, setSelected] = useState<string | null>(null);
   const rows = offerRows(campaigns, quote.state, quote.key);
   const keep = quote.state.status === "error" ? null : reconcileSelection(selected, rows);
@@ -180,7 +196,11 @@ function MenuPage({ token }: { token: string }) {
         {
           items,
           note: note.trim() || undefined,
-          ...(co.kind === "campaign" ? { campaign_id: co.campaign_id, expected_total: co.expected_total } : {}),
+          // Luôn gửi tổng đang hiện: giá đổi (đợt giảm toàn menu vừa bắt đầu hay hết) thì server trả 409 thay vì
+          // tạo đơn với số khách chưa thấy.
+          ...(co.kind === "campaign"
+            ? { campaign_id: co.campaign_id, expected_total: co.expected_total }
+            : { expected_total: co.total }),
           phone: normalizePhone(phone),
           name: name.trim() || undefined,
           address: address.trim() || undefined,
@@ -200,6 +220,8 @@ function MenuPage({ token }: { token: string }) {
       } else if (e.code === "CAMPAIGN_UNAVAILABLE") {
         // 409 không tạo đơn nên giữ idempotency key; tổng chỉ lệch thì giữ lựa chọn, báo giá lại để khách xem số mới.
         if (e.details.reason !== "total_changed") setSelected(null);
+        // Giá món đổi thì menu đang hiện đã cũ: tải lại để giỏ lấy giá mới, rồi báo giá lại.
+        else void reload();
         quote.refresh();
         const hint = typeof e.details.hint === "string" && e.details.hint;
         dispatchSubmit({ type: "fail", message: hint || "Ưu đãi không còn áp dụng, vui lòng xem lại giỏ hàng" });
@@ -277,6 +299,7 @@ function MenuPage({ token }: { token: string }) {
     <div className="mx-auto min-h-dvh max-w-md pb-[calc(6rem+env(safe-area-inset-bottom))]">
       <MenuHeader menu={m} />
       <OrderingBanner ordering={m.ordering} />
+      <MenuDiscountBanner discount={m.menu_discount} />
       <MyOrders orders={m.my_orders} />
       <TodayOffers campaigns={campaigns} />
       <MenuBrowser
@@ -286,6 +309,7 @@ function MenuPage({ token }: { token: string }) {
         canAdd={() => canAdd(cart)}
         onAdd={addOne}
         onRemove={removeOne}
+        discountPercent={m.menu_discount?.percent ?? null}
       />
       <p role="status" className="sr-only">
         {announcement}
@@ -343,6 +367,7 @@ function MenuPage({ token }: { token: string }) {
         submit={submit}
         onSubmit={() => void placeOrder()}
         checkout={co}
+        menuDiscount={menuDiscount}
         lineDiscounts={discounts}
         offers={
           <OfferList

@@ -28,7 +28,7 @@ function offer(id: string, o: Partial<QuoteOffer>): QuoteOffer {
 const ready = (offers: QuoteOffer[], k = key): QuoteState => ({
   status: "ready",
   cartKey: k,
-  quote: { subtotal: 60000, offers },
+  quote: { subtotal: 60000, list_subtotal: 60000, offers },
 });
 
 describe("lựa chọn ưu đãi", () => {

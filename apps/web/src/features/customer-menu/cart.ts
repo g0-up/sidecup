@@ -170,6 +170,15 @@ const findVariant = (products: MenuProduct[], r: VariantRef) => {
   return { product, variant: product?.variants.find((v) => v.temperature === r.temperature) };
 };
 
+// menuDiscountOf: phần giảm toàn menu của giỏ, (giá gốc − giá bán) × số món, cùng cách server tính khi tạo đơn.
+// Chỉ tính dòng đã đồng bộ giá với menu; topping không được giảm.
+export function menuDiscountOf(state: CartState, products: MenuProduct[]): number {
+  return state.reduce((sum, l) => {
+    const { variant } = findVariant(products, l);
+    return variant?.list_price && variant.price === l.unitPrice ? sum + (variant.list_price - l.unitPrice) * l.qty : sum;
+  }, 0);
+}
+
 // unavailableVariants: loại trong giỏ đã hết, bị bỏ hoặc món không còn trên menu → khoá nút đặt tới khi bỏ dòng.
 export function unavailableVariants(state: CartState, products: MenuProduct[]): VariantRef[] {
   const out: VariantRef[] = [];

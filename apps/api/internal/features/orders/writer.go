@@ -81,9 +81,9 @@ func (Writer) Insert(ctx context.Context, tx *gorm.DB, o *Order) (*Order, bool, 
 	tx = tx.WithContext(ctx)
 	const sql = `INSERT INTO orders (
 		code, qr_token, partner_id, partner_name, table_label, items, note, total,
-		subtotal, campaign_id, campaign_snapshot, discount_total,
+		subtotal, campaign_id, campaign_snapshot, discount_total, menu_discount_total, menu_discount_snapshot,
 		status, customer_phone, customer_name, customer_address, client_id, idempotency_key, created_at, updated_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sent', ?, ?, ?, ?, ?, ?, ?)
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sent', ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT (idempotency_key) DO NOTHING
 	RETURNING *`
 
@@ -94,7 +94,7 @@ func (Writer) Insert(ctx context.Context, tx *gorm.DB, o *Order) (*Order, bool, 
 		}
 		var out Order
 		res := tx.Raw(sql, code, o.QRToken, o.PartnerID, o.PartnerName, o.TableLabel, o.Items, o.Note, o.Total,
-			o.Subtotal, o.CampaignID, o.CampaignSnapshot, o.DiscountTotal, o.CustomerPhone, o.CustomerName, o.CustomerAddress, o.ClientID, o.IdempotencyKey, o.CreatedAt, o.CreatedAt).Scan(&out)
+			o.Subtotal, o.CampaignID, o.CampaignSnapshot, o.DiscountTotal, o.MenuDiscountTotal, o.MenuDiscountSnapshot, o.CustomerPhone, o.CustomerName, o.CustomerAddress, o.ClientID, o.IdempotencyKey, o.CreatedAt, o.CreatedAt).Scan(&out)
 		if res.Error != nil {
 			if isUniqueViolation(res.Error, "orders_code_key") && attempt < maxCodeAttempts {
 				if err := tx.RollbackTo("order_insert").Error; err != nil {
@@ -126,6 +126,9 @@ func checkMoney(o *Order) error {
 		if want := (it.UnitPrice + it.ToppingsPrice()) * int64(it.Qty); it.LineTotal != want {
 			return fmt.Errorf("orders.Writer: dòng %d thành tiền %d khác (giá món + topping) × số lượng = %d", i, it.LineTotal, want)
 		}
+		if it.ListPrice != 0 && it.ListPrice <= it.UnitPrice {
+			return fmt.Errorf("orders.Writer: dòng %d giá gốc %d không lớn hơn giá bán %d", i, it.ListPrice, it.UnitPrice)
+		}
 		own := it.UnitPrice * int64(it.Qty)
 		if it.Discount < 0 || it.Discount > own {
 			return fmt.Errorf("orders.Writer: dòng %d giảm %d ngoài [0, %d] (tiền món)", i, it.Discount, own)
@@ -144,6 +147,11 @@ func checkMoney(o *Order) error {
 			o.DiscountTotal, lineDiscount, o.OrderDiscount)
 	case o.Total != o.Subtotal-o.DiscountTotal:
 		return fmt.Errorf("orders.Writer: total %d khác subtotal %d - discount_total %d", o.Total, o.Subtotal, o.DiscountTotal)
+	case o.MenuDiscountTotal != MenuDiscountOf(o.Items):
+		return fmt.Errorf("orders.Writer: menu_discount_total %d khác tổng giảm toàn menu của các dòng %d",
+			o.MenuDiscountTotal, MenuDiscountOf(o.Items))
+	case (o.MenuDiscountSnapshot == nil) != (o.MenuDiscountTotal == 0):
+		return errors.New("orders.Writer: menu_discount_snapshot và menu_discount_total phải cùng có hoặc cùng không")
 	case (o.CampaignID == nil) != (o.CampaignSnapshot == nil):
 		return errors.New("orders.Writer: campaign_id và campaign_snapshot phải cùng có hoặc cùng không")
 	case (o.CampaignID == nil) != (o.DiscountTotal == 0):

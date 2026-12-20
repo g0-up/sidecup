@@ -302,10 +302,14 @@ func TestOrderWithBuyGetCampaign(t *testing.T) {
 	reason, _ = unavailable(t, campaignOrder(cust, f, uuid.NewString(), cid, 30000, line(f.Tea, 3)))
 	assert.Equal(t, "inactive", reason)
 
-	r = campaignOrder(cust, f, uuid.NewString(), "", 1, line(f.Tea, 3))
+	// Không có ưu đãi: expected_total không bắt buộc, nhưng gửi thì phải khớp total (giá có thể vừa đổi
+	// vì đợt giảm toàn menu bắt đầu hay kết thúc).
+	reason, _ = unavailable(t, campaignOrder(cust, f, uuid.NewString(), "", 1, line(f.Tea, 3)))
+	assert.Equal(t, orders.ReasonTotalChanged, reason)
+	r = campaignOrder(cust, f, uuid.NewString(), "", 45000, line(f.Tea, 3))
 	require.Equal(t, http.StatusCreated, r.Code, string(r.Body))
 	r.JSON(t, &o)
-	assert.Equal(t, int64(45000), o.Total, "không có ưu đãi thì bỏ qua expected_total")
+	assert.Equal(t, int64(45000), o.Total)
 }
 
 var amount5k = map[string]any{"type": "amount", "value": 5000}

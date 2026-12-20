@@ -18,6 +18,7 @@ import (
 	"sidecup/api/internal/features/campaigns"
 	"sidecup/api/internal/features/categories"
 	"sidecup/api/internal/features/menu"
+	"sidecup/api/internal/features/menudiscounts"
 	"sidecup/api/internal/features/menus"
 	"sidecup/api/internal/features/notifications"
 	"sidecup/api/internal/features/orders"
@@ -44,7 +45,7 @@ func TestMigrateRoundTrip(t *testing.T) {
 	require.NoError(t, db.Migrate(url, db.Up))
 	v, _, err = db.Version(url)
 	require.NoError(t, err)
-	assert.Equal(t, uint(17), v)
+	assert.Equal(t, uint(18), v)
 }
 
 // Chuyển món ẩn theo quán sang menu: mỗi quán vẫn hiện đúng các món như trước, tên menu không trùng.
@@ -522,6 +523,76 @@ func TestCampaignsMigrationBackfillsSubtotal(t *testing.T) {
 	assert.Zero(t, discount)
 }
 
+// Đợt giảm toàn menu: tên 1–40 ký tự, giảm 1–99%, bắt đầu trước khi kết thúc. Đơn có phần giảm toàn menu
+// thì phải có snapshot đợt và ngược lại; xoá quán thì liên kết đợt–quán tự mất.
+func TestMenuDiscountConstraints(t *testing.T) {
+	gdb := testdb.Open(t)
+	partner := testdb.SeedPartner(t, gdb, testdb.PartnerOpts{Name: "Quán Mây"})
+	check := func(err error, constraint string) {
+		t.Helper()
+		var pgErr *pgconn.PgError
+		require.ErrorAs(t, err, &pgErr)
+		assert.Equal(t, constraint, pgErr.ConstraintName)
+	}
+	discount := func(name string, percent int, starts, ends string) error {
+		return gdb.Exec(`INSERT INTO menu_discounts (name, percent, starts_at, ends_at) VALUES (?, ?, ?, ?)`,
+			name, percent, starts, ends).Error
+	}
+	check(discount("  ", 5, "2026-12-20T08:00:00Z", "2026-12-22T08:00:00Z"), "menu_discounts_name_check")
+	check(discount(strings.Repeat("a", 41), 5, "2026-12-20T08:00:00Z", "2026-12-22T08:00:00Z"), "menu_discounts_name_check")
+	check(discount("Khai trương", 0, "2026-12-20T08:00:00Z", "2026-12-22T08:00:00Z"), "menu_discounts_percent_check")
+	check(discount("Khai trương", 100, "2026-12-20T08:00:00Z", "2026-12-22T08:00:00Z"), "menu_discounts_percent_check")
+	check(discount("Khai trương", 5, "2026-12-22T08:00:00Z", "2026-12-22T08:00:00Z"), "menu_discounts_window_check")
+
+	var mid string
+	require.NoError(t, gdb.Raw(`INSERT INTO menu_discounts (name, percent, starts_at, ends_at)
+		VALUES ('Khai trương', 5, '2026-12-20T08:00:00Z', '2026-12-22T08:00:00Z') RETURNING id`).Row().Scan(&mid))
+	require.NoError(t, gdb.Exec(`INSERT INTO menu_discount_partners (menu_discount_id, partner_id) VALUES (?, ?)`, mid, partner).Error)
+
+	insert := func(key string, menuDiscount int64, snapshot any) error {
+		return gdb.Exec(`INSERT INTO orders (code, qr_token, partner_id, partner_name, table_label, items, subtotal,
+			total, menu_discount_total, menu_discount_snapshot, status, client_id, idempotency_key)
+			VALUES (?, 't', ?, 'Quán Mây', 'B1', '[]', 24000, 24000, ?, ?::jsonb, 'sent', 'c', ?)`,
+			key, partner, menuDiscount, snapshot, key).Error
+	}
+	check(insert("M00001", 1000, nil), "orders_menu_discount_check")
+	check(insert("M00002", 0, `{"name":"Khai trương","percent":5}`), "orders_menu_discount_check")
+	check(insert("M00003", -1, `{"name":"Khai trương","percent":5}`), "orders_menu_discount_total_check")
+	require.NoError(t, insert("M00004", 1000, `{"name":"Khai trương","percent":5}`))
+	require.NoError(t, insert("M00005", 0, nil))
+
+	require.NoError(t, gdb.Exec(`DELETE FROM orders`).Error)
+	require.NoError(t, gdb.Exec(`DELETE FROM partners WHERE id = ?`, partner).Error)
+	var n int64
+	require.NoError(t, gdb.Raw(`SELECT count(*) FROM menu_discount_partners`).Scan(&n).Error)
+	assert.Zero(t, n, "xoá quán thì liên kết đợt–quán mất")
+}
+
+// Đơn cũ không có phần giảm toàn menu sau migration; lùi rồi lên lại chạy được.
+func TestMenuDiscountsMigrationKeepsOrders(t *testing.T) {
+	gdb := testdb.Open(t)
+	url := testdb.URL()
+	t.Cleanup(func() { require.NoError(t, db.Migrate(url, db.Up)) })
+	partner := testdb.SeedPartner(t, gdb, testdb.PartnerOpts{Name: "Quán Mây"})
+	require.NoError(t, db.MigrateTo(url, 17))
+
+	var id string
+	require.NoError(t, gdb.Raw(`INSERT INTO orders (code, qr_token, partner_id, partner_name, table_label, items, subtotal,
+		total, status, client_id, idempotency_key) VALUES ('OLD001', 't', ?, 'Quán Mây', 'B1', '[]', 45000, 45000, 'sent', 'c', 'k-old')
+		RETURNING id`, partner).Row().Scan(&id))
+
+	require.NoError(t, db.MigrateTo(url, 18))
+	var total int64
+	var snapshot *string
+	require.NoError(t, gdb.Raw(`SELECT menu_discount_total, menu_discount_snapshot::text FROM orders WHERE id = ?`, id).
+		Row().Scan(&total, &snapshot))
+	assert.Zero(t, total)
+	assert.Nil(t, snapshot)
+
+	require.NoError(t, db.MigrateTo(url, 17))
+	require.NoError(t, db.MigrateTo(url, 18))
+}
+
 // TestModelsMatchSchema bắt lệch giữa struct GORM và migration (không dùng AutoMigrate).
 func TestModelsMatchSchema(t *testing.T) {
 	gdb := testdb.Open(t)
@@ -531,6 +602,7 @@ func TestModelsMatchSchema(t *testing.T) {
 		&toppings.Topping{}, &toppings.ProductTopping{},
 		&orders.Order{}, &orders.Event{}, &reports.Adjustment{}, &menu.PageView{}, &sales.Sale{},
 		&campaigns.Campaign{}, &campaigns.CampaignPartner{},
+		&menudiscounts.MenuDiscount{}, &menudiscounts.MenuDiscountPartner{},
 		&settings.Settings{}, &notifications.Outbox{}, &notifications.Heartbeat{}, &zalo.Account{},
 	}
 	cache := &sync.Map{}

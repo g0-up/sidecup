@@ -13,6 +13,7 @@ import (
 	"sidecup/api/internal/features/campaigns"
 	"sidecup/api/internal/features/campaigns/promo"
 	"sidecup/api/internal/features/menu"
+	"sidecup/api/internal/features/menudiscounts"
 	"sidecup/api/internal/features/notifications"
 	"sidecup/api/internal/features/settings"
 	"sidecup/api/internal/platform/apperr"
@@ -131,9 +132,18 @@ func (s *Service) Create(ctx context.Context, token, clientID, idemKey string, r
 		if err := menu.OrderingGate(table.Partner, table.Settings, now, s.clock.Location()).Err(); err != nil {
 			return err
 		}
-		items, total, err := MergeLines(req.Items, catalogOf(table))
+		md, err := menudiscounts.ActiveForPartner(ctx, tx, table.Partner.ID, now)
 		if err != nil {
 			return err
+		}
+		items, total, err := MergeLines(req.Items, catalogOf(table, md))
+		if err != nil {
+			return err
+		}
+		// Không có ưu đãi thì tổng phải trả là total; khách gửi tổng đã thấy thì so luôn, để đợt giảm vừa bắt
+		// đầu hay hết giữa lúc xem giỏ và lúc đặt không tạo đơn với giá khách chưa thấy.
+		if req.CampaignID == nil && req.ExpectedTotal != nil && total != *req.ExpectedTotal {
+			return errCampaignUnavailable(ReasonTotalChanged, "Giá vừa thay đổi, vui lòng xem lại giỏ hàng")
 		}
 
 		o := &Order{
@@ -141,6 +151,9 @@ func (s *Service) Create(ctx context.Context, token, clientID, idemKey string, r
 			Items: items, Note: note, Subtotal: total, Total: total, CustomerPhone: phone,
 			CustomerName: name, CustomerAddress: address,
 			ClientID: clientID, IdempotencyKey: idemKey, CreatedAt: now,
+		}
+		if o.MenuDiscountTotal = MenuDiscountOf(items); o.MenuDiscountTotal > 0 {
+			o.MenuDiscountSnapshot = snapshotOfMenuDiscount(md)
 		}
 		if req.CampaignID != nil {
 			// Khoá dòng chiến dịch trước khi đếm lượt: các đơn cùng chiến dịch xếp hàng ở đây.
@@ -220,8 +233,9 @@ func trimmed(s *string) *string {
 	return nil
 }
 
-// catalogOf dựng bảng giá từ menu của bàn; đặt đơn và báo giá dùng chung.
-func catalogOf(table menu.Table) Catalog {
+// catalogOf dựng bảng giá từ menu của bàn và đợt giảm toàn menu đang chạy (nil khi không có);
+// đặt đơn và báo giá dùng chung. Giá loại món là giá bán, topping giữ giá.
+func catalogOf(table menu.Table, md *menudiscounts.Active) Catalog {
 	catalog := make(Catalog, len(table.Products))
 	for _, p := range table.Products {
 		var tops []PricedTopping
@@ -229,13 +243,29 @@ func catalogOf(table menu.Table) Catalog {
 			tops = append(tops, PricedTopping{ID: t.ID, Name: t.Name, Price: t.Price})
 		}
 		for _, v := range p.Variants {
+			price, listPrice := md.Price(v.Price)
 			catalog.Add(Priced{
-				ProductID: p.ID, Name: p.Name, Temperature: v.Temperature, VolumeML: v.VolumeML, Price: v.Price,
-				HasSweet: p.HasSweet, HasIce: v.HasIce, Available: v.Available, Toppings: tops,
+				ProductID: p.ID, Name: p.Name, Temperature: v.Temperature, VolumeML: v.VolumeML, Price: price,
+				ListPrice: listPrice, HasSweet: p.HasSweet, HasIce: v.HasIce, Available: v.Available, Toppings: tops,
 			})
 		}
 	}
 	return catalog
+}
+
+// menuDiscountName và menuDiscountPercent đọc snapshot giảm toàn menu của đơn; rỗng/0 khi đơn không được giảm.
+func menuDiscountName(o *Order) string {
+	if o.MenuDiscountSnapshot == nil {
+		return ""
+	}
+	return o.MenuDiscountSnapshot.Name
+}
+
+func menuDiscountPercent(o *Order) int {
+	if o.MenuDiscountSnapshot == nil {
+		return 0
+	}
+	return o.MenuDiscountSnapshot.Percent
 }
 
 // campaignName là tên ưu đãi trong snapshot của đơn; rỗng khi đơn không dùng ưu đãi.
@@ -532,6 +562,7 @@ func (s *Service) notification(kind, recipient string, o *Order) notifications.N
 			OrderID: o.ID, Code: o.Code, PartnerName: o.PartnerName, TableLabel: o.TableLabel,
 			Status: string(o.Status), CancelReason: deref(o.CancelReason), Total: o.Total, ItemsSummary: o.Items.Summary(),
 			ItemLines: o.Items.Lines(), DiscountTotal: o.DiscountTotal, CampaignName: campaignName(o),
+			MenuDiscountTotal: o.MenuDiscountTotal, MenuDiscountName: menuDiscountName(o), MenuDiscountPercent: menuDiscountPercent(o),
 			SellerURL: s.baseURL + "/seller/orders/" + o.ID.String(),
 			OrderURL:  s.baseURL + "/o/" + o.ID.String(),
 		},

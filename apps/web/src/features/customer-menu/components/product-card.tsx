@@ -3,6 +3,8 @@ import type { MenuProduct, MenuVariant } from "../api";
 import { VariantRow } from "./variant-row";
 
 export interface CardActions {
+  // Phần trăm của đợt giảm toàn menu đang chạy, để gắn nhãn "−p%" ở món được giảm; null khi không có đợt.
+  discountPercent: number | null;
   qtyOf: (product: MenuProduct, variant: MenuVariant) => number;
   canAdd: (product: MenuProduct, variant: MenuVariant) => boolean;
   onAdd: (product: MenuProduct, variant: MenuVariant) => void;
@@ -19,6 +21,7 @@ interface Props extends CardActions {
 export function ProductCard({ product: p, showThumb, ...actions }: Props) {
   // Hết mọi loại: chữ xám đủ tương phản thay cho mờ cả thẻ (opacity làm chữ tụt dưới 4.5:1).
   const soldOut = p.variants.every((v) => !v.available);
+  const discounted = actions.discountPercent !== null && p.variants.some((v) => v.list_price);
   return (
     // Đường kẻ giữa các món thụt vào hai bên (không chạy sát mép màn) cho trang đỡ rối.
     <li className="relative flex gap-3.5 p-4 not-first:before:absolute not-first:before:inset-x-4 not-first:before:top-0 not-first:before:border-t not-first:before:border-border/70">
@@ -43,6 +46,11 @@ export function ProductCard({ product: p, showThumb, ...actions }: Props) {
       <div className="min-w-0 flex-1">
         <h3 className={cn("mt-0.5 line-clamp-2 text-base leading-snug font-semibold break-words", soldOut && "text-muted-foreground")}>
           {p.name}
+          {discounted && (
+            <span className="ml-1.5 inline-block rounded-md bg-success/10 px-1.5 align-[2px] text-xs font-semibold text-success">
+              −{actions.discountPercent}%
+            </span>
+          )}
         </h3>
         {p.variants.map((v) => (
           <VariantRow
