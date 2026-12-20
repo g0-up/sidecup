@@ -55,3 +55,15 @@ func TestRenderShowsCampaignDiscount(t *testing.T) {
 	assert.Contains(t, got, "Ưu đãi Mua 2 tặng 1: −15.000đ\nTổng: 30.000đ")
 	assert.NotContains(t, RenderCustomerStatus(Payload{Status: "accepted", Total: 30000}), "Ưu đãi")
 }
+
+// Dòng món in giá đã giảm toàn menu (24.000đ thay cho 25.000đ), nên phần giảm toàn menu chỉ là ghi chú:
+// cộng dòng món rồi trừ ưu đãi ra đúng Tổng (48.000 − 15.000 = 33.000).
+func TestRenderShowsMenuDiscountBeforeCampaign(t *testing.T) {
+	got := RenderCustomerStatus(Payload{Status: "accepted", Total: 33000, DiscountTotal: 15000, CampaignName: "Mua 2 tặng 1",
+		ItemLines:         []string{"2 Cà phê sữa (lạnh, 500ml): 48.000đ"},
+		MenuDiscountTotal: 2000, MenuDiscountName: "Khai trương", MenuDiscountPercent: 5})
+	assert.Contains(t, got, "2 Cà phê sữa (lạnh, 500ml): 48.000đ\nGiá món đã giảm Khai trương −5% (bớt 2.000đ)\n"+
+		"Ưu đãi Mua 2 tặng 1: −15.000đ\nTổng: 33.000đ")
+	assert.NotContains(t, got, ": −2.000đ")
+	assert.NotContains(t, RenderCustomerStatus(Payload{Status: "accepted", Total: 30000}), "−")
+}

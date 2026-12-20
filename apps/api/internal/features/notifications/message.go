@@ -45,6 +45,11 @@ func RenderCustomerStatus(p Payload) string {
 	for _, line := range p.ItemLines {
 		fmt.Fprintf(&b, "%s\n", line)
 	}
+	// Giá ở dòng món đã là giá sau giảm toàn menu, nên phần giảm chỉ ghi chú lại chứ không trừ thêm:
+	// các dòng món trừ ưu đãi phải ra đúng Tổng.
+	if p.MenuDiscountTotal > 0 {
+		fmt.Fprintf(&b, "Giá món đã giảm %s −%d%% (bớt %s)\n", p.MenuDiscountName, p.MenuDiscountPercent, reports.FormatVND(p.MenuDiscountTotal))
+	}
 	if p.DiscountTotal > 0 {
 		fmt.Fprintf(&b, "Ưu đãi %s: −%s\n", p.CampaignName, reports.FormatVND(p.DiscountTotal))
 	}

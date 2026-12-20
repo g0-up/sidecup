@@ -45,6 +45,9 @@ func ExportText(line CommissionLine, withPeriodLabel bool) string {
 	fmt.Fprintf(&b, "BÁO CÁO HOA HỒNG — %s\n", line.PartnerName)
 	fmt.Fprintf(&b, "Kỳ: %s – %s%s\n", from.Format("02/01/2006"), to.Format("02/01/2006"), kind)
 	fmt.Fprintf(&b, "Đơn đã thu tiền: %d   Doanh thu: %s\n", line.PaidCount, FormatVND(line.Revenue))
+	if line.MenuDiscountTotal > 0 {
+		fmt.Fprintf(&b, "Giảm giá toàn menu: −%s (%d đơn)\n", FormatVND(line.MenuDiscountTotal), line.MenuDiscountCount)
+	}
 	fmt.Fprintf(&b, "Đơn không giao được: %d\n", line.FailedCount)
 	fmt.Fprintf(&b, "Hoa hồng %s: %s\n", FormatPercent(line.CommissionRate), FormatVND(line.Commission))
 	fmt.Fprintf(&b, "Điều chỉnh: %s (%d bản ghi)\n", FormatVND(line.AdjustmentsTotal), line.AdjustmentsCount)

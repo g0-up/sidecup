@@ -7,28 +7,33 @@ import (
 )
 
 type CommissionLine struct {
-	PartnerID        uuid.UUID `json:"partner_id"`
-	PartnerName      string    `json:"partner_name"`
-	CommissionRate   float64   `json:"commission_rate"`
-	PayoutPeriod     string    `json:"payout_period"`
-	From             string    `json:"from"`
-	To               string    `json:"to"`
-	PaidCount        int64     `json:"paid_count"`
-	Revenue          int64     `json:"revenue"`
-	FailedCount      int64     `json:"failed_count"`
-	Commission       int64     `json:"commission"`
-	AdjustmentsTotal int64     `json:"adjustments_total"`
-	AdjustmentsCount int64     `json:"adjustments_count"`
-	Net              int64     `json:"net"`
+	PartnerID      uuid.UUID `json:"partner_id"`
+	PartnerName    string    `json:"partner_name"`
+	CommissionRate float64   `json:"commission_rate"`
+	PayoutPeriod   string    `json:"payout_period"`
+	From           string    `json:"from"`
+	To             string    `json:"to"`
+	PaidCount      int64     `json:"paid_count"`
+	Revenue        int64     `json:"revenue"`
+	// Tổng giảm toàn menu của các đơn đã thu (đã nằm sẵn trong doanh thu) và số đơn được giảm.
+	MenuDiscountTotal int64 `json:"menu_discount_total"`
+	MenuDiscountCount int64 `json:"menu_discount_count"`
+	FailedCount       int64 `json:"failed_count"`
+	Commission        int64 `json:"commission"`
+	AdjustmentsTotal  int64 `json:"adjustments_total"`
+	AdjustmentsCount  int64 `json:"adjustments_count"`
+	Net               int64 `json:"net"`
 }
 
 type CommissionTotal struct {
-	PaidCount        int64 `json:"paid_count"`
-	Revenue          int64 `json:"revenue"`
-	FailedCount      int64 `json:"failed_count"`
-	Commission       int64 `json:"commission"`
-	AdjustmentsTotal int64 `json:"adjustments_total"`
-	Net              int64 `json:"net"`
+	PaidCount         int64 `json:"paid_count"`
+	Revenue           int64 `json:"revenue"`
+	MenuDiscountTotal int64 `json:"menu_discount_total"`
+	MenuDiscountCount int64 `json:"menu_discount_count"`
+	FailedCount       int64 `json:"failed_count"`
+	Commission        int64 `json:"commission"`
+	AdjustmentsTotal  int64 `json:"adjustments_total"`
+	Net               int64 `json:"net"`
 }
 
 type CommissionReport struct {

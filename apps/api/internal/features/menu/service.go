@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 
 	"sidecup/api/internal/features/campaigns"
+	"sidecup/api/internal/features/menudiscounts"
 	"sidecup/api/internal/features/products"
 	"sidecup/api/internal/features/toppings"
 	"sidecup/api/internal/platform/clock"
@@ -26,8 +27,15 @@ type ProductView struct {
 	CategoryIDs []uuid.UUID `json:"category_ids"`
 	// Topping khách chọn được cho món (đang bật), theo thứ tự topping; luôn là mảng. Chi tiết nằm ở toppings gốc.
 	ToppingIDs []uuid.UUID `json:"topping_ids"`
-	// Các loại của món, lạnh trước nóng, giá đã áp giá menu; luôn có ít nhất một loại.
-	Variants []products.VariantView `json:"variants"`
+	// Các loại của món, lạnh trước nóng, giá đã áp giá menu và đợt giảm toàn menu; luôn có ít nhất một loại.
+	Variants []VariantView `json:"variants"`
+}
+
+// VariantView là một loại món trên trang khách: price là giá bán; list_price là giá gốc, chỉ có khi
+// đợt giảm toàn menu làm giá bán thấp hơn giá gốc.
+type VariantView struct {
+	products.VariantView
+	ListPrice int64 `json:"list_price,omitempty"`
 }
 
 // ToppingView là một topping đang bật của ít nhất một món trên menu.
@@ -57,6 +65,7 @@ type View struct {
 	Campaigns  []campaigns.Summary `json:"campaigns"`
 	MyOrders   []myOrder           `json:"my_orders"`
 	ServerTime time.Time           `json:"server_time"`
+	Pricing
 }
 
 // UpdatePayload là data của message menu.updated: đủ để trang menu vẽ lại mà không gọi REST.
@@ -66,6 +75,23 @@ type UpdatePayload struct {
 	Toppings   []ToppingView       `json:"toppings"`
 	Campaigns  []campaigns.Summary `json:"campaigns"`
 	Ordering   Ordering            `json:"ordering"`
+	Pricing
+}
+
+// Pricing là phần giá theo giờ của menu: đợt giảm toàn menu đang chạy (null khi không có) và mốc sớm nhất
+// giá menu đổi (đợt hết hoặc đợt mới bắt đầu), để trang khách tự tải lại đúng lúc.
+type Pricing struct {
+	MenuDiscount   *menudiscounts.Active `json:"menu_discount"`
+	PriceChangesAt *time.Time            `json:"price_changes_at"`
+}
+
+func loadPricing(ctx context.Context, tx *gorm.DB, partnerID uuid.UUID, now time.Time) (Pricing, error) {
+	md, err := menudiscounts.ActiveForPartner(ctx, tx, partnerID, now)
+	if err != nil {
+		return Pricing{}, err
+	}
+	at, err := menudiscounts.NextChange(ctx, tx, partnerID, now)
+	return Pricing{MenuDiscount: md, PriceChangesAt: at}, err
 }
 
 // Catalog là phần menu.GET và menu.updated dùng chung; cả ba mảng luôn khác nil.
@@ -78,7 +104,7 @@ type Catalog struct {
 // catalogViews dựng món kèm danh mục và topping, danh sách danh mục có ít nhất một món trong ps (theo sort, tên)
 // và danh sách topping đang bật của các món đó (mỗi topping một lần, theo thứ tự topping).
 // GET menu và menu.updated dùng chung để hai đường không lệch nhau.
-func catalogViews(ctx context.Context, tx *gorm.DB, ps []MenuProduct) (Catalog, error) {
+func catalogViews(ctx context.Context, tx *gorm.DB, ps []MenuProduct, md *menudiscounts.Active) (Catalog, error) {
 	out := Catalog{Products: make([]ProductView, len(ps)), Categories: []CategoryView{}, Toppings: []ToppingView{}}
 	if len(ps) == 0 {
 		return out, nil
@@ -115,9 +141,10 @@ func catalogViews(ctx context.Context, tx *gorm.DB, ps []MenuProduct) (Catalog, 
 				tops = append(tops, t)
 			}
 		}
-		variants := make([]products.VariantView, len(p.Variants))
+		variants := make([]VariantView, len(p.Variants))
 		for j, v := range p.Variants {
-			variants[j] = products.ToVariantView(v)
+			variants[j] = VariantView{VariantView: products.ToVariantView(v)}
+			variants[j].Price, variants[j].ListPrice = md.Price(v.Price)
 		}
 		out.Products[i] = ProductView{
 			ID: p.ID, Name: p.Name, ImageURL: p.ImageURL, HasSweet: p.HasSweet,
@@ -168,7 +195,11 @@ func (s *Service) Get(ctx context.Context, token, clientID string) (View, error)
 		slog.WarnContext(ctx, "record page view", "err", err)
 	}
 
-	cat, err := catalogViews(ctx, s.db, t.Products)
+	pricing, err := loadPricing(ctx, s.db, t.Partner.ID, now)
+	if err != nil {
+		return View{}, err
+	}
+	cat, err := catalogViews(ctx, s.db, t.Products, pricing.MenuDiscount)
 	if err != nil {
 		return View{}, err
 	}
@@ -186,6 +217,7 @@ func (s *Service) Get(ctx context.Context, token, clientID string) (View, error)
 		Campaigns:  camps,
 		MyOrders:   mine,
 		ServerTime: now,
+		Pricing:    pricing,
 	}
 	v.Partner.Name = t.Partner.Name
 	return v, nil

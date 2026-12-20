@@ -100,7 +100,11 @@ func (b *Broadcaster) broadcast(ctx context.Context, tokens []string, partnerID 
 		if err != nil {
 			return err
 		}
-		cat, err := catalogViews(ctx, b.db, ps)
+		pricing, err := loadPricing(ctx, b.db, pid, now)
+		if err != nil {
+			return err
+		}
+		cat, err := catalogViews(ctx, b.db, ps, pricing.MenuDiscount)
 		if err != nil {
 			return err
 		}
@@ -109,7 +113,7 @@ func (b *Broadcaster) broadcast(ctx context.Context, tokens []string, partnerID 
 			return err
 		}
 		payload := UpdatePayload{Products: cat.Products, Categories: cat.Categories, Toppings: cat.Toppings, Campaigns: camps,
-			Ordering: OrderingGate(p, st, now, b.clock.Location())}
+			Ordering: OrderingGate(p, st, now, b.clock.Location()), Pricing: pricing}
 		for _, tok := range toks {
 			b.hub.Publish(realtime.TopicMenu(tok), realtime.TypeMenuUpdated, payload)
 		}

@@ -58,6 +58,7 @@ func (s *Service) Commission(ctx context.Context, q Query) (CommissionReport, er
 				PartnerID: row.PartnerID, PartnerName: row.PartnerName, CommissionRate: rate, PayoutPeriod: row.PayoutPeriod,
 				From: r.From.Format(time.DateOnly), To: r.To.Format(time.DateOnly),
 				PaidCount: row.PaidCount, Revenue: row.Revenue, FailedCount: row.FailedCount, Commission: row.Commission,
+				MenuDiscountTotal: row.MenuDiscountTotal, MenuDiscountCount: row.MenuDiscountCount,
 				AdjustmentsTotal: row.AdjustmentsTotal, AdjustmentsCount: row.AdjustmentsCount,
 				Net: row.Commission + row.AdjustmentsTotal,
 			}
@@ -65,6 +66,8 @@ func (s *Service) Commission(ctx context.Context, q Query) (CommissionReport, er
 			t := &report.Total
 			t.PaidCount += line.PaidCount
 			t.Revenue += line.Revenue
+			t.MenuDiscountTotal += line.MenuDiscountTotal
+			t.MenuDiscountCount += line.MenuDiscountCount
 			t.FailedCount += line.FailedCount
 			t.Commission += line.Commission
 			t.AdjustmentsTotal += line.AdjustmentsTotal

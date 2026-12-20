@@ -56,9 +56,11 @@ type Priced struct {
 	Temperature string
 	VolumeML    *int
 	Price       int64
-	HasSweet    bool
-	HasIce      bool
-	Available   bool
+	// ListPrice là giá gốc khi đợt giảm toàn menu làm giá bán thấp hơn; không có đợt thì 0.
+	ListPrice int64
+	HasSweet  bool
+	HasIce    bool
+	Available bool
 	// Topping đang bật gắn với món, theo thứ tự menu.
 	Toppings []PricedTopping
 }
@@ -185,7 +187,7 @@ func MergeLines(lines []LineReq, catalog Catalog) (OrderItems, int64, error) {
 			temperature = &t
 		}
 		items = append(items, OrderItem{
-			ProductID: v.ProductID, Name: v.Name, UnitPrice: v.Price, Qty: l.Qty, Sweet: sweet, Ice: ice,
+			ProductID: v.ProductID, Name: v.Name, UnitPrice: v.Price, ListPrice: v.ListPrice, Qty: l.Qty, Sweet: sweet, Ice: ice,
 			Temperature: temperature, VolumeML: copyInt(v.VolumeML), Toppings: tops,
 		})
 	}

@@ -29,7 +29,11 @@ type Payload struct {
 	// DiscountTotal và CampaignName chỉ có khi đơn dùng ưu đãi; payload cũ không có.
 	DiscountTotal int64  `json:"discount_total,omitempty"`
 	CampaignName  string `json:"campaign_name,omitempty"`
-	ItemsSummary  string `json:"items_summary"`
+	// Giảm toàn menu của đơn (đã nằm trong giá từng dòng); chỉ có khi đơn được giảm, payload cũ không có.
+	MenuDiscountTotal   int64  `json:"menu_discount_total,omitempty"`
+	MenuDiscountName    string `json:"menu_discount_name,omitempty"`
+	MenuDiscountPercent int    `json:"menu_discount_percent,omitempty"`
+	ItemsSummary        string `json:"items_summary"`
 	// ItemLines là từng dòng món kèm thành tiền ("1 Bánh mì: 30.000đ"); payload cũ không có.
 	ItemLines []string `json:"item_lines,omitempty"`
 	SellerURL string   `json:"seller_url"`

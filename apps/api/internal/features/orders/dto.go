@@ -25,10 +25,12 @@ type OrderView struct {
 	Subtotal      int64   `json:"subtotal"`
 	DiscountTotal int64   `json:"discount_total"`
 	CampaignName  *string `json:"campaign_name"`
-	PartnerName   string  `json:"partner_name"`
-	TableLabel    string  `json:"table_label"`
-	CancelReason  *string `json:"cancel_reason"`
-	PaymentMethod *string `json:"payment_method"`
+	// MenuDiscount là dòng giảm toàn menu, đã nằm sẵn trong giá các dòng; null khi đơn không được giảm.
+	MenuDiscount  *MenuDiscountView `json:"menu_discount"`
+	PartnerName   string            `json:"partner_name"`
+	TableLabel    string            `json:"table_label"`
+	CancelReason  *string           `json:"cancel_reason"`
+	PaymentMethod *string           `json:"payment_method"`
 	// PaymentPreference là cách trả khách chọn trên trang đơn: cod, transfer hoặc null khi chưa chọn.
 	PaymentPreference *string    `json:"payment_preference"`
 	CreatedAt         time.Time  `json:"created_at"`
@@ -75,7 +77,8 @@ func toView(o Order) OrderView {
 	return OrderView{
 		ID: o.ID, Code: o.Code, Status: o.Status, Items: items, Note: o.Note, Total: o.Total,
 		Subtotal: o.Subtotal, DiscountTotal: o.DiscountTotal, CampaignName: campaignName,
-		PartnerName: o.PartnerName, TableLabel: o.TableLabel, CancelReason: o.CancelReason, PaymentMethod: o.PaymentMethod,
+		MenuDiscount: menuDiscountView(o.MenuDiscountSnapshot, o.MenuDiscountTotal),
+		PartnerName:  o.PartnerName, TableLabel: o.TableLabel, CancelReason: o.CancelReason, PaymentMethod: o.PaymentMethod,
 		PaymentPreference: o.PaymentPreference,
 		CreatedAt:         o.CreatedAt, AcceptedAt: o.AcceptedAt, DeliveringAt: o.DeliveringAt, PaidAt: o.PaidAt,
 		ClosedAt: o.ClosedAt, UpdatedAt: o.UpdatedAt, MenuPath: "/t/" + url.PathEscape(o.QRToken),
@@ -181,9 +184,13 @@ type QuoteOffer struct {
 	Lines       []QuoteLine `json:"lines"`
 }
 
+// QuoteView: Subtotal là tổng theo giá bán (đã trừ giảm toàn menu), ListSubtotal theo giá gốc.
+// MenuDiscount chỉ có khi đợt giảm toàn menu thật sự làm giỏ rẻ hơn.
 type QuoteView struct {
-	Subtotal int64        `json:"subtotal"`
-	Offers   []QuoteOffer `json:"offers"`
+	Subtotal     int64             `json:"subtotal"`
+	ListSubtotal int64             `json:"list_subtotal"`
+	MenuDiscount *MenuDiscountView `json:"menu_discount"`
+	Offers       []QuoteOffer      `json:"offers"`
 }
 
 type TransitionReq struct {
