@@ -225,10 +225,10 @@ describe("bảng đơn người bán", () => {
     await user.type(input, "61");
     expect(within(dialog).getByRole("button", { name: "Nhận đơn" })).toBeDisabled();
 
-    await user.click(within(dialog).getByRole("button", { name: "15 phút" }));
-    expect(input).toHaveValue(15);
+    await user.click(within(dialog).getByRole("button", { name: "30 phút" }));
+    expect(input).toHaveValue(30);
     await user.click(within(dialog).getByRole("button", { name: "Nhận đơn" }));
-    await waitFor(() => expect(db.orders.find((x) => x.id === "t")).toMatchObject({ status: "accepted", eta_minutes: 15 }));
+    await waitFor(() => expect(db.orders.find((x) => x.id === "t")).toMatchObject({ status: "accepted", eta_minutes: 30 }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 

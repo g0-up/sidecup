@@ -75,7 +75,7 @@ Topping (16/12/2026): test Go không cần DB và vitest đã chạy xanh; các 
 |----------|-----------|
 | Nút theo từng bước | Tự động: `web/seller-orders/store.test.ts` (`actionsFor`), `e2e/happy-path.spec.ts`, `e2e/reject.spec.ts` |
 | Chỉ chuyển hợp lệ; hai người bấm cùng lúc → người sau thấy đơn đã đổi | Tự động: `orders/TestCanTransitionFullTable`, `app/TestConcurrentSellerTransitionsOneWins` (200 + 409 `current_status`, 1 event), `orders/TestConcurrentTransitionOnlyOneWins`, `web/seller-orders/pages/board.test.tsx` (409 → báo + tải lại) |
-| "Nhận đơn" mở hộp nhập số phút hẹn khách (điền sẵn cài đặt thời gian pha đã lưu, trang Cài đặt không còn ô sửa số này; 1 tới 60, chọn nhanh 5/10/15/20); "Quay lại" không nhận đơn | Tự động: `app/TestSellerSetsEtaWhenAccepting` (ngoài 1..60 → 422; gửi ở bước khác → 422), `web/seller-orders/pages/board.test.tsx`, `web/admin-settings/components/settings-form.test.tsx`, `e2e/happy-path.spec.ts` |
+| "Nhận đơn" mở hộp nhập số phút hẹn khách (điền sẵn cài đặt thời gian pha đã lưu, trang Cài đặt không còn ô sửa số này; 1 tới 60, chọn nhanh 10/20/30/40); "Quay lại" không nhận đơn | Tự động: `app/TestSellerSetsEtaWhenAccepting` (ngoài 1..60 → 422; gửi ở bước khác → 422), `web/seller-orders/pages/board.test.tsx`, `web/admin-settings/components/settings-form.test.tsx`, `e2e/happy-path.spec.ts` |
 | Lưu thời điểm và người bấm | Tự động: `app/TestSchedulerCancelsExpiredSentOrders` (event `system`), `app/TestConcurrentSellerTransitionsOneWins`; bảng `order_events(actor, at)` |
 
 ## P0-7. Trang trạng thái cho khách
