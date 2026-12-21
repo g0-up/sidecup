@@ -9,7 +9,7 @@ import { Label } from "@/shared/ui/label";
 
 export const ETA_MIN = 1;
 export const ETA_MAX = 60;
-const QUICK_PICKS = [5, 10, 15, 20];
+const QUICK_PICKS = [10, 20, 30, 40];
 
 interface Props {
   order: SellerOrder;
