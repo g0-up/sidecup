@@ -5,7 +5,10 @@ const MESSAGES: Record<string, { title: string; body: string }> = {
     title: "Xin lỗi quý khách, món đang tạm hết",
     body: "Tiện xin phép liên hệ trực tiếp với quý khách trong 5 phút để đổi món",
   },
-  failed: { title: "Không giao được", body: "Người bán không tìm thấy bạn tại bàn. Bạn chưa phải trả tiền." },
+  failed: {
+    title: "Không giao được",
+    body: "Shipper không liên lạc được với Quý khách, Quán đã liên hệ với Quý khách qua Zalo, vui lòng kiểm tra tin nhắn.",
+  },
 };
 
 export function ClosedNotice({ order }: { order: PublicOrder }) {
