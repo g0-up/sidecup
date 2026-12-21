@@ -27,7 +27,7 @@ export interface ProductGroup {
 
 export const OTHER_GROUP_ID = "other";
 
-// sectionId: id DOM của tiêu đề mục trên menu, để nút Danh mục cuộn tới và theo dõi mục đang xem.
+// sectionId: id DOM của tiêu đề mục trên menu, để cột Danh mục cuộn tới và theo dõi mục đang xem.
 export function sectionId(groupId: string): string {
   return `sec-${groupId}`;
 }
