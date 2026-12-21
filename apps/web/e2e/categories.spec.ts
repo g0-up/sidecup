@@ -1,6 +1,6 @@
 import { addToCart, card, expect, openCartAndFillPhone, test, uniq } from "./fixtures";
 
-test("danh mục: mỗi danh mục một mục trên trang, nút Danh mục nhảy tới mục, tìm trên mọi món, đặt món nóng", async ({
+test("danh mục: mỗi danh mục một mục trên trang, cột Danh mục nhảy tới mục, tìm trên mọi món, đặt món nóng", async ({
   sellerPage,
   customerPage,
   seller,
@@ -10,15 +10,16 @@ test("danh mục: mỗi danh mục một mục trên trang, nút Danh mục nh�
   const newCat = uniq("Món mới");
   const tea = table.tea.name;
   const headings = customerPage.locator('h2[id^="sec-"]');
-  const picker = customerPage.getByRole("button", { name: /^Danh mục: / });
+  const sidebar = customerPage.getByRole("navigation", { name: "Danh mục" });
+  const search = customerPage.getByRole("searchbox", { name: "Tìm món" });
 
   try {
     await seller.putVariant(table.tea.id, "hot", { volume_ml: 360, price: 12000 });
-    // Khách mở menu trước; chưa có danh mục thì hiện thẳng danh sách, không có tiêu đề mục hay nút Danh mục.
+    // Khách mở menu trước; chưa có danh mục thì hiện thẳng danh sách, không có tiêu đề mục hay cột Danh mục.
     await customerPage.goto(`/t/${table.token}`);
     await expect(card(customerPage, tea)).toContainText(/Nóng\s*360ml/);
     await expect(headings).toHaveCount(0);
-    await expect(picker).toHaveCount(0);
+    await expect(sidebar).toHaveCount(0);
 
     await sellerPage.goto("/seller");
     await sellerPage.getByRole("link", { name: "Danh mục" }).first().click();
@@ -50,26 +51,23 @@ test("danh mục: mỗi danh mục một mục trên trang, nút Danh mục nh�
     const section = (name: string) => customerPage.getByRole("region", { name, exact: true });
     await expect(section(newCat).getByRole("heading", { level: 3 })).toHaveText([tea]);
     await expect(section(teaCat).getByRole("heading", { level: 3 })).toHaveText([tea]);
-    await expect(picker).toHaveAccessibleName(`Danh mục: ${newCat}`);
+    await expect(sidebar.getByRole("button")).toHaveText([newCat, teaCat, "Khác"]);
+    await expect(sidebar.getByRole("button", { name: newCat, exact: true })).toHaveAttribute("aria-current", "true");
 
-    // Chọn danh mục trong sheet: sheet đóng, tiêu đề mục lên ngay dưới hàng dính và nhận focus.
-    await picker.click();
-    const sheet = customerPage.getByRole("dialog", { name: "Danh mục" });
-    await expect(sheet.getByRole("button").filter({ hasText: newCat })).toHaveAttribute("aria-current", "true");
-    await sheet.getByRole("button").filter({ hasText: teaCat }).click();
-    await expect(sheet).toBeHidden();
+    // Chạm mục ở cột Danh mục: tiêu đề mục lên ngay dưới hàng dính, nhận focus, mục đó được đánh dấu.
+    await sidebar.getByRole("button", { name: teaCat, exact: true }).click();
     const teaHeading = headings.filter({ hasText: teaCat });
     await expect(teaHeading).toBeFocused();
     await expect(teaHeading).toBeInViewport();
-    const stickyBottom = await picker.evaluate((el) => el.parentElement!.getBoundingClientRect().bottom);
+    await expect(sidebar.getByRole("button", { name: teaCat, exact: true })).toHaveAttribute("aria-current", "true");
+    const stickyBottom = await search.evaluate((el) => el.closest(".sticky")!.getBoundingClientRect().bottom);
     await expect.poll(async () => (await teaHeading.boundingBox())!.y).toBeGreaterThanOrEqual(stickyBottom - 1);
 
-    // Tìm không dấu: các mục và nút Danh mục ẩn, ra một kết quả dù món ở hai danh mục; xoá chữ thì các mục quay lại.
-    const search = customerPage.getByRole("searchbox", { name: "Tìm món" });
+    // Tìm không dấu: các mục và cột Danh mục ẩn, ra một kết quả dù món ở hai danh mục; xoá chữ thì các mục quay lại.
     await search.fill("nong");
     await expect(customerPage.getByRole("list", { name: "Kết quả tìm" }).getByRole("heading", { level: 3 })).toHaveText([tea]);
     await expect(headings).toHaveCount(0);
-    await expect(picker).toHaveCount(0);
+    await expect(sidebar).toHaveCount(0);
     await customerPage.getByRole("button", { name: "Xoá tìm kiếm" }).click();
     await expect(headings).toHaveText([newCat, teaCat, "Khác"]);
     await expect(search).toBeFocused();

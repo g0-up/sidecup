@@ -43,6 +43,8 @@ const variantOf = (id: string, t: "cold" | "hot") => db.products.find((p) => p.i
 // Tên các thẻ món trong một danh sách, theo thứ tự hiện.
 const names = (list: HTMLElement) => within(list).getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
 // Tên các mục danh mục trên trang, theo thứ tự hiện.
+const sidebarItems = () => within(screen.getByRole("navigation", { name: "Danh mục" })).getAllByRole("button");
+const sidebarItem = (name: string) => within(screen.getByRole("navigation", { name: "Danh mục" })).getByRole("button", { name });
 const sectionNames = () => screen.queryAllByRole("region").map((r) => within(r).getByRole("heading", { level: 2 }).textContent);
 
 async function lastSocket() {
@@ -72,13 +74,14 @@ describe("trang menu khách", () => {
     server.events.removeAllListeners();
   });
 
-  it("hiện bàn, dòng chế biến khi gọi thay cho thời gian giao dự kiến, các mục danh mục và nút Danh mục ghi mục đầu", async () => {
+  it("hiện bàn, dòng chế biến khi gọi thay cho thời gian giao dự kiến, các mục danh mục và cột Danh mục đánh dấu mục đầu", async () => {
     renderMenu();
     expect(await screen.findByRole("heading", { name: "Bàn 1" })).toBeInTheDocument();
     expect(screen.getByText("Chế biến khi bạn gọi - Phục vụ ngay khi món vừa xong")).toBeInTheDocument();
     expect(screen.queryByText(/Giao trong khoảng/)).not.toBeInTheDocument();
     expect(sectionNames()).toEqual(["Bán chạy", "Cà phê", "Trà", "Đồ ăn", "Khác"]);
-    expect(screen.getByRole("button", { name: "Danh mục: Bán chạy" })).toHaveAttribute("aria-haspopup", "dialog");
+    expect(sidebarItems().map((b) => b.textContent)).toEqual(["Bán chạy", "Cà phê", "Trà", "Đồ ăn", "Khác"]);
+    expect(sidebarItem("Bán chạy")).toHaveAttribute("aria-current", "true");
     expect(screen.getByRole("searchbox", { name: "Tìm món" })).toHaveAttribute("placeholder", "Tìm món…");
   });
 
@@ -315,27 +318,22 @@ describe("trang menu khách", () => {
       expect(screen.getByRole("heading", { level: 2, name: "Cà phê" })).toHaveTextContent(/^Cà phê$/);
     });
 
-    it("Danh mục mở sheet kèm số món; chọn mục thì đóng sheet, cuộn tới và focus tiêu đề", async () => {
+    it("chạm mục ở cột Danh mục: cuộn tới và focus tiêu đề mục, mục đó thành mục đang xem", async () => {
       const scrolled: Element[] = [];
       vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
         scrolled.push(this);
       });
       const user = userEvent.setup();
       renderMenu();
-      await user.click(await screen.findByRole("button", { name: "Danh mục: Bán chạy" }));
+      await screen.findByRole("heading", { name: "Bàn 1" });
+      expect(sidebarItem("Trà")).not.toHaveAttribute("aria-current");
 
-      const sheet = screen.getByRole("dialog", { name: "Danh mục" });
-      const rows = within(sheet).getAllByRole("button").filter((b) => b.textContent !== "");
-      expect(rows.map((r) => r.textContent)).toEqual(["Bán chạy1 món", "Cà phê2 món", "Trà1 món", "Đồ ăn1 món", "Khác2 món"]);
-      expect(within(sheet).getByRole("button", { name: /^Bán chạy/ })).toHaveAttribute("aria-current", "true");
-      expect(within(sheet).getByRole("button", { name: /^Trà/ })).not.toHaveAttribute("aria-current");
-
-      await user.click(within(sheet).getByRole("button", { name: /^Trà/ }));
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      await user.click(sidebarItem("Trà"));
       const tea = screen.getByRole("heading", { level: 2, name: "Trà" });
       expect(scrolled).toEqual([tea]);
       expect(tea).toHaveFocus();
-      expect(screen.getByRole("button", { name: "Danh mục: Trà" })).toBeInTheDocument();
+      expect(sidebarItem("Trà")).toHaveAttribute("aria-current", "true");
+      expect(sidebarItem("Bán chạy")).not.toHaveAttribute("aria-current");
     });
 
     it("mỗi loại một dòng: giá, + − và số món; loại hết gạch chữ, ghi Hết, không có nút thêm", async () => {
@@ -417,7 +415,7 @@ describe("trang menu khách", () => {
       expect(screen.getAllByRole("heading", { level: 3, name: "Cà phê sữa" }).length).toBeGreaterThan(0);
     });
 
-    it("tìm thì ẩn các mục và nút Danh mục, ra kết quả không trùng; xoá chữ hiện lại các mục; ô tìm không bị dựng lại", async () => {
+    it("tìm thì ẩn các mục và cột Danh mục, ra kết quả không trùng; xoá chữ hiện lại các mục; ô tìm không bị dựng lại", async () => {
       const user = userEvent.setup();
       renderMenu();
       const search = await screen.findByRole("searchbox", { name: "Tìm món" });
@@ -427,7 +425,7 @@ describe("trang menu khách", () => {
       expect(screen.getByRole("heading", { level: 2, name: "1 món phù hợp" })).toBeInTheDocument();
       expect(names(screen.getByRole("list", { name: "Kết quả tìm" }))).toEqual(["Cà phê sữa"]);
       expect(sectionNames()).toEqual(["1 món phù hợp"]);
-      expect(screen.queryByRole("button", { name: /^Danh mục/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole("navigation", { name: "Danh mục" })).not.toBeInTheDocument();
       expect(search).toHaveFocus();
 
       await user.clear(search);
@@ -442,7 +440,7 @@ describe("trang menu khách", () => {
       expect(search).toHaveValue("");
       expect(search).toHaveFocus();
       expect(sectionNames()).toEqual(["Bán chạy", "Cà phê", "Trà", "Đồ ăn", "Khác"]);
-      expect(screen.getByRole("button", { name: "Danh mục: Bán chạy" })).toBeInTheDocument();
+      expect(sidebarItem("Bán chạy")).toHaveAttribute("aria-current", "true");
     });
 
     it("bắt đầu tìm khi đang cuộn sâu: kéo đầu kết quả lên ngay dưới hàng dính", async () => {
@@ -462,20 +460,18 @@ describe("trang menu khách", () => {
       }
     });
 
-    it("chưa có danh mục nào thì hiện thẳng danh sách, không có tiêu đề mục hay nút Danh mục", async () => {
+    it("chưa có danh mục nào thì hiện thẳng danh sách, không có tiêu đề mục hay cột Danh mục", async () => {
       for (const p of db.products) p.category_ids = [];
       renderMenu();
       expect(names(await screen.findByRole("list", { name: "Tất cả món" }))).toHaveLength(6);
       expect(sectionNames()).toEqual([]);
-      expect(screen.queryByRole("button", { name: /^Danh mục/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole("navigation", { name: "Danh mục" })).not.toBeInTheDocument();
     });
 
-    it("món không có loại nào không hiện và không được đếm", async () => {
+    it("món không có loại nào không hiện", async () => {
       db.products.push({ id: "p-loi", name: "Món lỗi", image_url: null, has_sweet: true, category_ids: [], topping_ids: [], variants: [] });
-      const user = userEvent.setup();
       renderMenu();
-      await user.click(await screen.findByRole("button", { name: "Danh mục: Bán chạy" }));
-      expect(within(screen.getByRole("dialog")).getByRole("button", { name: /^Khác/ })).toHaveTextContent("Khác2 món");
+      expect(names(await screen.findByRole("list", { name: "Khác" }))).toEqual(["Cacao bạc hà", "Nước suối"]);
       expect(screen.queryByRole("heading", { level: 3, name: "Món lỗi" })).not.toBeInTheDocument();
     });
   });

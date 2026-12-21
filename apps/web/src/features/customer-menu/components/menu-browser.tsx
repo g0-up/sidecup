@@ -4,8 +4,8 @@ import { Input } from "@/shared/ui/input";
 import type { MenuCategory, MenuProduct } from "../api";
 import { useActiveSection } from "../hooks/use-active-section";
 import { groupByCategory, matches, sectionId } from "../search";
-import { CategoryPicker } from "./category-picker";
 import { CategorySections } from "./category-sections";
+import { CategorySidebar } from "./category-sidebar";
 import { ProductCards, type CardActions } from "./product-card";
 
 interface Props extends CardActions {
@@ -13,10 +13,10 @@ interface Props extends CardActions {
   categories: MenuCategory[];
 }
 
-// MenuBrowser: menu là một trang cuộn, mỗi danh mục một mục có tiêu đề; hàng dính gồm nút Danh mục và ô tìm.
-// Đang tìm thì kết quả trên mọi món thay chỗ các mục và ô tìm chiếm cả hàng. Menu chỉ có một nhóm thì hiện thẳng danh sách.
-// Ô tìm luôn ở cùng một chỗ trong cây JSX (nút Danh mục là anh em đứng trước, có điều kiện),
-// để hiện/ẩn nút không dựng lại ô khi khách đang gõ (IME).
+// MenuBrowser: menu là một trang cuộn, mỗi danh mục một mục có tiêu đề; hàng dính đầu trang là ô tìm, bên dưới là
+// cột danh mục dọc bên trái (dính theo) và các mục món bên phải. Đang tìm thì kết quả trên mọi món thay chỗ cột và
+// các mục, chiếm cả bề ngang. Menu chỉ có một nhóm thì hiện thẳng danh sách, không có cột danh mục.
+// Ô tìm luôn ở cùng một chỗ trong cây JSX để hiện/ẩn cột không dựng lại ô khi khách đang gõ (IME).
 export function MenuBrowser({ products, categories, ...actions }: Props) {
   const [query, setQuery] = useState("");
   const stickyRef = useRef<HTMLDivElement>(null);
@@ -44,9 +44,9 @@ export function MenuBrowser({ products, categories, ...actions }: Props) {
       <div ref={topRef} aria-hidden />
       <div
         ref={stickyRef}
-        className="sticky top-0 z-30 flex gap-2 border-b bg-background/95 px-4 py-2 shadow-[0_6px_12px_-12px_rgb(0_0_0/0.35)] backdrop-blur"
+        // Cao đúng 60px (h-15): cột danh mục dính ngay dưới hàng này bằng top-15.
+        className="sticky top-0 z-30 flex h-15 items-center border-b bg-background/95 px-4 shadow-[0_6px_12px_-12px_rgb(0_0_0/0.35)] backdrop-blur"
       >
-        {showSections && <CategoryPicker groups={groups} active={active} onPick={pin} />}
         <div className="relative min-w-0 flex-1">
           <Search
             aria-hidden
@@ -96,7 +96,12 @@ export function MenuBrowser({ products, categories, ...actions }: Props) {
           </section>
         )
       ) : !flat ? (
-        <CategorySections groups={groups} {...actions} />
+        <div className="flex items-start">
+          <CategorySidebar groups={groups} active={active} onPick={pin} />
+          <div className="min-w-0 flex-1">
+            <CategorySections groups={groups} {...actions} />
+          </div>
+        </div>
       ) : products.length > 0 ? (
         <ProductCards products={products} label="Tất cả món" {...actions} />
       ) : (
