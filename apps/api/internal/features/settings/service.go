@@ -41,9 +41,11 @@ func Load(ctx context.Context, tx *gorm.DB) (Settings, error) {
 	return st, err
 }
 
+// Số tài khoản có thể là số định danh cửa hàng do ngân hàng cấp (có chữ cái, ví dụ MS00T…), nên nhận cả chữ lẫn số.
+// Trần 19 ký tự khớp với giới hạn của trường số tài khoản trong mã VietQR.
 var (
 	binRe     = regexp.MustCompile(`^\d{6}$`)
-	accountRe = regexp.MustCompile(`^\d{6,19}$`)
+	accountRe = regexp.MustCompile(`^[0-9A-Z]{6,19}$`)
 )
 
 func (s *Service) Update(ctx context.Context, req UpdateReq) (View, error) {
@@ -66,9 +68,10 @@ func (s *Service) Update(ctx context.Context, req UpdateReq) (View, error) {
 		updates["bank_bin"] = nullable(v)
 	}
 	if req.BankAccount != nil {
-		v := strings.ReplaceAll(strings.TrimSpace(*req.BankAccount), " ", "")
+		// Lưu chữ hoa: app ngân hàng tra người nhận theo đúng chuỗi trong mã QR.
+		v := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(*req.BankAccount), " ", ""))
 		if v != "" && !accountRe.MatchString(v) {
-			fields["bank_account"] = "Số tài khoản gồm 6 tới 19 chữ số"
+			fields["bank_account"] = "Số tài khoản gồm 6 tới 19 chữ cái hoặc chữ số"
 		}
 		updates["bank_account"] = nullable(v)
 	}

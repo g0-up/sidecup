@@ -32,4 +32,33 @@ describe("Form cài đặt", () => {
     expect(bodies[0]).toMatchObject({ bank_account_name: "NGUYEN VAN A" });
     expect(db.settings.eta_minutes).toBe(12);
   });
+
+  it("nhận số tài khoản có chữ cái và gửi chữ hoa; ký tự lạ thì báo lỗi, không gửi", async () => {
+    const user = userEvent.setup();
+    db.settings = { ...db.settings, bank_bin: "970407", bank_account: "", bank_account_name: "" };
+    const bodies: Record<string, unknown>[] = [];
+    server.events.on("request:start", async ({ request }) => {
+      if (request.method === "PUT") bodies.push((await request.clone().json()) as Record<string, unknown>);
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <SettingsForm settings={db.settings} />
+      </QueryClientProvider>,
+    );
+
+    const account = screen.getByLabelText("Số tài khoản");
+    await user.type(account, "MS00T-0446");
+    await user.click(screen.getByRole("button", { name: "Lưu cài đặt" }));
+    expect(await screen.findByText("Số tài khoản gồm 6 tới 19 chữ cái hoặc chữ số")).toBeInTheDocument();
+    expect(bodies).toHaveLength(0);
+
+    await user.clear(account);
+    await user.type(account, "ms00t 04461471752331");
+    await user.click(screen.getByRole("button", { name: "Lưu cài đặt" }));
+
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ bank_bin: "970407", bank_account: "MS00T04461471752331" });
+    await waitFor(() => expect(account).toHaveValue("MS00T04461471752331"));
+  });
 });

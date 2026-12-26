@@ -208,6 +208,25 @@ func TestSettingsUpdatePublishesToSellerAndMenu(t *testing.T) {
 	assert.JSONEq(t, `{"revoked":true}`, string(m.Data))
 }
 
+func TestSettingsBankAccountAcceptsLettersAndStoresUppercase(t *testing.T) {
+	h := newHarness(t)
+	s := h.seller()
+
+	r := s.do(http.MethodPut, "/api/seller/settings",
+		map[string]any{"bank_bin": "970407", "bank_account": " ms00t 0446 1471752331 "}, nil)
+	require.Equal(t, http.StatusOK, r.Code, string(r.Body))
+	assert.Equal(t, "MS00T04461471752331", r.Map(t)["bank_account"])
+
+	for _, bad := range []string{"MS00T-0446", "MS00T044614717523310", "AB12"} {
+		r = s.do(http.MethodPut, "/api/seller/settings", map[string]any{"bank_account": bad}, nil)
+		require.Equal(t, http.StatusUnprocessableEntity, r.Code, bad)
+		assert.Contains(t, r.Map(t)["error"].(map[string]any)["details"].(map[string]any)["fields"], "bank_account", bad)
+	}
+
+	r = s.do(http.MethodGet, "/api/seller/settings", nil, nil)
+	assert.Equal(t, "MS00T04461471752331", r.Map(t)["bank_account"], "số tài khoản sai không ghi đè số đã lưu")
+}
+
 func TestCustomerWebSocketAuthorization(t *testing.T) {
 	h := newHarness(t)
 	f := h.fixture()
