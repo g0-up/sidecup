@@ -18,8 +18,9 @@ const schema = z
       .refine((v) => v === "" || /^\d{6}$/.test(v), "Mã BIN ngân hàng gồm đúng 6 chữ số"),
     bank_account: z
       .string()
-      .transform((v) => v.replace(/\s+/g, ""))
-      .refine((v) => v === "" || /^\d{6,19}$/.test(v), "Số tài khoản gồm 6 tới 19 chữ số"),
+      // Số định danh cửa hàng do ngân hàng cấp có chữ cái (ví dụ MS00T…); gửi chữ hoa để khớp mã QR.
+      .transform((v) => v.replace(/\s+/g, "").toUpperCase())
+      .refine((v) => v === "" || /^[0-9A-Z]{6,19}$/.test(v), "Số tài khoản gồm 6 tới 19 chữ cái hoặc chữ số"),
     bank_account_name: z.string().trim().max(100, "Tên chủ tài khoản tối đa 100 ký tự"),
   })
   .superRefine((v, ctx) => {
@@ -83,8 +84,10 @@ export function SettingsForm({ settings }: { settings: Settings }) {
       <FormField id="settings-account" label="Số tài khoản" error={errors.bank_account?.message}>
         <Input
           id="settings-account"
-          inputMode="numeric"
           autoComplete="off"
+          autoCapitalize="characters"
+          autoCorrect="off"
+          spellCheck={false}
           aria-invalid={!!errors.bank_account}
           {...register("bank_account")}
         />
